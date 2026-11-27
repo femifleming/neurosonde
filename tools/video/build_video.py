@@ -888,6 +888,11 @@ def main():
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", audio,
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart",
                     os.path.expanduser(a.out)], check=True)
+    # YouTube chapters, next to the video: when each chapter starts
+    with open(os.path.splitext(os.path.expanduser(a.out))[0] + "-YouTube-Chapters.txt", "w") as f:
+        for ci, starts, dur, t0 in plans:
+            c = CHAPTERS[ci]
+            f.write("%d:%02d %s – %s\n" % (int(t0) // 60, int(t0) % 60, c["title"][0].upper() + c["title"][1:], c["sub"]))
     # timing sheet: when each chapter and segment starts (to check sync)
     with open(os.path.join(WORK, "timing.txt"), "w") as f:
         for ci, starts, dur, t0 in plans:
