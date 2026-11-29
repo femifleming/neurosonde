@@ -142,7 +142,10 @@ public class HomeActivity extends BaseActivity {
             float fx = o + (bot - top) * sk * 0.75f + Theme.px(4);
             c.drawText(Theme.CODE[id], fx, top + Theme.px(22), tc);
             tn.setColor(exists ? af.ink : af.dim);
-            c.drawText(fit(name, tn, w - fx - Theme.px(4)), fx, top + Theme.px(48), tn);
+            float room = w - fx - Theme.px(6);
+            tn.setTextSize(Theme.px(17));
+            while (tn.measureText(name) > room && tn.getTextSize() > Theme.px(11)) tn.setTextSize(tn.getTextSize() - Theme.px(0.5f));
+            c.drawText(fit(name, tn, room), fx, top + Theme.px(48), tn);
             if (on) {
                 float[] ms = HomeActivity.this.bar.ms;
                 lvl = Math.max(ms[Native.MS_MOD_PEAK + id], lvl * 0.8f);
