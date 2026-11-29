@@ -27,6 +27,7 @@ public final class SysMon {
         if (started) return;
         started = true;
         new Thread(new Runnable() { public void run() {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
             ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
             while (true) {

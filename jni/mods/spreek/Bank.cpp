@@ -1,4 +1,5 @@
 #include "Bank.h"
+#include "../../core/Module.h"
 #include "Speak.h"
 #include "G2P.h"
 #include <algorithm>
@@ -87,7 +88,7 @@ void BankMaker::start (const std::string& r, sm::Planner* p)
 {
     root = r;
     plan = p;
-    if (! th.joinable()) th = std::thread ([this] { run(); });
+    if (! th.joinable()) th = std::thread ([this] { tf::threadBackground(); run(); });
 }
 
 bool BankMaker::loadItems()

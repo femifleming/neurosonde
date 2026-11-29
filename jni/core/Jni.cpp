@@ -20,6 +20,7 @@ extern "C" {
 #define FN(ret, name) JNIEXPORT ret JNICALL Java_com_femi_tafel_Native_##name
 
 FN(jboolean, start)(JNIEnv*, jclass, jint frames) { return Engine::get().start(frames) ? JNI_TRUE : JNI_FALSE; }
+FN(void, setBuffers)(JNIEnv*, jclass, jint n) { Engine::get().outBuffers = n; }
 FN(void, stop)(JNIEnv*, jclass) { Engine::get().stop(); }
 FN(void, power)(JNIEnv*, jclass, jint mod, jboolean on) { Engine::get().setPower(mod, on); }
 FN(jboolean, isOn)(JNIEnv*, jclass, jint mod) { return Engine::get().power(mod) ? JNI_TRUE : JNI_FALSE; }

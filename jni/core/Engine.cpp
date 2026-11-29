@@ -377,6 +377,19 @@ void Engine::recStop()
     if (recThread.joinable()) recThread.join();
 }
 
+void threadBackground()
+{
+#ifdef __ANDROID__
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);
+#endif
+}
+void threadAudioHelper()
+{
+#ifdef __ANDROID__
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -16);
+#endif
+}
+
 // ------------------------------------------------------------------------------------------------
 // one module: gather its input (Tap + other modules' previous block), process, guard, measure
 void Engine::runModule(int id, int n, float* iL, float* iR)
@@ -413,6 +426,7 @@ void Engine::runModule(int id, int n, float* iL, float* iR)
     mst[MS_MOD_PEAK + id].store(std::max(pk, mst[MS_MOD_PEAK + id].load(std::memory_order_relaxed) * 0.95f));
     const float us = (float)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
     cost[id] += (us - cost[id]) * 0.05f;
+    if (us > costPeak[id]) costPeak[id] = us;
     mst[MS_MOD_CPU + id].store(cost[id] / ((float)n / 44100.0f * 1e6f));
 }
 
@@ -420,6 +434,7 @@ void Engine::workerLoop()
 {
 #ifdef __ANDROID__
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -19); // urgent audio, as the platform's own audio threads
+    mst[MS_PRIO].store((float)getpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid)));
 #endif
     while (true)
     {
@@ -438,10 +453,17 @@ void Engine::guard(float load)
 {
     const int perSec = 46;
     if (load > loadPeak) loadPeak = load;
-    if (++peakWin >= perSec) { mst[MS_CPU_PEAK].store(loadPeak); loadPeak = 0; peakWin = 0; }
+    bool second = false;
+    if (++peakWin >= perSec)
+    {
+        mst[MS_CPU_PEAK].store(loadPeak); loadPeak = 0; peakWin = 0; second = true;
+        mst[MS_WAIT_PEAK].store(waitPeak / 1000.0f); waitPeak = 0;
+        mst[MS_CB_PEAK].store(cbPeak / 1000.0f); cbPeak = 0;
+        for (int s = 0; s < kMaxModules; ++s) { mst[MS_MOD_PEAKMS + s].store(costPeak[s] / 1000.0f); costPeak[s] = 0; }
+    }
     if (mprm[MP_GUARD].load() < 0.5f) { quality.store(1.0f); mst[MS_QUALITY].store(1.0f); return; }
     float q = quality.load();
-    if (cpuAvg > 0.85f) { ++overCount; underCount = 0; } else if (cpuAvg < 0.55f) { ++underCount; overCount = 0; } else { overCount = 0; underCount = 0; }
+    if (cpuAvg > 0.70f) { ++overCount; underCount = 0; } else if (cpuAvg < 0.45f) { ++underCount; overCount = 0; } else { overCount = 0; underCount = 0; }
     if (overCount > perSec && q > 0.5f)
     {
         q = std::max(0.5f, q - 0.25f);
@@ -456,10 +478,34 @@ void Engine::guard(float load)
         mst[MS_GUARD_WHAT].store(2);
         mst[MS_GUARD_SEQ].store(mst[MS_GUARD_SEQ].load() + 1);
     }
+    // real dropouts heard in the last second: act now. Lower quality first; if they keep coming at the
+    // lowest quality, stop the hungriest app that isn't on screen (one per 2 s) until the sound is clean.
+    if (second)
+    {
+        const int xr = (int)mst[MS_XRUNS].load();
+        const int dx = xr - lastXruns;
+        lastXruns = xr;
+        if (dx > 0)
+        {
+            if (q > 0.5f)
+            {
+                q = std::max(0.5f, q - 0.25f);
+                overCount = 0;
+                mst[MS_GUARD_WHAT].store(1);
+                mst[MS_GUARD_SEQ].store(mst[MS_GUARD_SEQ].load() + 1);
+            }
+            else if (++xrunStrikes >= 2)
+            {
+                xrunStrikes = 0;
+                hardCount = perSec * 4; // falls through to the stop below
+            }
+        }
+        else xrunStrikes = 0;
+    }
     quality.store(q);
     mst[MS_QUALITY].store(q);
     // hard limit: over budget for 3 s even at reduced quality -> stop the hungriest app not on screen
-    if (cpuAvg > 0.97f && q <= 0.5f) ++hardCount; else hardCount = std::max(0, hardCount - 2);
+    if (cpuAvg > 0.85f && q <= 0.5f) ++hardCount; else hardCount = std::max(0, hardCount - 2);
     if (hardCount > perSec * 3)
     {
         hardCount = 0;
@@ -499,6 +545,7 @@ void Engine::render(float* out, int frames)
     const float us = (float)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
     const float avail = (float)frames / 44100.0f * 1e6f;
     const float load = us / avail;
+    if (us > cbPeak) cbPeak = us;
     cpuAvg += (load - cpuAvg) * 0.05f;
     mst[MS_CPU].store(cpuAvg);
     guard(load);
@@ -586,10 +633,13 @@ void Engine::processBlock(float* L, float* R, int n)
         sem_post(&workSem);
         for (int i = 0; i < aN; ++i) runModule(aList[i], n, inL, inR);
         int spins = 0;
+        const auto w0 = std::chrono::steady_clock::now();
         while (!workDone.load(std::memory_order_acquire))
         {
             if (++spins > 64) sched_yield();
         }
+        const float wus = (float)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - w0).count();
+        if (wus > waitPeak) waitPeak = wus;
     }
     else
         for (int i = 0; i < nl; ++i) runModule(list[i], n, inL, inR);
@@ -661,20 +711,29 @@ struct SlState
     SLEngineItf engine = nullptr;
     SLPlayItf play = nullptr;
     SLAndroidSimpleBufferQueueItf bq = nullptr;
-    std::vector<short> buf[2];
+    std::vector<short> buf[6];
+    int nb = 4;
     std::vector<float> fbuf;
     int cur = 0, frames = 480;
+    int64_t lastUs = 0;
 };
+
+static int64_t nowUs() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 static void bqCallback(SLAndroidSimpleBufferQueueItf bq, void* ctx)
 {
     SlState* s = (SlState*)ctx;
     Engine& e = Engine::get();
+    // a dropout = the previous callback came so late that both queued buffers had played out
+    const int64_t t = nowUs();
+    const int64_t bufUs = (int64_t)s->frames * 1000000 / 44100;
+    if (s->lastUs > 0 && t - s->lastUs > bufUs * s->nb + bufUs / 4) e.mst[MS_XRUNS].store(e.mst[MS_XRUNS].load() + 1);
+    s->lastUs = t;
     e.render(s->fbuf.data(), s->frames);
     short* o = s->buf[s->cur].data();
     for (int i = 0; i < s->frames * 2; ++i) o[i] = (short)std::lrint(clampf(s->fbuf[i], -1.0f, 1.0f) * 32767.0f);
     (*bq)->Enqueue(bq, o, (SLuint32)(s->frames * 2 * sizeof(short)));
-    s->cur ^= 1;
+    s->cur = (s->cur + 1) % s->nb;
 }
 
 bool Engine::start(int bufferFrames)
@@ -683,6 +742,7 @@ bool Engine::start(int bufferFrames)
     initModules();
     SlState* s = new SlState();
     s->frames = std::max(64, std::min(2048, bufferFrames));
+    s->nb = std::max(2, std::min(6, outBuffers));
     for (auto& b : s->buf) b.assign((size_t)s->frames * 2, 0);
     s->fbuf.assign((size_t)s->frames * 2, 0.0f);
     if (slCreateEngine(&s->engineObj, 0, nullptr, 0, nullptr, nullptr) != SL_RESULT_SUCCESS) return false;
@@ -691,7 +751,7 @@ bool Engine::start(int bufferFrames)
     (*s->engine)->CreateOutputMix(s->engine, &s->mixObj, 0, nullptr, nullptr);
     (*s->mixObj)->Realize(s->mixObj, SL_BOOLEAN_FALSE);
 
-    SLDataLocator_AndroidSimpleBufferQueue loc = { SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, 2 };
+    SLDataLocator_AndroidSimpleBufferQueue loc = { SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, (SLuint32)s->nb };
     SLDataFormat_PCM fmt = { SL_DATAFORMAT_PCM, 2, SL_SAMPLINGRATE_44_1, SL_PCMSAMPLEFORMAT_FIXED_16, SL_PCMSAMPLEFORMAT_FIXED_16,
                              SL_SPEAKER_FRONT_LEFT | SL_SPEAKER_FRONT_RIGHT, SL_BYTEORDER_LITTLEENDIAN };
     SLDataSource src = { &loc, &fmt };
@@ -709,9 +769,8 @@ bool Engine::start(int bufferFrames)
     (*s->playerObj)->GetInterface(s->playerObj, SL_IID_BUFFERQUEUE, &s->bq);
     (*s->bq)->RegisterCallback(s->bq, bqCallback, s);
     sl = s;
-    // prime both buffers
-    bqCallback(s->bq, s);
-    bqCallback(s->bq, s);
+    // prime every queued buffer (n queued = n-1 buffers of slack for CPU / scheduling spikes)
+    for (int i = 0; i < s->nb; ++i) bqCallback(s->bq, s);
     (*s->play)->SetPlayState(s->play, SL_PLAYSTATE_PLAYING);
     LOGI("engine started, %d frames per buffer", s->frames);
     return true;

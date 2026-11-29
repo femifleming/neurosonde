@@ -590,7 +590,7 @@ public:
         verb.init();
         lim.ceiling = -1;
         analysisInit();
-        brain = std::thread([this] { brainLoop(); });
+        brain = std::thread([this] { threadBackground(); brainLoop(); });
     }
 
     void reset() override

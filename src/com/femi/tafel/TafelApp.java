@@ -32,6 +32,7 @@ public class TafelApp extends Application {
         irs = new File(root, "IRs");
         for (File f : new File[] { root, sounds, recordings, presets, irs }) f.mkdirs();
         int frames = prefs.getInt("buffer", 960);
+        Native.setBuffers(prefs.getInt("buffers", 4));
         Native.start(frames);
         Session.restore();
         startService(new Intent(this, AudioService.class));

@@ -1,4 +1,5 @@
 // Spreekbuis planner, tablet port (see Planner.h). buildUtterance, the Markov chain, lettrism and makeNext are the
+#include "../../core/Module.h"
 // original's (~/spreek/common/Planner.cpp); JUCE's thread, fifo, File and String are replaced by plain C++.
 #include "Planner.h"
 #include "Phonemes.h"
@@ -156,7 +157,7 @@ Planner::~Planner()
 void Planner::start()
 {
     if (th.joinable()) return;
-    th = std::thread ([this] { run(); });
+    th = std::thread ([this] { tf::threadBackground(); run(); });
 }
 
 void Planner::ensureLists()

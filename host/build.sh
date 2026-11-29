@@ -8,4 +8,5 @@ $CXX host/dsptest.cpp -o host/out/dsptest
 $CXX -Ijni/core host/hosttest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/hosttest
 # rack routing checks (grainfield -> cassetter input recording, recorder never mutes the tap)
 $CXX -Ijni/core host/rackrec.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/rackrec
+$CXX -Ijni/core host/spiketest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/spiketest
 echo built

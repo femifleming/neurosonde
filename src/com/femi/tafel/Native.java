@@ -19,10 +19,13 @@ public final class Native {
     // master state (tf::MasterState)
     public static final int MS_CPU = 0, MS_PEAK_L = 1, MS_PEAK_R = 2, MS_QUELL_RED = 3, MS_GLUE_GR = 4, MS_LIMIT_GR = 5,
             MS_TAP_FILL = 6, MS_TAP_PEAK = 7, MS_UNDERRUNS = 8, MS_REC_SECONDS = 9, MS_BEAT = 10, MS_TAP_RATE = 11,
-            MS_FOLLOW = 12, MS_CLIPS = 13, MS_QUALITY = 15, MS_GUARD_SEQ = 16, MS_GUARD_WHAT = 17, MS_THREADS = 18, MS_CPU_PEAK = 19,
-            MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_COUNT = 96;
+            MS_FOLLOW = 12, MS_CLIPS = 13, MS_QUALITY = 15, MS_GUARD_SEQ = 16, MS_GUARD_WHAT = 17, MS_THREADS = 18, MS_CPU_PEAK = 19, MS_XRUNS = 20,
+            MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_MOD_PEAKMS = 96, MS_COUNT = 112,
+            MS_WAIT_PEAK = 21, MS_CB_PEAK = 22, MS_PRIO = 23;
 
     public static native boolean start(int frames);
+    /** queued output buffers, before start (2..6): more = safer against dropouts, a little more latency */
+    public static native void setBuffers(int n);
     public static native void stop();
     public static native void power(int mod, boolean on);
     public static native boolean isOn(int mod);

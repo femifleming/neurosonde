@@ -157,4 +157,9 @@ struct EngineApi
 };
 
 Module* createModule(int id); // Registry.cpp
+
+// thread priorities: call at the top of a module's own threads. Learning / analysis / building threads run at
+// background priority so they can never starve the two audio threads (which run at -19 / -16).
+void threadBackground();   // nice +10
+void threadAudioHelper();  // nice -16 (a thread the audio thread waits for, e.g. a convolution tail)
 }

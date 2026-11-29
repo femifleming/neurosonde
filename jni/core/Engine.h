@@ -29,7 +29,11 @@ enum MasterState
     MS_GUARD_WHAT = 17,// last action: 1 = quality lowered, 2 = quality restored, 100+id = module stopped
     MS_THREADS = 18,   // 1 or 2 audio threads in use
     MS_CPU_PEAK = 19,  // worst callback load in the last second
-    MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_COUNT = 96
+    MS_XRUNS = 20,     // audible dropouts: the output queue ran dry (gap between callbacks > 2 buffers)
+    MS_WAIT_PEAK = 21, // longest wait for the second core in the last second (ms)
+    MS_CB_PEAK = 22,   // longest audio callback in the last second (ms)
+    MS_PRIO = 23,      // the worker thread's nice value (should be -19)
+    MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_MOD_PEAKMS = 96, MS_COUNT = 112
 };
 
 class SpscFloat // single producer / single consumer stereo ring (interleaved), used for the Tap and the recorder
@@ -79,6 +83,7 @@ public:
     static Engine& get();
 
     bool start(int bufferFrames);
+    int outBuffers = 4; // queued output buffers (set before start): more = more slack for CPU/scheduling spikes
     void stop();
 
     // module management (UI thread)
@@ -160,6 +165,8 @@ private:
     float prevL[kMaxModules][kMaxBlock], prevR[kMaxModules][kMaxBlock];
     float winL[kMaxBlock], winR[kMaxBlock];
     float cost[kMaxModules] = {};   // smoothed microseconds per block, per module
+    float costPeak[kMaxModules] = {}; // worst block this second (us)
+    float waitPeak = 0, cbPeak = 0;
     // second core
     std::thread worker;
     sem_t workSem;
@@ -168,7 +175,7 @@ private:
     int wList[kMaxModules], wN = 0, curN = 0;
     float masterCost = 0;
     // guard
-    int overCount = 0, underCount = 0, hardCount = 0, peakWin = 0;
+    int overCount = 0, underCount = 0, hardCount = 0, peakWin = 0, lastXruns = 0, xrunStrikes = 0;
     float loadPeak = 0;
     float inL[kMaxBlock], inR[kMaxBlock], tapL[kMaxBlock], tapR[kMaxBlock], busL[kMaxBlock], busR[kMaxBlock];
 

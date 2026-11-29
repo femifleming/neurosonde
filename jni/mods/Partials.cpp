@@ -283,7 +283,7 @@ public:
         verb.init();
         std::memset(peaks, 0, sizeof(peaks));
         std::memset(sono, 0, sizeof(sono));
-        worker = std::thread([this]() { work(); });
+        worker = std::thread([this]() { threadBackground(); work(); });
         worker.detach();
     }
 

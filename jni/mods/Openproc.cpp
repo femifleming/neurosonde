@@ -661,7 +661,7 @@ public:
         for (auto& w : wanted) w.store(0);
         for (auto& r : regen) r.store(-1);
         for (int i = 0; i < op::kFreezers; ++i) freezers[i] = new op::Freezer();
-        worker = std::thread([this] { workLoop(); });
+        worker = std::thread([this] { threadBackground(); workLoop(); });
     }
 
     // ---------------------------------------------------------------- audio

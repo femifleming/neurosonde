@@ -26,6 +26,15 @@ public class SetupActivity extends BaseActivity {
         });
         buf.index = idx;
         g.add(buf, 0, 0, 16, 3);
+        final int[] NB = { 2, 3, 4, 5, 6 };
+        int nbCur = TafelApp.prefs.getInt("buffers", 4), nbi = 2;
+        for (int i = 0; i < NB.length; i++) if (NB[i] == nbCur) nbi = i;
+        Seg nb = new Seg(this, "safety (queued buffers, restart to apply) · more = no clicks under load, a bit more delay",
+                new String[] { "2", "3", "4", "5", "6" }, new Seg.Pick() {
+            public void pick(int i) { TafelApp.prefs.edit().putInt("buffers", NB[i]).apply(); toast("restart tafel to apply"); }
+        });
+        nb.index = nbi;
+        g.add(nb, 12, 3, 12, 2);
         Btn restart = Btn.action(this, "restart tafel", new Runnable() { public void run() {
             Session.save();
             android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);

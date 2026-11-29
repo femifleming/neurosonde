@@ -611,8 +611,8 @@ public:
         }
         frz.assign(44100 * 2 * 2, 0.0f);
         for (int s = 0; s < 2; ++s) for (int k = 0; k < 4; ++k) modVal[s][k].store(0);
-        renderThread = std::thread([this] { renderLoop(); });
-        workerThread = std::thread([this] { workerLoop(); });
+        renderThread = std::thread([this] { threadBackground(); renderLoop(); });
+        workerThread = std::thread([this] { threadAudioHelper(); workerLoop(); });
     }
 
     // knob value 0..1 of a param (curve-aware), and back

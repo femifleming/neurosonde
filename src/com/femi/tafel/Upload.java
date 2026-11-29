@@ -42,7 +42,7 @@ public final class Upload {
                 ServerSocket ss = new ServerSocket(PORT);
                 while (true) {
                     final Socket s = ss.accept();
-                    new Thread(new Runnable() { public void run() { serve(s); } }, "tafel-upload-conn").start();
+                    new Thread(new Runnable() { public void run() { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); serve(s); } }, "tafel-upload-conn").start();
                 }
             } catch (Exception e) { started = false; }
         } }, "tafel-upload").start();
