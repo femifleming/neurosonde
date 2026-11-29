@@ -65,7 +65,7 @@ public final class Theme {
         SAGE,       // 2 grainfield
         OCHRE,      // 3 tantri
         INDIGO,     // 4 oneirophone
-        MOSS,       // 5 sondugrande
+        MUSTARD,    // 5 faltung kt1 (its own field)
         FROST,      // 6 convosolution (room)
         PAPER_WARM, // 7 openprocess (oval)
         APRICOT,    // 8 cassetter
@@ -73,12 +73,12 @@ public final class Theme {
         STEEL,      // 10 obliqsound
         ACID,       // 11 seaflake grid
         CORAL,      // 12 balloon palace
-        MUSTARD,    // 13 home
-        MIST,       // 14 setup / recordings
+        MIST,       // 13 home
+        ICE,        // 14 setup / recordings
         NIGHT,      // 15 master
     };
     /** catalogue codes, like the sleeves */
-    public static final String[] CODE = { "tp0", "pa1", "gf2", "tn3", "on4", "sg5", "cv6", "op7", "cs8", "ns9", "oq0", "sf1", "bp2", "tf0", "st4", "ms0" };
+    public static final String[] CODE = { "tp0", "pa1", "gf2", "tn3", "on4", "kt1", "cv6", "op7", "cs8", "ns9", "oq0", "sf1", "bs2", "tf0", "st4", "ms0" };
 
     /** accent per module (kept for code that wants a colour per app: the field's ground reads as the app colour) */
     public static final int[] ACCENT = new int[16];
