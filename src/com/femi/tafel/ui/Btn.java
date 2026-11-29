@@ -47,6 +47,7 @@ public class Btn extends TView {
         String t = lc(text);
         if (check) {
             // [▱] label  — the checkbox parallelogram, filled when on
+            pValue.setTextSize(Math.max(Theme.px(10), Math.min(Theme.px(14), h * 0.42f)));
             float bh = Math.min(h * 0.5f, Theme.px(20)), bw = bh, cy = h / 2;
             if (held) zone(c, 0, 0, w, h, false);
             if (on) skewFill(c, Theme.px(4), cy - bh / 2, Theme.px(4) + bw, cy + bh / 2, 0.6f, f.ink);
@@ -56,6 +57,9 @@ public class Btn extends TView {
             if (sub != null) leftText(c, fit(lc(sub), pLabel, w - bw - Theme.px(16)), Theme.px(14) + bw, cy + Theme.px(10), pLabel);
             return;
         }
+        // text fits the cell: smaller type in short buttons
+        pValue.setTextSize(Math.max(Theme.px(10), Math.min(Theme.px(14), (sub == null ? h * 0.42f : h * 0.3f))));
+        pLabel.setTextSize(Math.max(Theme.px(9), Math.min(Theme.px(13), h * 0.26f)));
         float inset = Theme.px(2);
         if (on) skewFill(c, inset, inset, w - inset, h - inset, Math.min(0.5f, w / h * 0.12f), f.ink);
         else {

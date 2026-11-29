@@ -61,13 +61,29 @@ public class Fader extends TView {
             centerText(c, fit(p.format(p.get()), pValue, w - 4), w / 2, h - Theme.px(12), pValue);
             return;
         }
-        // horizontal: label | rule + fill | value
-        float labelW = Math.min(w * 0.36f, Math.max(Theme.px(64), pLabel.measureText(label()) + Theme.px(12)));
-        float valueW = Math.min(w * 0.3f, Theme.px(84));
-        if (w < Theme.px(200)) { labelW = 0; valueW = 0; }
-        float l = labelW, r = w - valueW - Theme.px(8), cy = h / 2;
-        float barH = Math.min(h * 0.42f, Theme.px(18));
-        if (labelW == 0) { cy = h * 0.62f; l = Theme.px(4); r = w - Theme.px(4); }
+        // horizontal. Wide: label | rule + fill | value on one line. Narrow (< 300 dp): label and value on top,
+        // the bar underneath, so nothing ever runs into the next control.
+        String v = p.format(p.get());
+        float pad = Theme.px(6);
+        boolean stacked = w < Theme.px(300) && h >= Theme.px(26);
+        float l, r, cy, barH;
+        if (stacked) {
+            float ts = Math.max(Theme.px(10), Math.min(Theme.px(13), h * 0.34f));
+            pLabel.setTextSize(ts); pValue.setTextSize(ts);
+            float ty = h * 0.40f;
+            float vw = pValue.measureText(v);
+            leftText(c, fit(label(), pLabel, w - vw - pad * 3), 0, ty, pLabel);
+            rightText(c, v, w - pad, ty, pValue);
+            l = 0; r = w - pad; cy = h * 0.78f; barH = Math.min(h * 0.24f, Theme.px(10));
+        } else {
+            pLabel.setTextSize(Theme.px(13)); pValue.setTextSize(Theme.px(14));
+            float valueW = Math.max(pValue.measureText(v), pValue.measureText("-00.0 db")) + pad * 2;
+            float labelW = Math.min(w * 0.34f, pLabel.measureText(label()) + pad * 2);
+            cy = h / 2;
+            leftText(c, fit(label(), pLabel, labelW - pad), 0, cy, pLabel);
+            rightText(c, v, w - pad, cy, pValue);
+            l = labelW; r = w - valueW; barH = Math.min(h * 0.42f, Theme.px(18));
+        }
         pFill.setColor(f.rule35);
         c.drawRect(l, cy - 0.5f, r, cy + 0.5f, pFill);
         float x = l + n * (r - l), x0 = l + z * (r - l);
@@ -75,14 +91,6 @@ public class Fader extends TView {
         if (b - a > 1) skewFill(c, a, cy - barH / 2, b, cy + barH / 2, 0, Theme.alpha(accent, dragging ? 1f : 0.92f));
         pFill.setColor(f.edge);
         c.drawRect(x - Theme.px(1), cy - barH / 2 - Theme.px(3), x + Theme.px(1), cy + barH / 2 + Theme.px(3), pFill);
-        String v = p.format(p.get());
-        if (labelW > 0) {
-            leftText(c, fit(label(), pLabel, labelW - Theme.px(8)), 0, cy, pLabel);
-            rightText(c, v, w, cy, pValue);
-        } else {
-            leftText(c, fit(label(), pLabel, w * 0.6f), Theme.px(4), Theme.px(10), pLabel);
-            rightText(c, v, w - Theme.px(4), Theme.px(10), pValue);
-        }
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
