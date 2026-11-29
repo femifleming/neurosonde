@@ -14,6 +14,10 @@ import com.femi.tafel.ui.Theme;
  * as the only ornament; things told apart by brightness and solid vs hollow marks. Strictly rectilinear.
  */
 final class Ikeda {
+    /** where something else pushes a control (the words): drawn as a hollow tick, in the control's units */
+    interface Off { float off(Param p); }
+    static Off offsets;
+
     static final int BG = 0xFF000000, EDGE = 0xFF262626, TEXT = 0xFFEEEEEE, TEXT2 = 0xFF999999, MUTED = 0xFF595959, RAISED = 0xFF0A0A0A, SEL = 0xFF1A1A1A;
 
     static Paint mono(int color, float sp) { return Theme.mono(color, sp, false); }
@@ -58,7 +62,7 @@ final class Ikeda {
         float shown = -999;
         final Paint lab = mono(TEXT2, 12), val = mono(TEXT, 12);
         Slider(Context c, Param p) { super(c); this.p = p; label = lc(p.label); }
-        @Override public boolean tick() { float v = p.get(); if (v != shown) { shown = v; return true; } return false; }
+        @Override public boolean tick() { float v = p.get(); if (v != shown || offsets != null) { shown = v; return true; } return false; }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
             if (drag) { pFill.setColor(SEL); c.drawRect(0, 0, w, h, pFill); }
@@ -81,6 +85,12 @@ final class Ikeda {
             }
             pFill.setColor(0xFFFFFFFF);
             c.drawRect(xv - Theme.px(1), t0 - Theme.px(4), xv + Theme.px(1), b + Theme.px(2), pFill);
+            float o = offsets != null ? offsets.off(p) : 0;
+            if (Math.abs(o) > 1e-4f * Math.max(1, Math.abs(p.max - p.min))) {
+                float xo = l + p.toNorm(p.clamp(p.get() + o)) * (r - l);
+                pLine.setColor(0xFFFFFFFF); pLine.setStrokeWidth(Theme.px(1));
+                c.drawRect(xo - Theme.px(3), t0 - Theme.px(6), xo + Theme.px(3), b + Theme.px(2), pLine);
+            }
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
             float x = e.getX(0) / Math.max(1, getWidth());

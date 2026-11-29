@@ -18,12 +18,16 @@
 #include "Dsp.h"
 #include "Engine.h"
 #include "Master.h"
+#include "NeuroConv.h"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <thread>
 #include <sys/stat.h>
+#include <string>
+#include <vector>
+#include "neuro_words/Lexicon.h" // the user's own lexicon from ~/neural-instrument (vendored unchanged)
 
 namespace tf
 {
@@ -488,8 +492,11 @@ enum P
     P_LEARN = 0, P_RATE, P_ENGA, P_ENGB, P_LAYERB, P_MORPH, P_CHARA, P_CHARB, P_FOLLOW, P_WANDER, P_DREAM, P_TEMP,
     P_GLIDE, P_ROUTE, P_ROUTESPD, P_TRANSPOSE, P_QUANT, P_BRIGHT, P_DENSITY, P_WIDTH, P_REVERB, P_SIZE, P_GAIN,
     P_AUTOGAIN, P_MATCH, P_MIX, P_CEILING, P_SOFT, P_GATE,
+    P_NCONV, P_NCSIZE, P_NCFREEZE, // the neural convolution reverb (1.2)
     // scenes (after the original's Scenes.h): run on the audio thread, so they move with the screen closed
-    P_SMORPHON, P_SMORPH, P_SA, P_SB, P_TLON, P_TLBEATS, P_TLCUT, P_SGLIDE, P_COUNT
+    P_SMORPHON, P_SMORPH, P_SA, P_SB, P_TLON, P_TLBEATS, P_TLCUT, P_SGLIDE,
+    // words (1.2's patch notes / story): how much they steer, whole text or read along, reading speed
+    P_WORDS, P_READ, P_WPS, P_COUNT
 };
 const ParamSpec kSpecs[P_COUNT] = {
     { "learn", 0, 1, 1, BOOL, "", "learn" },
@@ -521,6 +528,9 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "ceiling", -12, 0, -1, LIN, "dB", "ceiling" },
     { "soft", 0, 1, 0, BOOL, "", "soft clip" },
     { "gate", -80, -20, -52, LIN, "dB", "learn gate" },
+    { "nconv", 0, 1, 0.25f, LIN, "", "neural reverb" },
+    { "ncsize", 0.2f, 4, 1.2f, EXP, "s", "neural decay" },
+    { "ncfreeze", 0, 1, 0, BOOL, "", "freeze the ir" },
     { "smorphon", 0, 1, 0, BOOL, "", "morph a / b" },
     { "smorph", 0, 1, 0, LIN, "", "scene morph" },
     { "scenea", 0, 7, 0, INT, "", "scene a" },
@@ -529,6 +539,9 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "tlbeats", 0, 4, 2, INT, "", "beats per scene" },
     { "tlcut", 0, 1, 0, BOOL, "", "hard cuts" },
     { "sglide", 0, 10, 2, LIN, "s", "recall glide" },
+    { "words", 0, 1, 0.5f, LIN, "", "words steer" },
+    { "read", 0, 1, 1, INT, "", "read" },
+    { "wps", 0.5f, 6, 2, EXP, "w/s", "reading speed" },
 };
 
 /** mono SPSC ring: audio thread writes the input, the brain thread reads it */
@@ -571,6 +584,9 @@ public:
         eng[0] = &harm; eng[1] = &modal; eng[2] = &fm; eng[3] = &pulsar; eng[4] = &swarm; eng[5] = &scanned; eng[6] = &bowed;
         seed();
         scenesLoad();
+        for (auto& o : wOff) o.store(0);
+        nconv.init();
+        wordsLoad();
         verb.init();
         lim.ceiling = -1;
         analysisInit();
@@ -815,6 +831,8 @@ public:
         {
             if (forgetReq.exchange(false)) { seed(); lastBmu = -1; }
             if (scenesDirty.exchange(false)) scenesSave();
+            nconvTick();
+            { const auto tn = std::chrono::steady_clock::now(); if (std::chrono::duration<double>(tn - lastWordsTick).count() > 0.02) { lastWordsTick = tn; wordsTick(); } }
             const int ms = memReq.exchange(-1);
             if (ms >= 0) memory(ms & 7, ms >= 8);
             if (in.fill() < HOP) { std::this_thread::sleep_for(std::chrono::milliseconds(4)); continue; }
@@ -866,6 +884,176 @@ public:
         else ok = std::fwrite(nodes, sizeof(nodes), 1, fp) == 1 && std::fwrite(hits, sizeof(hits), 1, fp) == 1 && std::fwrite(trans, sizeof(trans), 1, fp) == 1;
         std::fclose(fp);
         setState(30, ok ? (float)(slot + 1) * (load ? -1.0f : 1.0f) + (load ? -10.0f : 10.0f) : -1.0f);
+    }
+
+    // ------------------------------------------------------------------------------------------- neural reverb
+    // brain thread: about once a second (unless frozen) the network writes a new impulse response from the frame
+    // it decodes where the probe is
+    NeuroConv nconv;
+    std::chrono::steady_clock::time_point lastIr = std::chrono::steady_clock::now() - std::chrono::seconds(5);
+    float lastIrSize = -1;
+    void nconvTick()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        const float size = p(P_NCSIZE);
+        if (p(P_NCFREEZE) > 0.5f && lastIrSize > 0) return;
+        if (std::chrono::duration<double>(now - lastIr).count() < 1.0 && std::fabs(size - lastIrSize) < 0.05f) return;
+        lastIr = now; lastIrSize = size;
+        Frame f;
+        decodeAt(px, py, f);
+        Control c;
+        float mx = -300;
+        for (int i = 0; i < kMel; ++i) { c.mel[i] = f.mel[i]; mx = std::max(mx, f.mel[i]); }
+        static float env[NeuroConv::K];
+        for (int k = 0; k < NeuroConv::K; ++k) env[k] = std::max(-60.0f, envAt(c, std::max(30.0f, k * SR / NeuroConv::N)) - mx);
+        const int parts = clampi((int)(size * 1.5f * 44100.0f / NeuroConv::B), 6, NeuroConv::P);
+        nconv.write(env, size, clampf(f.voicing, 0, 1), parts);
+        setState(53, (float)parts * NeuroConv::B / 44100.0f);
+    }
+
+    // ------------------------------------------------------------------------------------------- words
+    // Neurosonde 1.2's patch notes on the tablet: the text is read through the user's lexicon (35 axes of meaning +
+    // engine affinities); whole text at once, or word by word at a reading speed. The brain thread turns the axes
+    // into offsets for the controls; the audio thread adds them (x the "words steer" amount) to what it plays.
+    struct Tk { ::ns::words::Vec v; float gain = 1; bool content = false; int cb = 0, ce = 0; };
+    std::vector<Tk> toks;               // brain thread only
+    double readPos = 0;
+    float axes[::ns::words::kD] = {};   // smoothed
+    char textBuf[4096];
+    std::atomic<int> textLen { 0 }, textSeq { 0 };
+    int seenSeq = -1;
+    std::atomic<float> wOff[P_COUNT];
+    std::atomic<int> wEngine { -1 };
+    int heldEngine = -1;
+    std::chrono::steady_clock::time_point lastWords = std::chrono::steady_clock::now(), lastWordsTick = lastWords;
+
+    void wordsCompile(const std::string& text)
+    {
+        namespace W = ::ns::words;
+        toks.clear();
+        bool neg = false; float gain = 1; int known = 0, content = 0;
+        for (const auto& t : W::tokenize(text))
+        {
+            Tk k; k.cb = t.charBegin; k.ce = t.charEnd;
+            const std::string bw = W::bareWord(t.text);
+            if (t.isNumber || W::isStopWord(bw)) { toks.push_back(k); if (t.clauseEnd) { neg = false; gain = 1; } continue; }
+            if (W::isNegator(bw)) { neg = true; toks.push_back(k); continue; }
+            const float mg = W::modifierGain(bw);
+            if (mg > 0) { gain *= mg; toks.push_back(k); continue; }
+            const auto r = W::resolve(bw);
+            k.v.fill(0);
+            if (r.entry >= 0) { k.v = W::Lexicon::get().vec(r.entry); ++known; if (r.entry2 >= 0) for (int d = 0; d < W::kD; ++d) k.v[d] = 0.5f * (k.v[d] + W::Lexicon::get().vec(r.entry2)[d]); }
+            else k.v = W::hashVec(bw);
+            if (neg ^ r.negated) for (int a = 0; a < W::kAxes; ++a) k.v[a] = -k.v[a] * 0.8f;
+            k.gain = gain; k.content = true; ++content;
+            toks.push_back(k);
+            neg = false; gain = 1;
+            if (t.clauseEnd) { neg = false; gain = 1; }
+        }
+        readPos = 0;
+        setState(99, content > 0 ? (float)known / content : 1.0f);
+        setState(95, (float)content);
+    }
+
+    void wordsLoad()
+    {
+        FILE* f = std::fopen("/sdcard/Tafel/Neuro/notes.txt", "rb");
+        if (!f) return;
+        const size_t n = std::fread(textBuf, 1, sizeof(textBuf) - 1, f);
+        std::fclose(f);
+        textBuf[n] = 0;
+        wordsCompile(std::string(textBuf, n));
+    }
+
+    void wordsSave(const std::string& text)
+    {
+        mkdir("/sdcard/Tafel/Neuro", 0777);
+        if (FILE* f = std::fopen("/sdcard/Tafel/Neuro/notes.txt", "wb")) { std::fwrite(text.data(), 1, text.size(), f); std::fclose(f); }
+    }
+
+    // brain thread, every loop: new text? advance the reading, gather the axes, publish the offsets
+    void wordsTick()
+    {
+        namespace W = ::ns::words;
+        const int seq = textSeq.load();
+        if (seq != seenSeq)
+        {
+            seenSeq = seq;
+            const int n = std::min(textLen.load(), (int)sizeof(textBuf) - 1);
+            const std::string text(textBuf, (size_t)n);
+            wordsCompile(text);
+            wordsSave(text);
+        }
+        const auto now = std::chrono::steady_clock::now();
+        const double dt = std::min(0.25, std::chrono::duration<double>(now - lastWords).count());
+        lastWords = now;
+        float target[W::kD] = {};
+        const int nt = (int)toks.size();
+        if (nt > 0)
+        {
+            float wsum = 0;
+            if (p(P_READ) < 0.5f) // the whole text at once
+            {
+                for (const auto& k : toks) if (k.content) { for (int d = 0; d < W::kD; ++d) target[d] += k.v[d] * k.gain; wsum += 1; }
+                setState(96, -1); setState(97, -1);
+            }
+            else // read along: the last few words weigh most
+            {
+                readPos += dt * p(P_WPS);
+                if (readPos >= nt) readPos = std::fmod(readPos, (double)nt);
+                const int cur = (int)readPos;
+                for (int back = 0; back < 8; ++back)
+                {
+                    const int i = ((cur - back) % nt + nt) % nt;
+                    if (!toks[i].content) continue;
+                    const float w = std::exp(-back / 2.0f);
+                    for (int d = 0; d < W::kD; ++d) target[d] += toks[i].v[d] * toks[i].gain * w;
+                    wsum += w;
+                }
+                setState(96, (float)toks[cur].cb); setState(97, (float)toks[cur].ce);
+            }
+            if (wsum > 0) for (int d = 0; d < W::kD; ++d) target[d] = clampf(target[d] / std::sqrt(wsum), -1.25f, 1.25f);
+        }
+        const float k = 1.0f - std::exp(-(float)dt / 0.35f);
+        for (int d = 0; d < W::kD; ++d) axes[d] += (target[d] - axes[d]) * k;
+        for (int a = 0; a < W::kAxes; ++a) setState(60 + a, axes[a]);
+        auto A = [&](int a) { return axes[a]; };
+        using X = W::Axis;
+        float off[P_COUNT] = {};
+        off[P_BRIGHT] = 0.8f * A(X::Bright) - 0.3f * A(X::Heavy) + 0.2f * A(X::Glass);
+        off[P_DENSITY] = 0.35f * A(X::Dense) + 0.3f * A(X::Pulse) + 0.25f * A(X::Fast) + 0.2f * A(X::Chaos) - 0.25f * A(X::Drone);
+        off[P_WANDER] = 0.3f * A(X::Motion) + 0.25f * A(X::Chaos) + 0.2f * A(X::Swirl) + 0.15f * A(X::Fast) - 0.2f * A(X::Drone);
+        off[P_TEMP] = 0.8f * A(X::Chaos) + 0.4f * A(X::Dream);
+        off[P_GLIDE] = 600.0f * (A(X::Drone) + A(X::Sleep) + 0.5f * A(X::Dream)) - 400.0f * A(X::Fast);
+        off[P_TRANSPOSE] = 5.0f * A(X::Rise) - 5.0f * A(X::Heavy);
+        off[P_WIDTH] = 0.4f * A(X::Wide) + 0.2f * A(X::Far) + 0.15f * A(X::Swirl);
+        off[P_REVERB] = 0.4f * A(X::Wet) + 0.3f * A(X::Far) + 0.25f * A(X::Spirit);
+        off[P_SIZE] = 0.4f * A(X::Wide) + 0.3f * A(X::Stone) + 0.3f * A(X::Far);
+        off[P_CHARA] = 0.4f * A(X::Rough) + 0.3f * A(X::Noise) + 0.3f * A(X::Glitch) + 0.2f * A(X::Metal);
+        off[P_CHARB] = 0.4f * A(X::Glass) + 0.3f * A(X::Metal) + 0.2f * A(X::Spirit);
+        off[P_MORPH] = 0.3f * A(X::Memory) + 0.3f * A(X::Dream);
+        off[P_DREAM] = A(X::Dream) > 0.45f ? 1.0f : 0.0f;
+        for (int i = 0; i < P_COUNT; ++i) wOff[i].store(off[i], std::memory_order_relaxed);
+        // engine affinity among the tablet's seven (their indices in the original's 18)
+        static const int map[7] = { 0, 11, 13, 16, 17, 15, 14 };
+        int best = -1; float bv = 0.15f, second = -1;
+        for (int e = 0; e < 7; ++e)
+        {
+            const float v = axes[W::kEngBase + map[e]];
+            if (v > bv) { second = bv; bv = v; best = e; } else if (v > second) second = v;
+        }
+        if (best >= 0 && (heldEngine < 0 || bv > axes[W::kEngBase + map[heldEngine]] + 0.05f)) heldEngine = best;
+        if (best < 0) heldEngine = -1;
+        wEngine.store(heldEngine);
+        setState(98, (float)heldEngine);
+    }
+
+    // the value the instrument plays: the knob plus what the words push (the hollow marks on the page)
+    float pe(int i) const
+    {
+        const float w = p(P_WORDS);
+        const float v = p(i) + (w > 0 ? wOff[i].load(std::memory_order_relaxed) * w : 0.0f);
+        return clampf(v, kSpecs[i].min, kSpecs[i].max);
     }
 
     // ------------------------------------------------------------------------------------------- scenes
@@ -987,6 +1175,16 @@ public:
             case 3: nRoute = 0; routeIdx = 0; break;
             case 4: memReq.store(clampi((int)e.x, 0, 3)); break;      // save
             case 5: memReq.store(8 + clampi((int)e.x, 0, 3)); break;  // load
+            case 20: textLen.store(0); break;                                  // patch notes: begin
+            case 21:                                                            // up to 4 UTF-8 bytes
+            {
+                int n = textLen.load();
+                const float b[4] = { e.x, e.y, e.z, e.w };
+                for (float v : b) { const int c = (int)v; if (c > 0 && c < 256 && n < (int)sizeof(textBuf) - 1) textBuf[n++] = (char)c; }
+                textLen.store(n);
+                break;
+            }
+            case 22: textSeq.fetch_add(1); break;                              // commit: the brain thread reads it
             case 10: sceneStore(clampi((int)e.x, 0, 7)); break;        // keep the sound as snapshot x
             case 11: sceneRecall(clampi((int)e.x, 0, 7)); break;       // recall snapshot x (with the glide)
             case 12: { const int k = clampi((int)e.x, 0, 7); hasSnap[k] = false; setState(40 + k, 0); scenesDirty.store(true); break; }
@@ -1024,16 +1222,16 @@ public:
                 if (routeT >= p(P_ROUTESPD)) { routeT = 0; routeIdx = (routeIdx + 1) % nRoute; }
                 tx = routeX[routeIdx]; ty = routeY[routeIdx];
             }
-            else if (p(P_DREAM) > 0.5f)
+            else if (pe(P_DREAM) > 0.5f)
             {
                 dreamT += hopS;
-                const float stepS = 0.15f + 1.2f * (1.0f - clampf(p(P_WANDER), 0, 1));
+                const float stepS = 0.15f + 1.2f * (1.0f - clampf(pe(P_WANDER), 0, 1));
                 if (dreamT >= stepS)
                 {
                     dreamT = 0;
                     const int cur = clampi((int)std::lround(py * (G - 1)), 0, G - 1) * G + clampi((int)std::lround(px * (G - 1)), 0, G - 1);
                     float tot = 0, w[NN];
-                    const float invT = 1.0f / p(P_TEMP);
+                    const float invT = 1.0f / pe(P_TEMP);
                     for (int n = 0; n < NN; ++n) { w[n] = trans[cur][n] > 0 ? std::pow(trans[cur][n], invT) : 0; tot += w[n]; }
                     int nxt;
                     if (tot <= 0) // nothing learned from here: a neighbour
@@ -1053,7 +1251,7 @@ public:
             else
             {
                 // wander: a random walk whose step is the temperature
-                const float wv = p(P_WANDER) * p(P_TEMP);
+                const float wv = pe(P_WANDER) * pe(P_TEMP);
                 wvx += (rng.bi() * 0.6f - wvx * 0.2f) * hopS * 4.0f;
                 wvy += (rng.bi() * 0.6f - wvy * 0.2f) * hopS * 4.0f;
                 tx = clampf(tx + wvx * wv * hopS, 0, 1);
@@ -1065,7 +1263,7 @@ public:
             const float fol = p(P_FOLLOW) * inPresent.load();
             if (fol > 0) { tx += (inX.load() - tx) * fol * 0.35f; ty += (inY.load() - ty) * fol * 0.35f; }
         }
-        const float g = 1.0f - std::exp(-hopS / (p(P_GLIDE) * 0.001f * (held ? 0.3f : 1.0f)));
+        const float g = 1.0f - std::exp(-hopS / (pe(P_GLIDE) * 0.001f * (held ? 0.3f : 1.0f)));
         px += (tx - px) * g;
         py += (ty - py) * g;
         setState(0, px); setState(1, py);
@@ -1074,11 +1272,11 @@ public:
         Frame f;
         decodeAt(px, py, f);
         Control c;
-        const float bright = p(P_BRIGHT);
+        const float bright = pe(P_BRIGHT);
         for (int i = 0; i < kMel; ++i) c.mel[i] = f.mel[i] + bright * 12.0f * ((float)i / (kMel - 1) - 0.5f);
         for (int i = 0; i < kHarm; ++i) c.harm[i] = std::max(0.0f, f.harm[i]) * std::pow(1.0f + 0.12f * i, bright * 1.5f);
         for (int i = 0; i < kNoise; ++i) c.noise[i] = f.noise[i] + bright * 8.0f * ((float)i / (kNoise - 1) - 0.5f);
-        float f0 = std::exp2(clampf(f.lf0, 4.5f, 11.5f)) * std::pow(2.0f, p(P_TRANSPOSE) / 12.0f);
+        float f0 = std::exp2(clampf(f.lf0, 4.5f, 11.5f)) * std::pow(2.0f, pe(P_TRANSPOSE) / 12.0f);
         const int q = (int)p(P_QUANT);
         if (q > 0) { const float m = ftom(f0); f0 = mtof(57.0f + Scales::quantize(m - 57.0f, q - 1)); }
         c.f0 = f0;
@@ -1092,7 +1290,7 @@ public:
         bool onset = false;
         if (inOnset.exchange(false) && p(P_FOLLOW) > 0.05f) onset = true;
         if (noteStrike) { onset = true; noteStrike = false; }
-        if (rng.uni() < p(P_DENSITY) * (0.02f + 0.25f * f.flux)) onset = true;
+        if (rng.uni() < pe(P_DENSITY) * (0.02f + 0.25f * f.flux)) onset = true;
         c.onset = onset;
         if (onset) setState(14, 1.0f);
         else setState(14, st[14].load() * 0.85f);
@@ -1105,7 +1303,9 @@ public:
         setState(9, lim.grDb);
         setState(10, gainToDb(layerGain[0]));
         setState(11, gainToDb(layerGain[1]));
-        setState(18, p(P_ENGA));
+        { const int we = p(P_WORDS) > 0.4f ? wEngine.load() : -1; setState(18, we >= 0 ? (float)we : p(P_ENGA)); }
+        // where the words push each control (in the control's units): the hollow marks on the page
+        for (int i = 0; i < P_COUNT; ++i) setState(100 + i, pe(i) - p(i));
     }
 
     void process(const float* inL, const float* inR, float* outL, float* outR, int n) override
@@ -1122,11 +1322,12 @@ public:
         // under CPU pressure: fewer partials / modes, then layer 2 rests (< 0.6), then the nebula (< 0.7)
         qual += (clampf(EngineApi::quality(), 0.3f, 1.0f) - qual) * 0.05f;
         for (auto* e : eng) e->q = qual;
-        const int ea = clampi((int)p(P_ENGA), 0, 6), eb = clampi((int)p(P_ENGB), 0, 6);
+        const int we = p(P_WORDS) > 0.4f ? wEngine.load() : -1;
+        const int ea = we >= 0 ? we : clampi((int)p(P_ENGA), 0, 6), eb = clampi((int)p(P_ENGB), 0, 6);
         const bool useB = p(P_LAYERB) > 0.5f && eb != ea && qual >= 0.6f;
         while (done < n)
         {
-            if (hopCount <= 0) { controlHop(); hopCount = HOP; eng[ea]->setControl(cur, p(P_CHARA)); if (useB) eng[eb]->setControl(cur, p(P_CHARB)); }
+            if (hopCount <= 0) { controlHop(); hopCount = HOP; eng[ea]->setControl(cur, pe(P_CHARA)); if (useB) eng[eb]->setControl(cur, pe(P_CHARB)); }
             const int m = std::min(n - done, hopCount);
             float aL[kMaxBlock], aR[kMaxBlock], bL[kMaxBlock], bR[kMaxBlock];
             std::memset(aL, 0, sizeof(float) * m); std::memset(aR, 0, sizeof(float) * m);
@@ -1148,7 +1349,7 @@ public:
                 }
                 else if (!match) layerGain[l] += (1.0f - layerGain[l]) * k;
             }
-            const float mo = useB ? p(P_MORPH) : 0.0f;
+            const float mo = useB ? pe(P_MORPH) : 0.0f;
             const float ga = layerGain[0] * (useB ? std::cos(mo * kPi * 0.5f) : 1.0f), gb = layerGain[1] * std::sin(mo * kPi * 0.5f);
             for (int i = 0; i < m; ++i)
             {
@@ -1158,12 +1359,23 @@ public:
             done += m;
             hopCount -= m;
         }
+        // the neural reverb on the mid of the synthesis (fades out under CPU pressure below 0.8)
+        ncAmt += ((qual < 0.8f ? 0.0f : 1.0f) - ncAmt) * 0.05f;
+        const float ncMix = pe(P_NCONV) * ncAmt;
+        if (ncMix > 0.0005f || ncTail > 0)
+        {
+            ncTail = ncMix > 0.0005f ? 44100 * 3 : ncTail - n;
+            float mid[kMaxBlock], wl[kMaxBlock], wr[kMaxBlock];
+            for (int i = 0; i < n; ++i) mid[i] = 0.5f * (a[0][i] + a[1][i]);
+            nconv.process(mid, wl, wr, n);
+            for (int i = 0; i < n; ++i) { a[0][i] += wl[i] * ncMix; a[1][i] += wr[i] * ncMix; }
+        }
         // width (mid/side), nebula, gain / auto gain, dry-wet, limiter
-        const float wd = p(P_WIDTH) * 2.0f;
-        verb.size = p(P_SIZE);
+        const float wd = pe(P_WIDTH) * 2.0f;
+        verb.size = pe(P_SIZE);
         verb.damp = 0.35f;
         verbAmt += ((qual < 0.7f ? 0.0f : 1.0f) - verbAmt) * 0.05f;
-        const float rv = p(P_REVERB) * verbAmt;
+        const float rv = pe(P_REVERB) * verbAmt;
         const bool runVerb = rv > 0.0005f;
         float g = dbToGain(p(P_GAIN));
         if (p(P_AUTOGAIN) > 0.5f && inRms > 1e-3f && outLevel > 1e-4f)
@@ -1251,7 +1463,8 @@ private:
     bool noteStrike = false;
     float routeX[16] = {}, routeY[16] = {};
     int nRoute = 0, routeIdx = 0;
-    float qual = 1, verbAmt = 1;
+    float qual = 1, verbAmt = 1, ncAmt = 1;
+    int ncTail = 0;
     float targetLoud = 0.1f, layerRms[2] = {}, layerGain[2] = { 1, 1 }, outLevel = 0, inRms = 0, autoG = 1;
     MiniVerb verb;
     Limiter lim;

@@ -31,7 +31,7 @@ public class NeuroActivity extends BaseActivity {
         "ddsp harmonic + noise", "resonant modes, struck and stirred", "four operators from the harmonics",
         "pulsarets at the formants", "partials flocking up the envelope", "a ring of masses read as a wave", "a bowed string into a body" };
     static final String[] SCALES = { "off", "chromatic", "major", "minor", "dorian", "pentatonic", "minor pent", "whole tone", "hirajoshi", "phrygian", "lydian" };
-    static final String[] PAGES = { "learn", "synth", "move", "scenes", "gain" };
+    static final String[] PAGES = { "learn", "synth", "move", "scenes", "notes", "gain" };
 
     Surface map;
     boolean editRoute;
@@ -41,6 +41,7 @@ public class NeuroActivity extends BaseActivity {
     @Override public String title() { return "neurosonde"; }
 
     @Override public void build(Grid g) {
+        Ikeda.offsets = new Ikeda.Off() { public float off(Param p) { return p.mod == M && p.index < 60 ? st[100 + p.index] : 0; } };
         g.add(new Ikeda.Win(this, 1, "constellation", "self-organising map · 12 x 12"), 0, 0, 14, 16);
         map = new Surface(this, M, 0);
         map.painter = new MapPainter();
@@ -58,6 +59,7 @@ public class NeuroActivity extends BaseActivity {
             case 1: buildSynthesis(g); break;
             case 2: buildMove(g); break;
             case 3: buildScenes(g); break;
+            case 4: buildNotes(g); break;
             default: buildGain(g); break;
         }
     }
@@ -112,6 +114,10 @@ public class NeuroActivity extends BaseActivity {
         qb.onTap = new Runnable() { public void run() { int v = (Math.round(q.get()) + 1) % SCALES.length; q.set(v); qb.text = "pitch scale · " + SCALES[v]; qb.invalidate(); } };
         qb.onLong = new Runnable() { public void run() { q.set(0); qb.text = "pitch scale · off"; qb.invalidate(); } };
         g.add(qb, 14, 12, 10, 1);
+        // the neural convolution reverb: its impulse response written by the network (freeze holds it)
+        g.add(S("nconv"), 14, 13, 10, 1);
+        g.add(S("ncsize"), 14, 14, 7, 1);
+        g.add(T("ncfreeze", "freeze ir"), 21, 14, 3, 1);
     }
 
     void buildMove(Grid g) {
@@ -169,6 +175,96 @@ public class NeuroActivity extends BaseActivity {
             new com.femi.tafel.ui.Immersive.Builder(NeuroActivity.this, android.app.AlertDialog.THEME_HOLO_DARK).setTitle("clear which snapshot?")
                 .setItems(items, new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) { Native.cmd(M, 12, w); } }).show();
         } }), 14, 14, 10, 1);
+    }
+
+    // ---------------------------------------------------------------------------------------------- notes
+    // Neurosonde 1.2: a story moves the sound. The notes are read through the user's lexicon (35 axes of meaning)
+    // and push the controls; the hollow marks on every page show where.
+    static final String[] AXES = { "light / dark", "warm / cold", "dense / sparse", "moving / still", "rough / smooth", "vast / close", "wet / dry", "dreaming / awake",
+        "heavy / thin", "loud / quiet", "fast / slow", "chaos / order", "repeat / once", "machine / hand", "organic / inert", "voice / inhuman",
+        "metal", "glass", "wood", "stone", "noise / clean", "air", "fire", "far / near", "memory / now", "tension / ease", "joy / sorrow", "sleep / wake",
+        "glitch / whole", "pulse / free", "drone / short", "swirl", "rise / fall", "spirit / mundane", "right / left" };
+
+    void buildNotes(Grid g) {
+        g.add(new Ikeda.Win(this, 0x0d, "patch notes", "a story moves the sound"), 14, 1, 10, 15);
+        final android.widget.EditText ed = new android.widget.EditText(this);
+        ed.setTypeface(Theme.mono);
+        ed.setTextSize(13);
+        ed.setTextColor(Ikeda.TEXT);
+        ed.setHintTextColor(Ikeda.MUTED);
+        ed.setHint("write what the sound should be: a cold cathedral at night, rain on glass, slowly waking…");
+        ed.setBackgroundColor(Ikeda.RAISED);
+        ed.setGravity(android.view.Gravity.TOP);
+        ed.setPadding((int) Theme.px(8), (int) Theme.px(6), (int) Theme.px(8), (int) Theme.px(6));
+        String saved = TafelApp.prefs.getString("neuroNotes", null);
+        if (saved == null) saved = readNotesFile();
+        ed.setText(saved);
+        final Runnable send = new Runnable() { public void run() { sendNotes(ed.getText().toString()); } };
+        ed.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence a, int b, int c, int d) {}
+            public void onTextChanged(CharSequence a, int b, int c, int d) {}
+            public void afterTextChanged(android.text.Editable e) { h.removeCallbacks(send); h.postDelayed(send, 900); }
+        });
+        g.add(ed, 14, 2, 10, 5);
+        g.add(new Ikeda.Tabs(this, P("read"), new String[] { "the whole text", "read along" }, null), 14, 7, 10, 1);
+        g.add(S("words"), 14, 8, 10, 1);
+        g.add(S("wps"), 14, 9, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() {
+            String w = "";
+            int a = Math.round(st[96]), b = Math.round(st[97]);
+            String t = TafelApp.prefs.getString("neuroNotes", "");
+            if (a >= 0 && b > a && b <= t.length()) w = "reading: " + t.substring(a, b);
+            int e = Math.round(st[98]);
+            return w + (e >= 0 ? (w.length() > 0 ? "   " : "") + "the words choose " + ENGINES[e] : "");
+        } }, 12, true), 14, 10, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() {
+            return String.format(Locale.US, "%d words · %.0f%% known · hollow marks: where they push", Math.round(st[95]), st[99] * 100);
+        } }, 11, false), 14, 11, 10, 1);
+        g.add(new AxesView(this), 14, 12, 10, 4);
+    }
+
+    String readNotesFile() {
+        try { return Presets.read(new FileInputStream(new File(new File(TafelApp.root, "Neuro"), "notes.txt"))); } catch (Exception e) { return ""; }
+    }
+
+    /** to the module as UTF-8 bytes, four per event: begin, bytes, commit (the brain thread reads it) */
+    void sendNotes(String text) {
+        TafelApp.prefs.edit().putString("neuroNotes", text).apply();
+        byte[] b;
+        try { b = text.getBytes("UTF-8"); } catch (Exception e) { return; }
+        int n = Math.min(b.length, 4000);
+        Native.cmd(M, 20);
+        for (int i = 0; i < n; i += 4) {
+            float x = b[i] & 255, y = i + 1 < n ? b[i + 1] & 255 : 0, z = i + 2 < n ? b[i + 2] & 255 : 0, w = i + 3 < n ? b[i + 3] & 255 : 0;
+            Native.event(M, Native.EV_CMD, 21, 0, 0, x, y, z, w);
+        }
+        Native.cmd(M, 22);
+    }
+
+    /** the strongest axes now: a bipolar ruler each, a tall tick at the value */
+    class AxesView extends TView {
+        final Paint lab = Ikeda.mono(Ikeda.TEXT2, 11);
+        AxesView(android.content.Context c) { super(c); }
+        @Override public boolean tick() { return true; }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            Integer[] idx = new Integer[35];
+            for (int i = 0; i < 35; i++) idx[i] = i;
+            java.util.Arrays.sort(idx, new java.util.Comparator<Integer>() { public int compare(Integer a, Integer b) { return Float.compare(Math.abs(st[60 + b]), Math.abs(st[60 + a])); } });
+            int rows = 6;
+            float rh = h / rows, x0 = w * 0.68f, half = w * 0.28f;
+            for (int k = 0; k < rows; k++) {
+                int a = idx[k];
+                float v = Math.max(-1, Math.min(1, st[60 + a]));
+                float cy = k * rh + rh * 0.55f;
+                c.drawText(AXES[a], Theme.px(2), cy + Theme.px(4), lab);
+                Ikeda.ruler(c, pFill, x0 - half, cy - Theme.px(4), x0 + half, cy + Theme.px(4), Theme.px(4), Theme.alpha(0xFFFFFFFF, 0.18f));
+                float x = x0 + v * half;
+                pFill.setColor(0xFFFFFFFF);
+                c.drawRect(Math.min(x0, x), cy - Theme.px(2), Math.max(x0, x), cy + Theme.px(2), pFill);
+                c.drawRect(x - 1, cy - Theme.px(7), x + 1, cy + Theme.px(7), pFill);
+            }
+        }
     }
 
     // ---------------------------------------------------------------------------------------------- gain
