@@ -1,0 +1,11 @@
+{
+ "name": "vocoder op de tap",
+ "params": {
+  "spraak_on": 1,
+  "engine": 1,
+  "bands": 18,
+  "rate": 4,
+  "source": 3,
+  "lang": 1
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "name": "spraakmaker",
+ "params": {
+  "spraak_on": 1,
+  "trig": 0,
+  "rate": 5,
+  "source": 0,
+  "lang": 1,
+  "engine": 0,
+  "keys": 5
+ }
+}

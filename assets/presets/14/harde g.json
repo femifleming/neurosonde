@@ -1,0 +1,10 @@
+{
+ "name": "harde g",
+ "params": {
+  "g_on": 1,
+  "g_soft": 0.0,
+  "g_rasp": 0.8,
+  "keys": 2,
+  "spraak_on": 0
+ }
+}

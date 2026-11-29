@@ -1,0 +1,13 @@
+{
+ "name": "woordenwolk",
+ "params": {
+  "spraak_on": 0,
+  "cloud_on": 1,
+  "cloud_density": 14,
+  "cloud_size": 260,
+  "cloud_scatter": 0.8,
+  "cloud_whisper": 0.3,
+  "space": 0.5,
+  "keys": 0
+ }
+}

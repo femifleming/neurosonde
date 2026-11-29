@@ -1,0 +1,10 @@
+{
+ "name": "tap door de klinker",
+ "params": {
+  "spraak_on": 0,
+  "vowel_on": 1,
+  "vowel_src": 2,
+  "vowel_level": 1.0,
+  "keys": 1
+ }
+}

@@ -1,0 +1,15 @@
+{
+ "name": "les 1 · luister en herhaal",
+ "params": {
+  "spraak_on": 1,
+  "loop_on": 1,
+  "loop_unit": 1,
+  "loop_set": 0,
+  "loop_gap": 1,
+  "loop_whisper": 1,
+  "loop_echo": 1,
+  "trig": 1,
+  "rate": 0,
+  "source": 6
+ }
+}

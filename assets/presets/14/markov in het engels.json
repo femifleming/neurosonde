@@ -1,0 +1,12 @@
+{
+ "name": "markov in het engels",
+ "params": {
+  "spraak_on": 1,
+  "source": 3,
+  "lang": 0,
+  "rate": 6,
+  "inton": 0.7,
+  "dlymix": 0.25,
+  "revmix": 0.25
+ }
+}
