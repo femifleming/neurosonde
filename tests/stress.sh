@@ -17,7 +17,7 @@ OUT="tests/out/stress-$STAMP"
 mkdir -p "$OUT"
 RES="$OUT/results.txt"
 : > "$RES"
-LOCK=/tmp/tafel-device.lock
+LOCK=/tmp/tafel-device${ANDROID_SERIAL:+-$ANDROID_SERIAL}.lock
 RADIO="http://ice1.somafm.com/groovesalad-128-mp3"
 
 SCREENS_CORE="HomeActivity TapActivity SystemActivity MasterActivity SetupActivity RecordingsActivity BrowserActivity"

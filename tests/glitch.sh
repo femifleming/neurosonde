@@ -1,7 +1,7 @@
 #!/bin/bash
 # Dropout test on the device: a patch of apps + held chords + radio in the Tap, xruns counted per interval.
 #   tests/glitch.sh <apk> "<power list>" <seconds> [label]
-APK="$1"; PW="$2"; SECS="${3:-120}"; LABEL="${4:-$PW}"; LOCK=/tmp/tafel-device.lock
+APK="$1"; PW="$2"; SECS="${3:-120}"; LABEL="${4:-$PW}"; LOCK=/tmp/tafel-device${ANDROID_SERIAL:+-$ANDROID_SERIAL}.lock
 until mkdir "$LOCK" 2>/dev/null; do [ -n "$(find "$LOCK" -maxdepth 0 -mmin +20 2>/dev/null)" ] && rmdir "$LOCK"; sleep 1; done
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 adb install -r "$APK" | tail -1 >/dev/null

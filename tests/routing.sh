@@ -2,7 +2,7 @@
 # Audio routing on the device: every scenario builds a patch (power / routes / held notes) through the test hooks,
 # waits, then reads the per-app peaks from the tafelstat "mods" line and checks where the sound went.
 #   tests/routing.sh [apk]          (holds /tmp/tafel-device.lock for the whole run)
-APK="${1:-build/tafel.apk}"; LOCK=/tmp/tafel-device.lock
+APK="${1:-build/tafel.apk}"; LOCK=/tmp/tafel-device${ANDROID_SERIAL:+-$ANDROID_SERIAL}.lock
 until mkdir "$LOCK" 2>/dev/null; do [ -n "$(find "$LOCK" -maxdepth 0 -mmin +20 2>/dev/null)" ] && rmdir "$LOCK"; sleep 1; done
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 adb install -r "$APK" | tail -1

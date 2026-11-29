@@ -7,7 +7,7 @@
 # Prints: install result, crashes (FATAL/AndroidRuntime/tafel native aborts), the tafelstat lines (cpu, peaks).
 set -u
 APK="$1"; ACT="$2"; SECS="${3:-8}"; SHOT="${4:-/dev/null}"; SCRIPT="${5:-}"
-LOCK=/tmp/tafel-device.lock
+LOCK=/tmp/tafel-device${ANDROID_SERIAL:+-$ANDROID_SERIAL}.lock
 # wait for the lock as long as it takes; never run without it, never remove someone else's
 until mkdir "$LOCK" 2>/dev/null; do
   # a lock older than 20 min is stale (its owner died): take it over

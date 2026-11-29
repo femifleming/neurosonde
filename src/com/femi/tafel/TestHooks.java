@@ -61,6 +61,7 @@ public final class TestHooks {
             Log.i(T, "resetmaster guard=" + Native.getParam(Native.MASTER, Native.MP_GUARD));
         }
         if (i.getBooleanExtra("save", false)) { Session.save(); Log.i(T, "saved"); }
+        if (i.hasExtra("bootopen")) { TafelApp.prefs.edit().putBoolean("boot", i.getBooleanExtra("bootopen", true)).apply(); Log.i(T, "bootopen=" + i.getBooleanExtra("bootopen", true)); }
         // power "2,9" / route "3:2:1;3:15:0" (src:dst:gain, 15 = master) / note "1:60" (held) / notesoff
         String pw = i.getStringExtra("power");
         if (pw != null) for (String x : pw.split(",")) if (x.length() > 0) Native.power(Integer.parseInt(x.trim()), true);
