@@ -1,0 +1,10 @@
+{
+ "name": "three-tone chord",
+ "params": {
+  "mode": 4,
+  "qdt": 300,
+  "cdt": 900,
+  "c3": 250,
+  "keytarget": 1
+ }
+}

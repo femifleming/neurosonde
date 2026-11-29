@@ -1,0 +1,10 @@
+{
+ "name": "difftone 400 · 1200",
+ "params": {
+  "mode": 0,
+  "qdt": 400,
+  "cdt": 1200,
+  "keytarget": 1,
+  "hold": 0
+ }
+}

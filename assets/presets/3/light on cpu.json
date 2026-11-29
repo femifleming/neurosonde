@@ -1,0 +1,9 @@
+{
+ "name": "light on cpu",
+ "params": {
+  "s_voices": 3,
+  "s_quality": 0.25,
+  "n_quality": 0.25,
+  "n_on": 0
+ }
+}

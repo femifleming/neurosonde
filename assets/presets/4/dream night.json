@@ -1,0 +1,11 @@
+{
+ "name": "dream night",
+ "params": {
+  "mode": 0,
+  "hold": 1,
+  "dreamdepth": 0.8,
+  "dreamcycle": 180,
+  "cavern": 0.35,
+  "drift": 0.3
+ }
+}

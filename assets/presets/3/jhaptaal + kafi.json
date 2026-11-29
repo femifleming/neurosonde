@@ -1,0 +1,11 @@
+{
+ "name": "jhaptaal + kafi",
+ "params": {
+  "scale": 4,
+  "sa": 155.56,
+  "k_on": 1,
+  "k_taal": 1,
+  "k_fill": 0.25,
+  "t_dayan": 1
+ }
+}

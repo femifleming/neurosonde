@@ -1,0 +1,11 @@
+{
+ "name": "tanpura drone only",
+ "params": {
+  "n_on": 1,
+  "n_mode": 1,
+  "n_voicing": 1,
+  "n_level": 0.8,
+  "k_on": 0,
+  "n_bow": 1.0
+ }
+}

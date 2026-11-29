@@ -1,0 +1,10 @@
+{
+ "name": "pulsation probe",
+ "params": {
+  "mode": 0,
+  "pulse": 1,
+  "pulsems": 120,
+  "probe": 0.5,
+  "probetarget": 0
+ }
+}

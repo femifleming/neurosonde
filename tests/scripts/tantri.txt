@@ -1,0 +1,31 @@
+sleep 1
+tap 300 250
+sleep 1
+swipe 200 400 700 400 900
+swipe 500 640 520 160 500
+tap 1180 400
+tap 1180 400
+sleep 1
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/tn/sitar.png
+tap 224 109
+sleep 1
+tap 640 333
+tap 213 333
+tap 640 200
+swipe 150 400 150 250 400
+tap 900 109
+sleep 4
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/tn/tabla.png
+tap 373 109
+sleep 1
+tap 100 400
+tap 400 400
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/tn/tanpura.png
+tap 522 109
+sleep 1
+tap 100 300
+sleep 1
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/tn/raga.png
+tap 671 109
+sleep 1

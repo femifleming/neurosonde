@@ -1,0 +1,12 @@
+{
+ "name": "yaman evening",
+ "params": {
+  "scale": 0,
+  "sa": 138.59,
+  "k_on": 0,
+  "n_on": 1,
+  "n_mode": 0,
+  "s_jawari": 0.7,
+  "s_meend": 500
+ }
+}
