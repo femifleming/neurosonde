@@ -31,8 +31,8 @@ constexpr float kSR = 44100.0f;
 enum ModId
 {
     M_TAP = 0, M_PARTIALS = 1, M_GRAINFIELD = 2, M_TANTRI = 3, M_ONEIRO = 4, M_SONDU = 5 /* soundgrain (stereo) */, M_CONVO = 6,
-    M_OPENPROC = 7, M_CASSETTER = 8, M_NEURO = 9, M_OBLIQ = 10, M_SEAFLAKE = 11, M_GAME = 12 /* balloon shop */, M_KIT = 13 /* faltung kt1 */,
-    M_COUNT = 14, M_MASTER = 15
+    M_OPENPROC = 7, M_CASSETTER = 8, M_NEURO = 9, M_OBLIQ = 10, M_SEAFLAKE = 11, M_GAME = 12 /* balloon shop */, M_KIT = 13 /* faltung kt1 */, M_SPREEK = 14 /* spreekbuis */,
+    M_COUNT = 15, M_MASTER = 15
 };
 
 enum Curve { LIN = 0, EXP = 1, INT = 2, BOOL = 3 }; // EXP: geometric between min and max (min > 0)

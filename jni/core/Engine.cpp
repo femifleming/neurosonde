@@ -74,7 +74,7 @@ Engine::Engine()
     recRing.init(44100 * 4);
     master.init();
     // processing order: sequencer + game first (they send notes), then instruments, then effects
-    const int ord[] = { M_SEAFLAKE, M_KIT, M_GAME, M_PARTIALS, M_TANTRI, M_ONEIRO, M_OBLIQ, M_CASSETTER, M_OPENPROC,
+    const int ord[] = { M_SEAFLAKE, M_KIT, M_GAME, M_SPREEK, M_PARTIALS, M_TANTRI, M_ONEIRO, M_OBLIQ, M_CASSETTER, M_OPENPROC,
                         M_GRAINFIELD, M_SONDU, M_NEURO, M_CONVO };
     nOrder = (int)(sizeof(ord) / sizeof(ord[0]));
     for (int i = 0; i < nOrder; ++i) order[i] = ord[i];

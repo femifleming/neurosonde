@@ -75,7 +75,7 @@ public final class Theme {
         ACID,       // 11 seaflake grid
         CORAL,      // 12 balloon palace
         MUSTARD,    // 13 faltung kt1 (its own field)
-        PERIWINKLE, // 14 (spare)
+        PERIWINKLE, // 14 spreekbuis (its builder sets its own colours from the spreekbuis palette)
         NIGHT,      // 15 master
         MIST,       // 16 home
         ICE,        // 17 setup / recordings

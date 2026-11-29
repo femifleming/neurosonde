@@ -31,6 +31,7 @@ public class HomeActivity extends BaseActivity {
         { Native.SEAFLAKE, "Seaflake Grid", "live-coded sequencer grid", "com.femi.tafel.apps.SeaflakeActivity" },
         { Native.GAME, "Balloon Shop", "the multi-effect you play as balloons", "com.femi.tafel.apps.BalloonActivity" },
         { Native.KIT, "faltung kt1", "microhouse drum machine", "com.femi.tafel.apps.KitActivity" },
+        { Native.SPREEK, "Spreekbuis", "a voice you play", "com.femi.tafel.apps.SpreekActivity" },
     };
 
     @Override public int mod() { return Native.MASTER; }
@@ -92,7 +93,7 @@ public class HomeActivity extends BaseActivity {
             c.drawRect(0, 0, getWidth(), getHeight(), pFill);
             c.drawText("tf0", Theme.px(16), Theme.px(38), big);
             c.drawText("tafel", Theme.px(16), Theme.px(64), mid);
-            c.drawText("13 instruments for the touch", Theme.px(16), getHeight() - Theme.px(30), pLabel);
+            c.drawText("14 instruments for the touch", Theme.px(16), getHeight() - Theme.px(30), pLabel);
             c.drawText("kindle fire hd 7 · 44.1 khz", Theme.px(16), getHeight() - Theme.px(12), pLabel);
         }
     }

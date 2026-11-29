@@ -11,6 +11,7 @@ WEAK_MAKER(makeTantri)
 WEAK_MAKER(makeOneiro)
 WEAK_MAKER(makeSoundgrain)
 WEAK_MAKER(makeKit)
+WEAK_MAKER(makeSpreek)
 WEAK_MAKER(makeConvo)
 WEAK_MAKER(makeOpenproc)
 WEAK_MAKER(makeCassetter)
@@ -29,6 +30,7 @@ Module* createModule(int id)
         case M_ONEIRO: return makeOneiro();
         case M_SONDU: return makeSoundgrain(); // SoundGrain, stereo (the 3-D Sondugrande is not on the tablet)
         case M_KIT: return makeKit(); // faltung kt1 drum machine
+        case M_SPREEK: return makeSpreek(); // spreekbuis
         case M_CONVO: return makeConvo();
         case M_OPENPROC: return makeOpenproc();
         case M_CASSETTER: return makeCassetter();

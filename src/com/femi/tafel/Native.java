@@ -5,7 +5,7 @@ public final class Native {
     static { System.loadLibrary("tafel"); }
 
     public static final int TAP = 0, PARTIALS = 1, GRAINFIELD = 2, TANTRI = 3, ONEIRO = 4, SONDU = 5 /* soundgrain */, SOUNDGRAIN = 5, CONVO = 6,
-            OPENPROC = 7, CASSETTER = 8, NEURO = 9, OBLIQ = 10, SEAFLAKE = 11, GAME = 12 /* balloon shop */, BALLOON = 12, KIT = 13, MASTER = 15;
+            OPENPROC = 7, CASSETTER = 8, NEURO = 9, OBLIQ = 10, SEAFLAKE = 11, GAME = 12 /* balloon shop */, BALLOON = 12, KIT = 13, SPREEK = 14, MASTER = 15;
 
     // event types (tf::EvType)
     public static final int EV_TOUCH = 1, EV_NOTE_ON = 2, EV_NOTE_MOVE = 3, EV_NOTE_OFF = 4, EV_CMD = 5, EV_ALL_OFF = 6;
