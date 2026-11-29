@@ -1,0 +1,15 @@
+{
+ "name": "tape smear",
+ "params": {
+  "mainfb": 0.45,
+  "size": 420,
+  "rate": 110,
+  "sizespread": 0.4,
+  "posspread": 0.2,
+  "shape": 1,
+  "dlymode": 1,
+  "dlytime": 620,
+  "dlyfb": 0.45,
+  "dlylevel": 0.35
+ }
+}

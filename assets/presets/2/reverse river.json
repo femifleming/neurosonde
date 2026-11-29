@@ -1,0 +1,13 @@
+{
+ "name": "reverse river",
+ "params": {
+  "reverse": 0.9,
+  "size": 600,
+  "rate": 90,
+  "lfodepth": 0.4,
+  "lfospeed": 0.05,
+  "rvbmix": 0.4,
+  "quant": 3,
+  "pitchspread": 700
+ }
+}

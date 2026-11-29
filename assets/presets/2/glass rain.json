@@ -1,0 +1,14 @@
+{
+ "name": "glass rain",
+ "params": {
+  "rate": 6,
+  "size": 18,
+  "sizespread": 0.6,
+  "pitch": 12,
+  "pitchspread": 200,
+  "panspread": 1,
+  "rvbmix": 0.45,
+  "rvbsize": 0.8,
+  "shape": 3
+ }
+}
