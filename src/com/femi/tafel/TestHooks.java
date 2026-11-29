@@ -61,6 +61,20 @@ public final class TestHooks {
             Log.i(T, "resetmaster guard=" + Native.getParam(Native.MASTER, Native.MP_GUARD));
         }
         if (i.getBooleanExtra("save", false)) { Session.save(); Log.i(T, "saved"); }
+        // power "2,9" / route "3:2:1;3:15:0" (src:dst:gain, 15 = master) / note "1:60" (held) / notesoff
+        String pw = i.getStringExtra("power");
+        if (pw != null) for (String x : pw.split(",")) if (x.length() > 0) Native.power(Integer.parseInt(x.trim()), true);
+        String rt = i.getStringExtra("route");
+        if (rt != null) for (String x : rt.split(";")) {
+            String[] f = x.split(":");
+            if (f.length == 3) Native.route(Integer.parseInt(f[0]), Integer.parseInt(f[1]), Float.parseFloat(f[2]));
+        }
+        String nt = i.getStringExtra("note");
+        if (nt != null) for (String x : nt.split(",")) {
+            String[] f = x.split(":");
+            if (f.length == 2) Native.noteOn(Integer.parseInt(f[0]), 9100 + (int) Float.parseFloat(f[1]), Float.parseFloat(f[1]), 0.9f, 0.6f);
+        }
+        if (pw != null || rt != null || nt != null) Log.i(T, "patch power=" + pw + " route=" + rt + " note=" + nt);
         String gp = i.getStringExtra("getparam");
         if (gp != null) {
             String[] f = gp.split(":");
