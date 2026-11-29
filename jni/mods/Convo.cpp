@@ -299,7 +299,9 @@ struct Conv
 {
     enum State { FREE = 0, BUILDING, READY, ACTIVE, FADING, RETIRED };
     static constexpr int b = 128, NA = 256, BA = 129;
-    static constexpr int B = 2048, NB = 4096, BB = 2049;
+    // level B block: 2048 normally; 1024 under load (the audio thread's head halves to 2048 taps)
+    static constexpr int BMAX = 2048, NBMAX = 4096, BBMAX = 2049;
+    int B = 2048, NB = 4096, BB = 2049;
     static constexpr int kAcc = 8192;
 
     std::atomic<int> state { FREE };
@@ -307,21 +309,22 @@ struct Conv
     int64_t retiredAt = 0;
     int len = 0;
 
-    RealFFT fa, fb; // fa: audio thread only; fb: worker only
+    RealFFT fa, fb4, fb2; // fa: audio thread only; fb4 / fb2 (4096 / 2048): worker only
+    RealFFT* fb = &fb4;
     int PA = 0, PB = 0;
     std::vector<float> HA[2], XA[2], HB[2], XB[2];
     int xaPos = 0, xbPos = 0;
-    float inA[2][NA], inB[2][NB];
+    float inA[2][NA], inB[2][NBMAX];
     int fillA = 0, fillB = 0;
     int64_t jobsPosted = 0; // audio side
-    float jobIn[2][2][NB], jobOut[2][2][B];
+    float jobIn[2][2][NBMAX], jobOut[2][2][BMAX];
     float acc[2][kAcc];
     int64_t t = 0;
-    float specA[2 * BA + 2], tA[NA], specB[2 * BB + 2], tB[NB];
+    float specA[2 * BA + 2], tA[NA], specB[2 * BBMAX + 2], tB[NBMAX];
     float gain = 0, target = 1, step = 0;
     int late = 0;
 
-    Conv() { fa.init(NA); fb.init(NB); }
+    Conv() { fa.init(NA); fb4.init(4096); fb2.init(2048); }
 
     void resetRun()
     {
@@ -345,14 +348,18 @@ struct Conv
     }
 
     // render thread: build the partition spectra for a response
-    void build(const float* h0, const float* h1, int n)
+    void build(const float* h0, const float* h1, int n, int blockB = BMAX)
     {
+        B = blockB == 1024 ? 1024 : 2048;
+        NB = 2 * B;
+        BB = B + 1;
+        fb = B == 2048 ? &fb4 : &fb2;
         len = n;
         const int headLen = std::min(n, 2 * B);
         PA = std::max(1, (headLen + b - 1) / b);
         PB = n > 2 * B ? (n - 2 * B + B - 1) / B : 0;
         const float* hs[2] = { h0, h1 };
-        std::vector<float> frame(NB);
+        std::vector<float> frame(NBMAX);
         for (int c = 0; c < 2; ++c)
         {
             HA[c].assign((size_t)PA * BA * 2, 0.0f);
@@ -371,13 +378,13 @@ struct Conv
             XB[c].assign((size_t)std::max(1, PB) * BB * 2, 0.0f);
             for (int p = 0; p < PB; ++p)
             {
-                std::fill(frame.begin(), frame.end(), 0.0f);
+                std::fill(frame.begin(), frame.begin() + NB, 0.0f);
                 for (int k = 0; k < B; ++k)
                 {
                     const int i = 2 * B + p * B + k;
                     if (i < n) frame[k] = hs[c][i];
                 }
-                fb.forward(frame.data(), &HB[c][(size_t)p * BB * 2]);
+                fb->forward(frame.data(), &HB[c][(size_t)p * BB * 2]);
             }
         }
         resetRun();
@@ -446,15 +453,15 @@ struct Conv
         for (int c = 0; c < 2; ++c)
         {
             float* X = &XB[c][(size_t)xbPos * BB * 2];
-            fb.forward(jobIn[q][c], X);
-            std::memset(specB, 0, sizeof(specB));
+            fb->forward(jobIn[q][c], X);
+            std::memset(specB, 0, sizeof(float) * (2 * BB + 2));
             for (int p = 0; p < PB; ++p)
             {
                 int xp = xbPos - p;
                 if (xp < 0) xp += PB;
                 cmac(specB, &XB[c][(size_t)xp * BB * 2], &HB[c][(size_t)p * BB * 2], BB);
             }
-            fb.inverse(specB, tB);
+            fb->inverse(specB, tB);
             std::memcpy(jobOut[q][c], tB + B, sizeof(float) * B);
         }
         if (++xbPos >= PB) xbPos = 0;
@@ -626,6 +633,10 @@ public:
 
     void process(const float* inL, const float* inR, float* outL, float* outR, int n) override
     {
+        // overload guard: below 1 the engine asks for less. Responses get shorter (rebuilt by the render
+        // thread, with hysteresis, crossfaded) and replaced engines fade out faster, so two never overlap long.
+        const float q = EngineApi::quality();
+        quality.store(q, std::memory_order_relaxed);
         // LFOs, once per block
         const double sec = (double)n / kSR;
         float lv[3];
@@ -663,7 +674,7 @@ public:
             {
                 cv::Conv* old = pool[active[s]];
                 old->state.store(cv::Conv::FADING);
-                old->fadeTo(0.0f, 0.35f);
+                old->fadeTo(0.0f, q < 0.85f ? 0.08f : 0.35f);
                 addFading(active[s]);
             }
             nc->gain = 0;
@@ -966,7 +977,7 @@ private:
                 want.release = std::round(modVal[s][3].load() * 100.0f) / 100.0f;
                 want.damp = std::round(p(o + S_DAMP) * 50.0f) / 50.0f;
                 want.reverse = p(o + S_REVERSE) > 0.5f;
-                want.quality = clampi((int)std::lround(p(P_QUALITY)), 0, 2);
+                want.quality = std::min(clampi((int)std::lround(p(P_QUALITY)), 0, 2), lengthCap((double)sampleClock.load() / kSR));
                 const bool same = want.srcGen == built[s].srcGen && want.pos == built[s].pos && want.pitch == built[s].pitch
                                   && want.attack == built[s].attack && want.release == built[s].release && want.damp == built[s].damp
                                   && want.reverse == built[s].reverse && want.quality == built[s].quality;
@@ -998,6 +1009,20 @@ private:
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
         }
     }
+
+    // the longest response the load allows: 6 s at full quality, 3 s below 0.85, 1.5 s below 0.65; a new
+    // cap only takes effect once it has held for 2 s (no flapping), and lifts again the same way
+    int lengthCap(double t)
+    {
+        const float q = quality.load(std::memory_order_relaxed);
+        const int want = q < 0.65f ? 0 : (q < 0.85f ? 1 : 2);
+        if (want != capPending) { capPending = want; capSince = t; }
+        if (capPending != cap && t - capSince >= 2.0) cap = capPending;
+        setState(15, (float)cap);
+        return cap;
+    }
+    int cap = 2, capPending = 2;
+    double capSince = 0;
 
     // the original's treatment: pitch, start position, attack/release envelope; plus reverse, damping,
     // the length cap for the quality setting, tail trim and level matching
@@ -1070,7 +1095,7 @@ private:
             peaks[slot][2 * pk + 1] = db(hi);
         }
         setState(5 + slot, (float)len / kSR);
-        c.build(h0.data(), h1.data(), len);
+        c.build(h0.data(), h1.data(), len, w.quality < 2 && cap < 2 ? 1024 : 2048);
         c.gain = 0;
         c.target = 1;
         c.step = 0;
@@ -1085,6 +1110,7 @@ private:
     std::atomic<int> loadedRoom[2];
     std::atomic<int64_t> sampleClock { 0 };
     std::atomic<bool> quit { false };
+    std::atomic<float> quality { 1.0f };
     std::atomic<bool> rebuild[2] { { false }, { false } };
     std::thread renderThread, workerThread;
     std::vector<float> peaks[2];

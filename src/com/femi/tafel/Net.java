@@ -82,6 +82,10 @@ public final class Net {
         return factory;
     }
 
+    /** cookies for everything fetched through Net (an in-memory jar; the WebView's CookieManager can deadlock
+     *  on KitKat when touched from the threads that serve intercepted requests) */
+    static { java.net.CookieHandler.setDefault(new java.net.CookieManager(null, java.net.CookiePolicy.ACCEPT_ALL)); }
+
     public static HttpURLConnection open(String url) throws java.io.IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         if (c instanceof HttpsURLConnection) ((HttpsURLConnection) c).setSSLSocketFactory(tls());
