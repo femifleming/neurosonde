@@ -74,7 +74,7 @@ public class KitActivity extends BaseActivity {
         g.add(model, 16, 0, 8, 1);
         // 8 rows in the 7 grid rows above the steps: a sub-grid of 4 x 8
         Grid sub = new Grid(this, 4, 8);
-        sub.gap = 0;
+        sub.gap = com.femi.tafel.ui.Theme.px(10);
         for (int s = 0; s < 8; s++) sub.add(new Fader(this, P(v(SLOTS[sel][s]))), 0, s, 2, 1).labelOverride = SLOTS[sel][s];
         String[] right = { "level", "pan", "vel", "len", "prob", "shift" };
         for (int i = 0; i < right.length; i++) sub.add(new Fader(this, P(v(right[i]))), 2, i, 2, 1);
@@ -111,15 +111,15 @@ public class KitActivity extends BaseActivity {
         g.add(new Fader(this, P("dubtone")), 8, 4, 8, 1);
         g.add(new Fader(this, P("roomsize")), 8, 5, 8, 1);
         g.add(new Fader(this, P("fxret")), 8, 6, 8, 1);
-        for (int i = 0; i < 8; i++) {
-            final int vv = i;
-            Fader d = new Fader(this, Param.of(M, "v" + (i + 1) + "_dub"));
-            d.labelOverride = IDS[i] + " dub";
-            g.add(d, 16, i, 4, 1);
-            Fader r = new Fader(this, Param.of(M, "v" + (i + 1) + "_room"));
-            r.labelOverride = "room";
-            g.add(r, 20, i, 4, 1);
-        }
+        // the selected voice's sends (tap a pad to pick another voice)
+        TView lab = new TView(this) { @Override protected void onDraw(Canvas c) { leftText(c, IDS[sel] + " sends · tap a pad for another voice", 0, getHeight() / 2f, pLabel); } };
+        g.add(lab, 16, 1, 8, 1);
+        Fader d = new Fader(this, P(v("dub")));
+        d.labelOverride = IDS[sel] + " → dub";
+        g.add(d, 16, 2, 8, 2);
+        Fader r = new Fader(this, P(v("room")));
+        r.labelOverride = IDS[sel] + " → room";
+        g.add(r, 16, 4, 8, 2);
     }
 
     void buildStepEdit(Grid g) {

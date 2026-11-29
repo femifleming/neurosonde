@@ -1,0 +1,5 @@
+shell am force-stop com.femi.tafel
+start apps.KitActivity
+sleep 4
+tap 800 109
+sleep 2
