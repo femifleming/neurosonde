@@ -2,3 +2,5 @@ build/
 host/out/
 debug.keystore
 *.wav
+.claude/
+link/tafel-link
