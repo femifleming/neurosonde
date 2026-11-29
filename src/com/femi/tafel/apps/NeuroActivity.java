@@ -1,6 +1,8 @@
 package com.femi.tafel.apps;
 
+import android.content.Intent;
 import android.graphics.Canvas;
+import android.os.Bundle;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import com.femi.tafel.BaseActivity;
@@ -26,12 +28,13 @@ import org.json.JSONObject;
  */
 public class NeuroActivity extends BaseActivity {
     static final int M = Native.NEURO;
-    static final String[] ENGINES = { "harmonic", "modal", "fm", "pulsar", "swarm", "scanned", "bowed" };
+    static final String[] ENGINES = { "harmonic", "modal", "fm", "pulsar", "swarm", "scanned", "bowed", "shortwave" };
     static final String[] ABOUT = {
         "ddsp harmonic + noise", "resonant modes, struck and stirred", "four operators from the harmonics",
-        "pulsarets at the formants", "partials flocking up the envelope", "a ring of masses read as a wave", "a bowed string into a body" };
+        "pulsarets at the formants", "partials flocking up the envelope", "a ring of masses read as a wave", "a bowed string into a body", "the radio, tuned to match (radio page · match)" };
     static final String[] SCALES = { "off", "chromatic", "major", "minor", "dorian", "pentatonic", "minor pent", "whole tone", "hirajoshi", "phrygian", "lydian" };
-    static final String[] PAGES = { "learn", "synth", "move", "scenes", "notes", "gain" };
+    static final String[] PAGES = { "learn", "synth", "move", "scenes", "notes", "gain", "radio", "wx" };
+    static final int PAGE_RADIO = 6, PAGE_WEATHER = 7;
 
     Surface map;
     boolean editRoute;
@@ -41,7 +44,21 @@ public class NeuroActivity extends BaseActivity {
     @Override public String title() { return "neurosonde"; }
 
     @Override public void build(Grid g) {
-        Ikeda.offsets = new Ikeda.Off() { public float off(Param p) { return p.mod == M && p.index < 60 ? st[100 + p.index] : 0; } };
+        Ikeda.offsets = new Ikeda.Off() { public float off(Param p) { return p.mod == M && p.index < 100 ? st[100 + p.index] : 0; } };
+        NeuroRadioJ.page(page == PAGE_RADIO ? 1 : page == PAGE_WEATHER ? 2 : 0);
+        if (page == PAGE_RADIO || page == PAGE_WEATHER) {
+            // the receiver's waterfall / the weather takes the map's place
+            if (page == PAGE_RADIO) {
+                g.add(new Ikeda.Win(this, 0x51, "waterfall", "0 – 30 MHz"), 0, 0, 14, 16);
+                g.add(new NeuroRadioPage.RadioView(this), 0, 1, 14, 15);
+            } else {
+                g.add(new Ikeda.Win(this, 0x56, "the weather", null), 0, 0, 14, 16);
+                g.add(new NeuroRadioPage.WeatherView(this), 0, 1, 14, 15);
+            }
+            g.add(new Ikeda.Tabs(this, null, PAGES, new Ikeda.Tabs.Pick() { public void pick(int i) { page = i; rebuild(); } }) { { index = page; } }, 14, 0, 10, 1);
+            if (page == PAGE_RADIO) NeuroRadioPage.buildRadio(this, g); else NeuroRadioPage.buildWeather(this, g);
+            return;
+        }
         g.add(new Ikeda.Win(this, 1, "constellation", "self-organising map · 12 x 12"), 0, 0, 14, 16);
         map = new Surface(this, M, 0);
         map.painter = new MapPainter();
@@ -99,11 +116,11 @@ public class NeuroActivity extends BaseActivity {
 
     void buildSynthesis(Grid g) {
         g.add(new Ikeda.Win(this, 3, "layers", null), 14, 1, 10, 15);
-        g.add(new Ikeda.Tabs(this, P("enga"), new String[] { "harm", "modal", "fm", "pulsar", "swarm", "scan", "bowed" }, null), 14, 2, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("enga"), new String[] { "harm", "modal", "fm", "puls", "swarm", "scan", "bow", "sw" }, null), 14, 2, 10, 1);
         g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { int a = Math.round(P("enga").get()); return "1  " + ENGINES[a] + " · " + ABOUT[a]; } }, 11, false), 14, 3, 10, 1);
         g.add(S("chara"), 14, 4, 10, 1);
         g.add(T("layerb", "layer 2"), 14, 5, 10, 1);
-        g.add(new Ikeda.Tabs(this, P("engb"), new String[] { "harm", "modal", "fm", "pulsar", "swarm", "scan", "bowed" }, null), 14, 6, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("engb"), new String[] { "harm", "modal", "fm", "puls", "swarm", "scan", "bow", "sw" }, null), 14, 6, 10, 1);
         g.add(S("charb"), 14, 7, 10, 1);
         g.add(S("morph"), 14, 8, 10, 1);
         g.add(S("density"), 14, 9, 10, 1);
@@ -313,8 +330,44 @@ public class NeuroActivity extends BaseActivity {
         }
     }
 
+    float stat(int i) { return st[i]; }
+
+    /** test hooks (tests/device.sh): --ei nspage 6 --es kiwi http://host:8073 --ef khz 9580 --ei rdin 1 --ef rddry 0.5 */
+    @Override protected void onCreate(Bundle b) {
+        if (getIntent() != null && getIntent().hasExtra("nspage")) page = getIntent().getIntExtra("nspage", 0);
+        super.onCreate(b);
+        radioTest(getIntent());
+    }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (i.hasExtra("nspage")) { page = i.getIntExtra("nspage", 0); rebuild(); }
+        radioTest(i);
+    }
+    void radioTest(Intent i) {
+        if (i == null) return;
+        if (i.hasExtra("rdin")) P("rdin").set(i.getIntExtra("rdin", 0));
+        if (i.hasExtra("rddry")) P("rddry").set(i.getFloatExtra("rddry", 0));
+        if (i.hasExtra("enga")) P("enga").set(i.getIntExtra("enga", 0));
+        if (i.hasExtra("kiwi")) NeuroRadioJ.run("connect", "{\"url\": " + NeuroRadioJ.q(i.getStringExtra("kiwi")) + "}");
+        if (i.hasExtra("khz")) NeuroRadioJ.run("tune", "{\"kHz\": " + i.getFloatExtra("khz", 7100) + "}");
+        if (i.hasExtra("nwr")) { NeuroRadioJ.run("nwrconnect", "{\"url\": " + NeuroRadioJ.q(i.getStringExtra("nwr")) + ", \"label\": \"test\"}"); }
+    }
+    int radioLog;
+    int pageNo() { return page; }
+    @Override protected void onPause() { NeuroRadioJ.page(0); super.onPause(); }
+
     @Override public void onTick() {
         Native.getState(Native.MASTER, ms);
+        NeuroRadioPage.tick(this);
+        // one line every 2 s while the radio is in use (tests/device.sh: logcat -s tafelradio)
+        if (++radioLog % 60 == 0 && (P("rdin").get() > 0.5f || P("rddry").get() > 0.001f || page == PAGE_RADIO || Math.round(P("enga").get()) == 7)) {
+            JSONObject s = NeuroRadioJ.obj("state", null);
+            JSONObject rx = s.optJSONObject("rx");
+            android.util.Log.i("tafelradio", String.format(Locale.US, "link=%s rx=%s kHz=%.2f mode=%s buffer=%.2f dbm=%.1f radiopeak=%.4f radioblocks=%.0f rdin=%.0f rddry=%.2f match=%b",
+                s.optString("link"), rx == null ? "" : rx.optString("url"), s.optDouble("kHz"), s.optString("modeName"), s.optDouble("buffer"), s.optDouble("dbm"),
+                st[200], st[201], P("rdin").get(), P("rddry").get(), s.optBoolean("match")));
+        }
     }
 
     @Override public String[] help() {
@@ -328,6 +381,10 @@ public class NeuroActivity extends BaseActivity {
             "synthesis — seven engines, two layers and a morph, each matched to the learned loudness",
             "scenes — hold a snapshot to keep the sound, tap to recall; morph a ↔ b; a timeline of them",
             "gain — output, dry / wet, width, nebula, ceiling and the limiter",
+            "radio — a kiwisdr receiver: drag the waterfall to tune, tap to jump, drag the passband edges, pinch to zoom; listen to it, feed it to the network or hear it dry",
+            "radio · rx — receivers sorted by distance, users, free slots or snr; hold for a favourite; websdr.org opens in the browser",
+            "radio · match — put the shortwave engine (sw) on a layer: its voices tune themselves so the radio sounds like the network",
+            "wx — the weather at a place (or from the ip): now, forecast, alerts; 8 slots map any of 45 weather sources onto a control; noaa weather radio with same decoding",
             "feed it something long and varied: tap → radio, a file, or the mac link",
         };
     }
@@ -412,7 +469,7 @@ public class NeuroActivity extends BaseActivity {
                 c.drawLine(fx - r * 1.35f, fy, fx + r * 1.35f, fy, line);
                 c.drawLine(fx, fy - r * 1.35f, fx, fy + r * 1.35f, line);
             }
-            String info = ENGINES[Math.max(0, Math.min(6, Math.round(st[18])))] + String.format(Locale.US, "   %d frames heard", (int) st[5]) + (editRoute ? "   · tap to add route points" : "");
+            String info = ENGINES[Math.max(0, Math.min(7, Math.round(st[18])))] + String.format(Locale.US, "   %d frames heard", (int) st[5]) + (editRoute ? "   · tap to add route points" : "");
             c.drawText(info, Theme.px(8), h - Theme.px(8), txt);
         }
     }
