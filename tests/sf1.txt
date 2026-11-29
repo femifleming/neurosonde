@@ -1,0 +1,19 @@
+sleep 3
+shot tests/out/sf-grid.png
+tap 300 300
+tap 120 560
+tap 180 560
+tap 300 613
+sleep 1
+shot tests/out/sf-typed.png
+tap 240 115
+sleep 2
+tap 1180 200
+tap 1100 300
+sleep 2
+shot tests/out/sf-sound.png
+tap 400 115
+sleep 1
+tap 1070 555
+sleep 4
+shot tests/out/sf-fark.png

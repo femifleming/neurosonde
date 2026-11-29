@@ -1,0 +1,10 @@
+{
+ "name": "pluck melodies",
+ "params": {
+  "wave": 3,
+  "cutoff": 5000,
+  "decay": 0.8,
+  "synthvol": 0.7,
+  "drumvol": 0.5
+ }
+}

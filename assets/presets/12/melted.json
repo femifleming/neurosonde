@@ -1,0 +1,11 @@
+{
+ "name": "melted",
+ "params": {
+  "heat": 1,
+  "heatin": 8,
+  "sgmix": 0.5,
+  "grmix": 0.3,
+  "rvmix": 0.5,
+  "rvdecay": 9
+ }
+}

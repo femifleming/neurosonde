@@ -1,0 +1,12 @@
+{
+ "name": "grain storm",
+ "params": {
+  "grmix": 0.85,
+  "grdensity": 16,
+  "grsize": 60,
+  "grrandoct": 1,
+  "grrev": 0.35,
+  "grpan": 0.9,
+  "sgmix": 0.1
+ }
+}

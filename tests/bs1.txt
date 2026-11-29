@@ -1,0 +1,30 @@
+sleep 2
+shot tests/out/bs-shop.png
+swipe 100 760 100 760 7000
+swipe 1170 760 1170 760 3000
+sleep 1
+shot tests/out/bs-shop2.png
+tap 186 115
+sleep 1
+tap 120 247
+tap 120 291
+shot tests/out/bs-store.png
+tap 310 115
+sleep 1
+shot tests/out/bs-order.png
+tap 434 115
+sleep 1
+tap 100 180
+tap 600 400
+sleep 2
+shot tests/out/bs-weather.png
+tap 558 115
+sleep 1
+swipe 50 400 600 300 800
+shot tests/out/bs-chalk.png
+tap 682 115
+sleep 1
+shot tests/out/bs-gum.png
+tap 62 115
+sleep 3
+shot tests/out/bs-shop3.png
