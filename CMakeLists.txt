@@ -225,3 +225,14 @@ foreach(ns_weather_target Neurosonde Neurogrande NeuroTest NeurograndeTest)
     endif()
 endforeach()
 # ---- end weather ----
+
+# Windows gives a program 1 MB of stack (macOS and Linux 8 MB); the radio tests keep receivers, fake servers and
+# seconds of audio on the stack in main, so the test programs get 16 MB there (the plug-ins keep these on the heap)
+if(WIN32)
+    foreach(t NeuroTest NeurograndeTest HostCheck AnalysisCheck BrainCheck CoreCheck GradCheck OfflineCheck SpatialCheck
+              StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck RadioDspCheck RadioTest WeatherCheck WeatherTest)
+        if(TARGET ${t})
+            target_link_options(${t} PRIVATE /STACK:16777216)
+        endif()
+    endforeach()
+endif()

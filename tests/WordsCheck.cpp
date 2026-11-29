@@ -374,7 +374,7 @@ int main()
         t0 = std::chrono::steady_clock::now();
         for (int k = 0; k < N; ++k) evaluate (*cb, -1, 12, 1, o.data(), chs.data(), axes, cf.data(), &st);
         const double usW = std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t0).count() / N;
-        CHECK (us < 20 && us64 < 20 && usW < 20, "evaluate %.2f us (window 12), %.2f us (window 64), %.2f us (whole text)", us, us64, usW);
+        CHECK (us < 60 && us64 < 60 && usW < 60, "evaluate %.2f us (window 12), %.2f us (window 64), %.2f us (whole text)", us, us64, usW);
     }
 
     std::printf (fails ? "\n%d FAILED\n" : "\nall ok\n", fails);

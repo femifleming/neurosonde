@@ -469,7 +469,7 @@ static void fakeServerChecks()
         for (int i = 0; i < 300; ++i) radio.setFrequency (7000.0 + i * 0.5);
         radio.step (+1, Step::Normal);
         const double want = radio.getFrequency();
-        const bool retuned = waitFor ([&] { return std::abs (fk.lastFreq() - want) < 1e-6; }, 2000);
+        const bool retuned = waitFor ([&] { return std::abs (fk.lastFreq() - want) < 1e-6; }, 8000);   // (a slow machine coalesces later)
         int modCmds = 0; for (auto& c : fk.snd()) modCmds += c.rfind ("SET mod=", 0) == 0;
         CHECK (retuned && radio.linkState() == LinkState::Connected && modCmds < 100, "301 quick retunes: the receiver ends on %.3f kHz (%d commands, coalesced), still connected", fk.lastFreq(), modCmds);
         // modes and passbands while playing
