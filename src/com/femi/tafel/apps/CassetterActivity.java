@@ -50,7 +50,9 @@ public class CassetterActivity extends BaseActivity {
     // knob ids 1..18 (Cassetter.cpp knobs::Id), in the app's display order
     static final String[] KNOB = { "", "volume", "grain size", "playback rate", "detune", "overlap", "loop start", "loop end",
             "bit crusher", "delay time", "feedback", "highpass", "lowpass", "decay", "pan", "smear", "reverb", "delay type", "delay filter" };
-    static final int[] DEF = { 0, 35, 13, 11, 18, 17, 0, 0, 35, 0, 0, 0, 35, 35, 17, 0, 0, 0, 0 };
+    static final String[] SHORT = { "", "volume", "grain", "rate", "detune", "overlap", "start", "end",
+            "bits", "delay", "feedback", "highpass", "lowpass", "decay", "pan", "smear", "reverb", "dly type", "dly filter" };
+    static final int[] DEF ={ 0, 35, 13, 11, 18, 17, 0, 0, 35, 0, 0, 0, 35, 35, 17, 0, 0, 0, 0 };
     static final int[] CHOICES = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3 };
     static final int[] ORDER = { 1, 14, 13, 2, 3, 4, 5, 6, 7, 8, 15, 9, 10, 17, 18, 11, 12, 16 };
     static final String STEPS = "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -95,7 +97,7 @@ public class CassetterActivity extends BaseActivity {
         selected = t;
         Native.cmd(M, C_SELECT, t);
         if (reel != null) reel.npeaks = 0; // reload
-        if (modeSeg != null) { modeSeg.index = mode(t); modeSeg.invalidate(); }
+        if (modeSeg != null) { modeSeg.index = mode(t); modeSeg.title = "mode of tape " + hex(t); modeSeg.invalidate(); }
     }
 
     // ------------------------------------------------------------------ tapes page
@@ -112,6 +114,10 @@ public class CassetterActivity extends BaseActivity {
             case 3: buildSets(g); break;
             default: buildTapes(g); break;
         }
+        // apricot's accent sits close to the ground, so the kit falls back to ink, and a selected tab would be
+        // ink text on ink: selections use the palette accent itself (light blue on apricot, as on the sleeves)
+        for (int i = 0; i < g.getChildCount(); i++)
+            if (g.getChildAt(i) instanceof Seg) ((Seg) g.getChildAt(i)).accent(Theme.cur.accent);
     }
 
     void buildTapes(Grid g) {
@@ -133,10 +139,13 @@ public class CassetterActivity extends BaseActivity {
             recordTape(selected, secs);
         } });
         rec.sub = "records the tap";
-        g.add(rec, 12, 9, 6, 2);
+        g.add(rec, 12, 9, 4, 2);
         Btn grab = Btn.action(this, "load ▾", new Runnable() { public void run() { loadMenu(selected); } });
         grab.sub = "grab · file";
-        g.add(grab, 18, 9, 6, 2);
+        g.add(grab, 16, 9, 4, 2);
+        Btn style = Btn.action(this, "style ▾", new Runnable() { public void run() { styleMenu(selected); } });
+        style.sub = "knob recipes";
+        g.add(style, 20, 9, 4, 2);
         g.add(Btn.action(this, "stop all", new Runnable() { public void run() { Native.cmd(M, C_STOPALL); } }), 12, 11, 4, 1);
         g.add(Btn.action(this, "shake", new Runnable() { public void run() { shake(selected); } }), 16, 11, 4, 1);
         Btn clear = Btn.action(this, "clear", null);
@@ -146,7 +155,9 @@ public class CassetterActivity extends BaseActivity {
         int[] quick = { 2, 3, 4, 6, 7, 15 };
         for (int i = 0; i < quick.length; i++) g.add(new StepBar(this, quick[i]), 12 + (i % 2) * 6, 12 + i / 2, 6, 1);
         g.add(new StepBar(this, 16), 12, 15, 6, 1);
-        g.add(new Fader(this, P("rvbdecay")), 18, 15, 6, 1);
+        Fader room = new Fader(this, P("rvbdecay"));
+        room.labelOverride = "room";
+        g.add(room, 18, 15, 6, 1);
     }
 
     void paintReel(Canvas c, float w, float h) {
@@ -293,7 +304,7 @@ public class CassetterActivity extends BaseActivity {
                     c.drawRect(w * 0.25f, y + 1, w * 0.75f, y + ch - 1, pFill);
                 }
                 if (lfoDepth != 0) { pFill.setColor(f.edge); float y = bot - (lv + 0.5f) * ch; c.drawRect(w * 0.15f, y - 1, w * 0.85f, y + 1, pFill); }
-                centerText(c, lc(KNOB[k]).split(" ")[0], w / 2, Theme.px(9), pLabel);
+                centerText(c, fit(SHORT[k], pLabel, w), w / 2, Theme.px(9), pLabel);
                 centerText(c, valueText(s), w / 2, h - Theme.px(8), pValue);
                 return;
             }
@@ -311,7 +322,8 @@ public class CassetterActivity extends BaseActivity {
                 c.drawRect(x - Theme.px(1), cy - ch / 2 - Theme.px(4), x + Theme.px(1), cy + ch / 2 + Theme.px(4), pFill);
             }
             pLabel.setColor(sel ? f.ink : f.dim);
-            leftText(c, fit(lc(KNOB[k]) + (lfoDepth != 0 ? " ~" : ""), pLabel, labelW - Theme.px(6)), 0, cy, pLabel);
+            String name = w < Theme.px(330) ? SHORT[k] : KNOB[k];
+            leftText(c, fit(name + (lfoDepth != 0 ? " ~" : ""), pLabel, labelW - Theme.px(6)), 0, cy, pLabel);
             pLabel.setColor(f.dim);
             rightText(c, valueText(s), w, cy, pValue);
         }
@@ -417,7 +429,7 @@ public class CassetterActivity extends BaseActivity {
             leftText(c, "wave", 0, top + rh / 2, pLabel);
             float ww = (w - lw) / 4f;
             for (int i = 0; i < 4; i++) {
-                if (i == wave) { pFill.setColor(accent); c.drawRect(lw + i * ww + 2, top + 4, lw + (i + 1) * ww - 2, top + rh - 4, pFill); }
+                if (i == wave) { pFill.setColor(f.accent); c.drawRect(lw + i * ww + 2, top + 4, lw + (i + 1) * ww - 2, top + rh - 4, pFill); }
                 centerText(c, WAVES[i], lw + i * ww + ww / 2, top + rh / 2, pValue);
             }
             // rate (0..35)
@@ -467,19 +479,68 @@ public class CassetterActivity extends BaseActivity {
 
     // ------------------------------------------------------------------ mixer page
     void buildMixer(Grid g) {
-        for (int t = 0; t < TAPES; t++) {
-            StepBar v = new StepBar(this, 1);
-            v.vertical = true;
-            v.tape = t;
-            g.add(v, t * 3 / 2, 1, 1, 9);
-        }
-        Grid.Cell cell;
+        g.add(new VolumeRow(this), 0, 1, 24, 9);
         g.add(new MixerRow(this, 14, "pan"), 0, 10, 24, 1);
         g.add(new MixerRow(this, 16, "reverb"), 0, 11, 24, 1);
         g.add(new MixerRow(this, 15, "smear"), 0, 12, 24, 1);
         g.add(new MixerRow(this, 13, "decay"), 0, 13, 24, 1);
         g.add(new Fader(this, P("volume")), 0, 14, 12, 2);
-        g.add(new Fader(this, P("rvbdecay")), 12, 14, 12, 2);
+        Fader room = new Fader(this, P("rvbdecay"));
+        room.labelOverride = "room";
+        g.add(room, 12, 14, 12, 2);
+    }
+
+    /** the 16 tape volumes as columns of 36 square steps; drag up/down, sweep across to set many; tap the foot to play */
+    class VolumeRow extends TView {
+        VolumeRow(Context c) { super(c); }
+        @Override public boolean tick() { return true; }
+        float l() { return Theme.px(70); }
+        float foot() { return Theme.px(30); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), cw = (w - l()) / 16f, top = Theme.px(20), bot = h - foot();
+            leftText(c, "volume", 0, h / 2, pLabel);
+            float ch = (bot - top) / 36f;
+            for (int t = 0; t < TAPES; t++) {
+                int s = Math.round(step(t, 1));
+                float x0 = l() + t * cw + cw * 0.2f, x1 = l() + (t + 1) * cw - cw * 0.2f;
+                boolean playing = st[t] > 0;
+                for (int i = 0; i < 36; i++) {
+                    float y = bot - (i + 1) * ch;
+                    pFill.setColor(i <= s ? (playing ? f.ink : Theme.alpha(f.ink, 0.7f)) : f.rule15);
+                    c.drawRect(x0, y + 0.5f, x1, y + ch - 0.5f, pFill);
+                }
+                float lv = live(t, 1);
+                if (lfo(t, 1, 2) != 0) { pFill.setColor(f.edge); float y = bot - (lv + 0.5f) * ch; c.drawRect(x0 - 3, y - 1, x1 + 3, y + 1, pFill); }
+                centerText(c, String.valueOf(STEPS.charAt(Math.max(0, Math.min(35, s)))), (x0 + x1) / 2, Theme.px(9), pLabel);
+                if (playing) { pFill.setColor(f.accent); c.drawRect(x0, bot + Theme.px(4), x1, h - 2, pFill); }
+                pValue.setColor(st[32 + t] > 0.5f ? f.ink : f.dim);
+                centerText(c, hex(t), (x0 + x1) / 2, bot + foot() / 2 + 2, pValue);
+            }
+            pValue.setColor(f.ink);
+        }
+        int lastFootTape = -1;
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) getParent().requestDisallowInterceptTouchEvent(true);
+            float cw = (getWidth() - l()) / 16f, top = Theme.px(20), bot = getHeight() - foot();
+            int t = (int) ((e.getX() - l()) / cw);
+            if (t < 0 || t > 15) return true;
+            if (a == MotionEvent.ACTION_DOWN && e.getY() > bot) { // the foot plays the tape (in its mode, like a pad)
+                select(t);
+                Native.noteOn(M, 700, FIRST_NOTE + t, 1f, 0.5f);
+                lastFootTape = t;
+                return true;
+            }
+            if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && lastFootTape >= 0) { Native.noteOff(M, 700); lastFootTape = -1; return true; }
+            if (lastFootTape >= 0) return true;
+            if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                int s = Math.max(0, Math.min(35, (int) ((bot - e.getY()) / ((bot - top) / 36f))));
+                Native.event(M, Native.EV_CMD, C_STEP, 0, 0, t, 1, s, 0);
+                table[t * SLOTS + 1] = s;
+                invalidate();
+            }
+            return true;
+        }
     }
 
     /** one knob for all 16 tapes side by side (drag across to sweep it over the tapes) */
@@ -578,6 +639,41 @@ public class CassetterActivity extends BaseActivity {
         Native.cmd(M, C_CLEAR, t);
         paths[t] = null;
         names[t] = null;
+    }
+
+    /** factory styles: knob recipes (step per knob id, 0-z) applied to one tape, its sound stays */
+    static final String[] STYLE_NAMES = { "as recorded", "tape loop", "pitched grains", "slow smear", "bitcrush stutter",
+            "reverse wash", "tape echo", "octave up shimmer", "low thud", "wobbly lfo" };
+    static final int[][][] STYLES = {
+        {},
+        { { 2, 35 }, { 3, 11 }, { 5, 6 } },
+        { { 2, 3 }, { 5, 3 }, { 4, 25 }, { 16, 10 } },
+        { { 2, 20 }, { 3, 2 }, { 15, 28 }, { 16, 20 }, { 12, 22 } },
+        { { 8, 9 }, { 2, 1 }, { 5, 1 }, { 3, 20 } },
+        { { 2, 24 }, { 3, 6 }, { 15, 16 }, { 16, 26 } },
+        { { 9, 12 }, { 10, 22 }, { 18, 1 }, { 17, 0 } },
+        { { 4, 27 }, { 2, 6 }, { 15, 10 }, { 16, 18 } },
+        { { 4, 9 }, { 12, 6 }, { 13, 10 } },
+        { { 3, 11 } },
+    };
+
+    void styleMenu(final int t) {
+        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("style for tape " + hex(t)).setItems(STYLE_NAMES, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int w) {
+                Native.cmd(M, C_RESETKNOBS, t);
+                for (int[] kv : STYLES[w]) Native.event(M, Native.EV_CMD, C_STEP, 0, 0, t, kv[0], kv[1], 0);
+                if (w == 9) { // wobbly: an lfo on detune and grain size
+                    Native.event(M, Native.EV_CMD, C_LFO, 0, 0, t, 4, 0, 2);
+                    Native.event(M, Native.EV_CMD, C_LFO, 0, 0, t, 4, 1, 12);
+                    Native.event(M, Native.EV_CMD, C_LFO, 0, 0, t, 4, 2, 6);
+                    Native.event(M, Native.EV_CMD, C_LFO, 0, 0, t, 2, 0, 0);
+                    Native.event(M, Native.EV_CMD, C_LFO, 0, 0, t, 2, 1, 8);
+                    Native.event(M, Native.EV_CMD, C_LFO, 0, 0, t, 2, 2, 10);
+                }
+                if (w == 1 || w == 5) Native.event(M, Native.EV_CMD, C_MODE, 0, 0, t, w == 1 ? 1 : 3, 0, 0);
+                toast("tape " + hex(t) + ": " + STYLE_NAMES[w]);
+            }
+        }).show();
     }
 
     /** a gentle random nudge of the selected tape's sound knobs (fun: tap it a few times) */

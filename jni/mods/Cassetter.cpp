@@ -603,7 +603,9 @@ public:
     int id() const override { return M_CASSETTER; }
     const char* name() const override { return "cassetter"; }
     const ParamSpec* specs(int& n) const override { n = NPARAMS; return kSpecs; }
-    bool takesInput() const override { return true; } // recording + the patch bay (it plays tapes, the input is not heard)
+    // tapes are recorded from the Tap history (Java: tapSave -> load), not from the routed input, so it doesn't
+    // claim the Tap: you keep hearing the source dry while you record from it
+    bool takesInput() const override { return false; }
 
     void prepare() override
     {
