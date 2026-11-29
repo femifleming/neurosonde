@@ -1,0 +1,226 @@
+package com.femi.tafel;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.graphics.Canvas;
+import android.os.Bundle;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.content.Context;
+import com.femi.tafel.ui.Theme;
+import com.femi.tafel.ui.TView;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+
+/**
+ * A web browser that catches media. Android 4.4 can't record another app's sound, so instead of
+ * recording the page we find the media it plays: <audio>/<video> sources, links to audio files and
+ * media requests the page makes. Each one shows up in the tray at the bottom; tap it and the Tap plays
+ * it (the page is paused so you don't hear it twice). Works for direct files and most radio/stream
+ * players; DRM/segmented players (Spotify, YouTube) can't be caught - use the Mac link for those.
+ */
+public class BrowserActivity extends Activity {
+    WebView web;
+    EditText urlBar;
+    Tray tray;
+    final LinkedHashMap<String, String> found = new LinkedHashMap<String, String>(); // url -> label
+
+    static final String[] MEDIA = { ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".flac", ".mp4", ".webm", ".m3u", ".pls", "/stream", "icecast", "shoutcast", ".m3u8" };
+
+    static boolean looksMedia(String u) {
+        String l = u.toLowerCase();
+        if (l.startsWith("data:") || l.startsWith("blob:")) return false;
+        int q = l.indexOf('?');
+        String path = q > 0 ? l.substring(0, q) : l;
+        for (String m : MEDIA) if (path.endsWith(m) || (m.startsWith("/") && path.contains(m)) || (!m.startsWith(".") && !m.startsWith("/") && l.contains(m))) return true;
+        return l.contains("mime=audio") || l.contains("audio/mpeg");
+    }
+
+    @SuppressLint({ "SetJavaScriptEnabled", "AddJavascriptInterface" })
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        Theme.init(this);
+        Theme.cur = Theme.FIELD[0];
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Theme.cur.ground);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.addView(button("‹ tap", new View.OnClickListener() { public void onClick(View v) { finish(); } }));
+        top.addView(button("‹", new View.OnClickListener() { public void onClick(View v) { if (web.canGoBack()) web.goBack(); } }));
+        urlBar = new EditText(this);
+        urlBar.setSingleLine();
+        urlBar.setTextColor(Theme.cur.ink);
+        urlBar.setTypeface(Theme.mono);
+        urlBar.setHintTextColor(Theme.cur.dim);
+        urlBar.setHint("search or address");
+        urlBar.setImeOptions(EditorInfo.IME_ACTION_GO);
+        urlBar.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int id, KeyEvent e) { go(urlBar.getText().toString()); return true; }
+        });
+        top.addView(urlBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        top.addView(button("go", new View.OnClickListener() { public void onClick(View v) { go(urlBar.getText().toString()); } }));
+        top.addView(button("scan", new View.OnClickListener() { public void onClick(View v) { scan(); } }));
+        root.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) Theme.px(48)));
+
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUserAgentString(s.getUserAgentString() + " Tafel");
+        web.addJavascriptInterface(new Bridge(), "tafel");
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView v, String url) { urlBar.setText(url); scan(); }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, String url) {
+                if (looksMedia(url)) add(url, null);
+                return null;
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                if (looksMedia(url) && !url.toLowerCase().contains(".htm")) { add(url, null); play(url, label(url)); return true; }
+                return false;
+            }
+        });
+        root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        tray = new Tray(this);
+        root.addView(tray, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) Theme.px(96)));
+        setContentView(root);
+        String start = TafelApp.prefs.getString("browserHome", "https://somafm.com/");
+        go(start);
+    }
+
+    TextView button(String t, View.OnClickListener l) {
+        TextView v = new TextView(this);
+        v.setText(t);
+        v.setTextColor(Theme.cur.ink);
+        v.setTypeface(Theme.monoMed);
+        v.setTextSize(16);
+        v.setGravity(android.view.Gravity.CENTER);
+        v.setPadding((int) Theme.px(14), 0, (int) Theme.px(14), 0);
+        v.setOnClickListener(l);
+        return v;
+    }
+
+    void go(String u) {
+        u = u.trim();
+        if (u.length() == 0) return;
+        if (!u.contains("://")) {
+            if (u.contains(".") && !u.contains(" ")) u = "https://" + u;
+            else u = "https://html.duckduckgo.com/html/?q=" + android.net.Uri.encode(u);
+        }
+        web.loadUrl(u);
+    }
+
+    static final String SCAN_JS = "javascript:(function(){try{var out=[];"
+        + "var m=document.querySelectorAll('audio,video,source,a[href]');"
+        + "for(var i=0;i<m.length;i++){var e=m[i];var u=e.currentSrc||e.src||e.href;if(!u)continue;"
+        + "var t=(e.title||e.innerText||e.getAttribute('aria-label')||'').trim().substring(0,60);"
+        + "if(e.tagName=='A'){tafel.link(u,t);}else{tafel.media(u,t);}}"
+        + "}catch(x){}})()";
+
+    void scan() { web.loadUrl(SCAN_JS); }
+
+    class Bridge {
+        @JavascriptInterface public void media(String u, String t) { add(u, t); }
+        @JavascriptInterface public void link(String u, String t) { if (looksMedia(u)) add(u, t); }
+    }
+
+    static String label(String u) {
+        String l = u;
+        int q = l.indexOf('?');
+        if (q > 0) l = l.substring(0, q);
+        int s = l.lastIndexOf('/');
+        String name = s >= 0 && s < l.length() - 1 ? l.substring(s + 1) : l;
+        try { name = java.net.URLDecoder.decode(name, "UTF-8"); } catch (Exception ignored) {}
+        return name.length() == 0 ? u : name;
+    }
+
+    void add(final String u, final String t) {
+        if (u == null || u.startsWith("blob:") || u.startsWith("data:")) return;
+        runOnUiThread(new Runnable() { public void run() {
+            if (found.containsKey(u)) return;
+            found.put(u, t != null && t.length() > 0 ? t : label(u));
+            tray.invalidate();
+        } });
+    }
+
+    void play(final String u, final String title) {
+        // pause the page's own players so the sound isn't doubled
+        web.loadUrl("javascript:(function(){var m=document.querySelectorAll('audio,video');for(var i=0;i<m.length;i++){try{m[i].pause();}catch(x){}}})()");
+        new Thread(new Runnable() { public void run() {
+            final String r = Radio.resolve(u);
+            Tap.play(r, title, !r.toLowerCase().contains("stream"));
+        } }).start();
+        android.widget.Toast.makeText(this, "Tap ← " + title, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else finish(); }
+    @Override protected void onPause() { super.onPause(); web.onPause(); TafelApp.prefs.edit().putString("browserHome", String.valueOf(web.getUrl())).apply(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
+
+    /** horizontal tray of caught media; tap to play into the Tap, drag to scroll */
+    class Tray extends TView {
+        final android.graphics.Paint t = Theme.mono(f.ink, 13, true), d = Theme.mono(f.dim, 11, false);
+        float scroll, downX, downScroll;
+        boolean moved;
+        Tray(Context c) { super(c); }
+        float itemW() { return Theme.px(220); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            c.drawColor(f.ground);
+            pFill.setColor(f.rule25);
+            c.drawRect(0, 0, w, 1, pFill);
+            if (found.isEmpty()) {
+                centerText(c, "media found on the page shows up here · tap one to send it into the tap", w / 2, h / 2, d);
+                return;
+            }
+            ArrayList<String> keys = new ArrayList<String>(found.keySet());
+            float x = Theme.px(6) - scroll;
+            for (int i = keys.size() - 1; i >= 0; i--) {
+                String u = keys.get(i);
+                skewLine(c, x, Theme.px(10), x + itemW() - Theme.px(8), h - Theme.px(10), 0.2f, f.ink, 1.2f);
+                c.drawText(fit(lc(found.get(u)), t, itemW() - Theme.px(24)), x + Theme.px(12), Theme.px(38), t);
+                c.drawText(fit(u.replaceFirst("https?://", ""), d, itemW() - Theme.px(24)), x + Theme.px(12), Theme.px(60), d);
+                x += itemW();
+            }
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: downX = e.getX(); downScroll = scroll; moved = false; return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(e.getX() - downX) > Theme.px(10)) moved = true;
+                    scroll = Math.max(0, Math.min(Math.max(0, found.size() * itemW() - getWidth()), downScroll - (e.getX() - downX)));
+                    invalidate();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (!moved) {
+                        int idx = (int) ((e.getX() + scroll - Theme.px(6)) / itemW());
+                        ArrayList<String> keys = new ArrayList<String>(found.keySet());
+                        int k = keys.size() - 1 - idx;
+                        if (k >= 0 && k < keys.size()) play(keys.get(k), found.get(keys.get(k)));
+                    }
+                    return true;
+            }
+            return true;
+        }
+    }
+}

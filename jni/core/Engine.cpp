@@ -1,0 +1,603 @@
+#include "Engine.h"
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+#ifdef __ANDROID__
+#include <SLES/OpenSLES.h>
+#include <SLES/OpenSLES_Android.h>
+#include <android/log.h>
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "tafel", __VA_ARGS__)
+#else
+#define LOGI(...) do { fprintf(stderr, __VA_ARGS__); fprintf(stderr, "\n"); } while (0)
+#endif
+
+namespace tf
+{
+// ------------------------------------------------------------------------------------------------
+// EngineApi (module services)
+Clock& EngineApi::clock() { return Engine::get().clock; }
+float EngineApi::follow() { return Engine::get().follow.load(std::memory_order_relaxed); }
+float EngineApi::followOnset() { return Engine::get().followOnset.load(std::memory_order_relaxed); }
+void EngineApi::sendNote(int to, int type, int tag, float pitch, float vel, float z) { Engine::get().sendNoteNow(to, type, tag, pitch, vel, z); }
+const float* EngineApi::tapHistory(int& size, int& writePos)
+{
+    Engine& e = Engine::get();
+    size = Engine::kHist;
+    writePos = e.histW.load(std::memory_order_acquire);
+    return e.histL.data();
+}
+const float* EngineApi::tapHistoryR() { return Engine::get().histR.data(); }
+
+Engine& Engine::get()
+{
+    static Engine* e = new Engine();
+    return *e;
+}
+
+static const float kMasterDefaults[MP_COUNT] = {
+    0.0f,   // volume dB
+    1.0f,   // quell on
+    4.0f,   // depth
+    5.0f,   // detail
+    4.0f,   // attack
+    5.0f,   // release
+    1.0f,   // mix
+    12.0f,  // max cut dB
+    1.0f,   // glue on
+    0.3f,   // glue amount
+    0.0f,   // tilt
+    1.0f,   // limiter on
+    -0.5f,  // ceiling
+    110.0f, // bpm
+    0.0f,   // swing
+    1.0f,   // tap gain
+    1.0f,   // tap monitor
+    1.0f,   // tap auto monitor
+};
+
+Engine::Engine()
+{
+    for (int i = 0; i < MP_COUNT; ++i) mprm[i].store(kMasterDefaults[i]);
+    for (int i = 0; i < MS_COUNT; ++i) mst[i].store(0);
+    for (int i = 0; i < kMaxModules; ++i)
+    {
+        on[i].store(false);
+        for (int j = 0; j < kMaxModules; ++j) route[i][j].store(0.0f);
+    }
+    for (auto& t : trashq) t.store(nullptr);
+    for (auto& t : pending) t.store(nullptr);
+    std::memset(outL, 0, sizeof(outL));
+    std::memset(outR, 0, sizeof(outR));
+    histL.assign(kHist, 0.0f);
+    histR.assign(kHist, 0.0f);
+    tapRing.init(44100);
+    recRing.init(44100 * 4);
+    master.init();
+    // processing order: sequencer + game first (they send notes), then instruments, then effects
+    const int ord[] = { M_SEAFLAKE, M_GAME, M_PARTIALS, M_TANTRI, M_ONEIRO, M_OBLIQ, M_CASSETTER, M_OPENPROC,
+                        M_GRAINFIELD, M_SONDU, M_NEURO, M_CONVO };
+    nOrder = (int)(sizeof(ord) / sizeof(ord[0]));
+    for (int i = 0; i < nOrder; ++i) order[i] = ord[i];
+}
+
+bool Engine::initModules()
+{
+    for (int k = 0; k < nOrder; ++k)
+    {
+        const int id = order[k];
+        if (mods[id]) continue;
+        Module* m = createModule(id);
+        if (!m) continue;
+        m->eng = this;
+        m->initDefaults();
+        m->prepare();
+        mods[id] = m;
+        // default routes: every module to master; effects listen to the Tap
+        route[id][M_MASTER].store(1.0f);
+        if (m->takesInput()) route[M_TAP][id].store(1.0f);
+    }
+    return true;
+}
+
+void Engine::setPower(int id, bool v)
+{
+    if (id < 0 || id >= kMaxModules || !mods[id]) return;
+    on[id].store(v);
+}
+
+void Engine::post(const Event& e)
+{
+    std::lock_guard<std::mutex> g(evLock);
+    const int w = evW.load(std::memory_order_relaxed), r = evR.load(std::memory_order_acquire);
+    if (w - r >= kEv) return; // full: drop
+    evBuf[w & (kEv - 1)] = e;
+    evW.store(w + 1, std::memory_order_release);
+}
+
+void Engine::handleEvents()
+{
+    int r = evR.load(std::memory_order_relaxed);
+    const int w = evW.load(std::memory_order_acquire);
+    while (r != w)
+    {
+        const Event& e = evBuf[r & (kEv - 1)];
+        if (e.type == EV_ADOPT)
+        {
+            SampleBuf* s = (e.b >= 0 && e.b < 32) ? pending[e.b].exchange(nullptr) : nullptr;
+            if (s)
+            {
+                if (e.module >= 0 && e.module < kMaxModules && mods[e.module]) trash(mods[e.module]->adoptSample(e.a, s));
+                else trash(s);
+            }
+            ++r;
+            continue;
+        }
+        if (e.module >= 0 && e.module < kMaxModules && mods[e.module]) mods[e.module]->onEvent(e);
+        ++r;
+    }
+    evR.store(r, std::memory_order_release);
+}
+
+void Engine::sendNoteNow(int to, int type, int tag, float pitch, float vel, float z)
+{
+    if (to < 0 || to >= kMaxModules || !mods[to] || !on[to].load(std::memory_order_relaxed)) return;
+    Event e {};
+    e.module = (int16_t)to;
+    e.type = (int16_t)type;
+    e.a = tag;
+    e.x = pitch;
+    e.y = vel;
+    e.z = z;
+    mods[to]->onEvent(e);
+}
+
+void Engine::trash(SampleBuf* s)
+{
+    if (!s) return;
+    for (auto& t : trashq)
+    {
+        SampleBuf* exp = nullptr;
+        if (t.compare_exchange_strong(exp, s)) return;
+    }
+    // queue full: leak rather than free on the audio thread
+}
+
+void Engine::collectGarbage()
+{
+    for (auto& t : trashq)
+    {
+        SampleBuf* s = t.exchange(nullptr);
+        delete s;
+    }
+}
+
+bool Engine::postSample(int module, int slot, SampleBuf* s)
+{
+    collectGarbage();
+    for (int i = 0; i < 32; ++i)
+    {
+        SampleBuf* exp = nullptr;
+        if (pending[i].compare_exchange_strong(exp, s))
+        {
+            Event e {};
+            e.module = (int16_t)module;
+            e.type = EV_ADOPT;
+            e.a = slot;
+            e.b = i;
+            post(e);
+            return true;
+        }
+    }
+    delete s;
+    return false;
+}
+
+SampleBuf* Engine::grabTap(float seconds)
+{
+    const int n = clampi((int)(seconds * 44100.0f), 64, kHist - 1);
+    SampleBuf* s = new SampleBuf();
+    s->L.resize(n);
+    s->R.resize(n);
+    s->frames = n;
+    const int w = histW.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i)
+    {
+        int k = w - n + i;
+        if (k < 0) k += kHist;
+        s->L[i] = histL[k];
+        s->R[i] = histR[k];
+    }
+    // short fades so a grab never clicks
+    const int f = std::min(256, n / 4);
+    for (int i = 0; i < f; ++i)
+    {
+        const float g = (float)i / f;
+        s->L[i] *= g; s->R[i] *= g;
+        s->L[n - 1 - i] *= g; s->R[n - 1 - i] *= g;
+    }
+    std::snprintf(s->name, sizeof(s->name), "tap %.1fs", seconds);
+    s->buildPeaks();
+    return s;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Tap
+void Engine::tapPush(const short* inter, int frames, int ch, int rate)
+{
+    float tmp[1024 * 2];
+    int done = 0;
+    while (done < frames)
+    {
+        const int n = std::min(1024, frames - done);
+        for (int i = 0; i < n; ++i)
+        {
+            const short* s = inter + (size_t)(done + i) * ch;
+            const float l = s[0] * (1.0f / 32768.0f);
+            tmp[2 * i] = l;
+            tmp[2 * i + 1] = ch > 1 ? s[1] * (1.0f / 32768.0f) : l;
+        }
+        tapPushFloat(tmp, n, 2, rate);
+        done += n;
+    }
+}
+
+void Engine::tapPushFloat(const float* inter, int frames, int ch, int rate)
+{
+    tapSourceRate.store(rate);
+    if (ch == 2)
+    {
+        if (!tapRing.write(inter, frames))
+        {
+            // ring full: drop the oldest (live sources must not block)
+            tapRing.skip(frames);
+            tapRing.write(inter, frames);
+        }
+    }
+}
+
+void Engine::tapFlush() { tapRing.clear(); }
+
+void Engine::tapRead(float* l, float* r, int n)
+{
+    const int rate = tapSourceRate.load(std::memory_order_relaxed);
+    const int fill = tapRing.fill();
+    const int target = tapLive.load(std::memory_order_relaxed) ? 3072 : 2048;
+    if (!tapPrimed)
+    {
+        if (fill >= target) tapPrimed = true;
+        else
+        {
+            std::fill(l, l + n, 0.0f);
+            std::fill(r, r + n, 0.0f);
+            if (fill == 0) ++tapIdle;
+            return;
+        }
+    }
+    tapIdle = 0;
+    // gentle drift correction toward the target fill
+    const float base = (float)rate / 44100.0f;
+    if (tapLive.load(std::memory_order_relaxed))
+    {
+        const float err = (float)(fill - target) / (float)target;
+        tapRatio = base * (1.0f + clampf(err * 0.004f, -0.004f, 0.004f));
+        if (fill > 4 * target) tapRing.skip(fill - target); // fell far behind (e.g. after a stall): jump
+    }
+    else tapRatio = base;
+    const double endPos = tapPhase + (double)n * tapRatio;
+    int consumed = (int)std::floor(endPos);
+    if (consumed > 2000) consumed = 2000;
+    // scratch: 4 history frames + consumed new frames
+    float* s = tapScratch;
+    for (int i = 0; i < 8; ++i) s[i] = tapHistBuf[i];
+    const int got = tapRing.read(s + 8, consumed);
+    if (got < consumed)
+    {
+        // underrun: hold the last value, then wait for the ring to refill
+        const float hl = got > 0 ? s[8 + 2 * (got - 1)] : s[6], hr = got > 0 ? s[8 + 2 * (got - 1) + 1] : s[7];
+        for (int i = got; i < consumed; ++i) { s[8 + 2 * i] = hl * 0.5f; s[8 + 2 * i + 1] = hr * 0.5f; }
+        tapPrimed = false;
+        mst[MS_UNDERRUNS].store(mst[MS_UNDERRUNS].load() + 1);
+    }
+    double pos = tapPhase;
+    for (int i = 0; i < n; ++i)
+    {
+        const int idx = (int)pos;
+        const float t = (float)(pos - idx);
+        const float* a = s + 2 * idx;
+        l[i] = hermite(a[0], a[2], a[4], a[6], t);
+        r[i] = hermite(a[1], a[3], a[5], a[7], t);
+        pos += tapRatio;
+    }
+    tapPhase = endPos - consumed;
+    for (int i = 0; i < 8; ++i) tapHistBuf[i] = s[2 * consumed + i];
+}
+
+// ------------------------------------------------------------------------------------------------
+// Recorder (writer thread drains recRing into a 16-bit WAV)
+static void writeWavHeader(FILE* f, int64_t frames)
+{
+    const uint32_t dataBytes = (uint32_t)(frames * 4), rate = 44100, byteRate = rate * 4;
+    const uint16_t ch = 2, bits = 16, align = 4, fmt = 1;
+    const uint32_t riff = 36 + dataBytes, fmtLen = 16;
+    fseek(f, 0, SEEK_SET);
+    fwrite("RIFF", 1, 4, f); fwrite(&riff, 4, 1, f); fwrite("WAVE", 1, 4, f);
+    fwrite("fmt ", 1, 4, f); fwrite(&fmtLen, 4, 1, f); fwrite(&fmt, 2, 1, f); fwrite(&ch, 2, 1, f);
+    fwrite(&rate, 4, 1, f); fwrite(&byteRate, 4, 1, f); fwrite(&align, 2, 1, f); fwrite(&bits, 2, 1, f);
+    fwrite("data", 1, 4, f); fwrite(&dataBytes, 4, 1, f);
+}
+
+bool Engine::recStart(const std::string& path)
+{
+    if (recRun.load()) return false;
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return false;
+    writeWavHeader(f, 0);
+    recRing.clear();
+    recFrames.store(0);
+    recRun.store(true);
+    recording.store(true);
+    recThread = std::thread([this, f]() {
+        float buf[4096 * 2];
+        short out[4096 * 2];
+        int64_t total = 0;
+        while (recRun.load() || recRing.fill() > 0)
+        {
+            const int n = recRing.read(buf, 4096);
+            if (n == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); continue; }
+            for (int i = 0; i < n * 2; ++i) out[i] = (short)std::lrint(clampf(buf[i], -1.0f, 1.0f) * 32767.0f);
+            fwrite(out, sizeof(short), (size_t)n * 2, f);
+            total += n;
+            recFrames.store(total);
+        }
+        writeWavHeader(f, total);
+        fclose(f);
+    });
+    return true;
+}
+
+void Engine::recStop()
+{
+    if (!recRun.load()) return;
+    recording.store(false);
+    recRun.store(false);
+    if (recThread.joinable()) recThread.join();
+}
+
+// ------------------------------------------------------------------------------------------------
+// Render
+void Engine::render(float* out, int frames)
+{
+    denormalsOff();
+    const auto t0 = std::chrono::steady_clock::now();
+    int done = 0;
+    while (done < frames)
+    {
+        const int n = std::min(kMaxBlock, frames - done);
+        processBlock(busL, busR, n);
+        for (int i = 0; i < n; ++i)
+        {
+            out[2 * (done + i)] = busL[i];
+            out[2 * (done + i) + 1] = busR[i];
+        }
+        done += n;
+    }
+    const float us = (float)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+    const float avail = (float)frames / 44100.0f * 1e6f;
+    const float load = us / avail;
+    cpuAvg += (load - cpuAvg) * 0.05f;
+    mst[MS_CPU].store(cpuAvg);
+}
+
+void Engine::processBlock(float* L, float* R, int n)
+{
+    handleEvents();
+
+    // clock
+    clock.bpm = clampf(mprm[MP_BPM].load(), 30.0f, 300.0f);
+    clock.swing = clampf(mprm[MP_SWING].load(), 0.0f, 0.5f);
+    clock.beatsPerSample = clock.bpm / 60.0 / 44100.0;
+
+    // tap
+    tapRead(tapL, tapR, n);
+    const float tg = mprm[MP_TAP_GAIN].load();
+    float tpk = 0;
+    int hw = histW.load(std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i)
+    {
+        tapL[i] *= tg;
+        tapR[i] *= tg;
+        tpk = std::max(tpk, std::max(std::fabs(tapL[i]), std::fabs(tapR[i])));
+        histL[hw] = tapL[i];
+        histR[hw] = tapR[i];
+        if (++hw >= kHist) hw = 0;
+    }
+    histW.store(hw, std::memory_order_release);
+    mst[MS_TAP_PEAK].store(std::max(tpk, mst[MS_TAP_PEAK].load() * 0.97f));
+    mst[MS_TAP_FILL].store((float)tapRing.fill());
+    mst[MS_TAP_RATE].store(tapRatio * 44100.0f);
+
+    // modules
+    bool done[kMaxModules] = {};
+    bool tapConsumed = false;
+    for (int k = 0; k < nOrder; ++k)
+    {
+        const int id = order[k];
+        Module* m = mods[id];
+        if (!m) continue;
+        const bool pw = on[id].load(std::memory_order_relaxed);
+        if (!pw)
+        {
+            if (wasOn[id])
+            {
+                m->reset();
+                std::memset(outL[id], 0, sizeof(outL[id]));
+                std::memset(outR[id], 0, sizeof(outR[id]));
+                wasOn[id] = false;
+            }
+            mst[MS_MOD_PEAK + id].store(0);
+            continue;
+        }
+        wasOn[id] = true;
+        // gather input
+        std::memset(inL, 0, sizeof(float) * n);
+        std::memset(inR, 0, sizeof(float) * n);
+        if (m->takesInput())
+        {
+            const float gt = route[M_TAP][id].load(std::memory_order_relaxed);
+            if (gt > 0.0001f)
+            {
+                tapConsumed = true;
+                for (int i = 0; i < n; ++i) { inL[i] += tapL[i] * gt; inR[i] += tapR[i] * gt; }
+            }
+            for (int s = 1; s < kMaxModules; ++s)
+            {
+                if (s == id || !mods[s] || !on[s].load(std::memory_order_relaxed)) continue;
+                const float g = route[s][id].load(std::memory_order_relaxed);
+                if (g <= 0.0001f) continue;
+                // sources processed earlier this block are current; later ones arrive one block late
+                for (int i = 0; i < n; ++i) { inL[i] += outL[s][i] * g; inR[i] += outR[s][i] * g; }
+            }
+        }
+        m->process(inL, inR, outL[id], outR[id], n);
+        float pk = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            // guard: a module must never poison the bus
+            if (!std::isfinite(outL[id][i]) || !std::isfinite(outR[id][i])) { outL[id][i] = 0; outR[id][i] = 0; }
+            pk = std::max(pk, std::max(std::fabs(outL[id][i]), std::fabs(outR[id][i])));
+        }
+        mst[MS_MOD_PEAK + id].store(std::max(pk, mst[MS_MOD_PEAK + id].load(std::memory_order_relaxed) * 0.95f));
+        done[id] = true;
+    }
+
+    // master bus
+    float mon = mprm[MP_TAP_MONITOR].load();
+    if (mprm[MP_TAP_AUTO].load() > 0.5f && tapConsumed) mon = 0.0f;
+    for (int i = 0; i < n; ++i) { L[i] = tapL[i] * mon; R[i] = tapR[i] * mon; }
+    for (int s = 1; s < kMaxModules; ++s)
+    {
+        if (!done[s]) continue;
+        const float g = route[s][M_MASTER].load(std::memory_order_relaxed);
+        if (g <= 0.0001f) continue;
+        for (int i = 0; i < n; ++i) { L[i] += outL[s][i] * g; R[i] += outR[s][i] * g; }
+    }
+
+    // master chain
+    master.quell.depth = mprm[MP_QUELL_DEPTH].load();
+    master.quell.detail = mprm[MP_QUELL_DETAIL].load();
+    master.quell.attack = mprm[MP_QUELL_ATTACK].load();
+    master.quell.release = mprm[MP_QUELL_RELEASE].load();
+    master.quell.mix = mprm[MP_QUELL_MIX].load();
+    master.quell.maxCut = mprm[MP_QUELL_MAXCUT].load();
+    master.glue.amount = mprm[MP_GLUE].load();
+    master.lim.ceiling = mprm[MP_CEILING].load();
+    master.process(L, R, n, mprm[MP_VOLUME].load(), mprm[MP_QUELL_ON].load() > 0.5f, mprm[MP_TILT].load(),
+                   mprm[MP_GLUE_ON].load() > 0.5f, mprm[MP_LIMIT_ON].load() > 0.5f);
+    mst[MS_QUELL_RED].store(master.quell.meter);
+    for (int b = 0; b < 16; ++b) mst[MS_QUELL_BANDS + b].store(master.quell.meterBand[b]);
+    mst[MS_GLUE_GR].store(master.glue.grDb);
+    mst[MS_LIMIT_GR].store(master.lim.grDb);
+
+    float pl = 0, pr = 0;
+    for (int i = 0; i < n; ++i) { pl = std::max(pl, std::fabs(L[i])); pr = std::max(pr, std::fabs(R[i])); }
+    peakHold[0] = std::max(pl, peakHold[0] * 0.95f);
+    peakHold[1] = std::max(pr, peakHold[1] * 0.95f);
+    mst[MS_PEAK_L].store(peakHold[0]);
+    mst[MS_PEAK_R].store(peakHold[1]);
+
+    if (recording.load(std::memory_order_relaxed))
+    {
+        float tmp[kMaxBlock * 2];
+        for (int i = 0; i < n; ++i) { tmp[2 * i] = L[i]; tmp[2 * i + 1] = R[i]; }
+        recRing.write(tmp, n);
+        mst[MS_REC_SECONDS].store((float)recFrames.load() / 44100.0f);
+    }
+
+    // advance clock after the block
+    if (clock.running) clock.beat += clock.beatsPerSample * n;
+    mst[MS_BEAT].store((float)std::fmod(clock.beat, 1024.0));
+    followOnset.store(followOnset.load() * 0.9f);
+    mst[MS_FOLLOW].store(follow.load());
+}
+
+// ------------------------------------------------------------------------------------------------
+// OpenSL ES output
+#ifdef __ANDROID__
+struct SlState
+{
+    SLObjectItf engineObj = nullptr, mixObj = nullptr, playerObj = nullptr;
+    SLEngineItf engine = nullptr;
+    SLPlayItf play = nullptr;
+    SLAndroidSimpleBufferQueueItf bq = nullptr;
+    std::vector<short> buf[2];
+    std::vector<float> fbuf;
+    int cur = 0, frames = 480;
+};
+
+static void bqCallback(SLAndroidSimpleBufferQueueItf bq, void* ctx)
+{
+    SlState* s = (SlState*)ctx;
+    Engine& e = Engine::get();
+    e.render(s->fbuf.data(), s->frames);
+    short* o = s->buf[s->cur].data();
+    for (int i = 0; i < s->frames * 2; ++i) o[i] = (short)std::lrint(clampf(s->fbuf[i], -1.0f, 1.0f) * 32767.0f);
+    (*bq)->Enqueue(bq, o, (SLuint32)(s->frames * 2 * sizeof(short)));
+    s->cur ^= 1;
+}
+
+bool Engine::start(int bufferFrames)
+{
+    if (sl) return true;
+    initModules();
+    SlState* s = new SlState();
+    s->frames = std::max(64, std::min(2048, bufferFrames));
+    for (auto& b : s->buf) b.assign((size_t)s->frames * 2, 0);
+    s->fbuf.assign((size_t)s->frames * 2, 0.0f);
+    if (slCreateEngine(&s->engineObj, 0, nullptr, 0, nullptr, nullptr) != SL_RESULT_SUCCESS) return false;
+    (*s->engineObj)->Realize(s->engineObj, SL_BOOLEAN_FALSE);
+    (*s->engineObj)->GetInterface(s->engineObj, SL_IID_ENGINE, &s->engine);
+    (*s->engine)->CreateOutputMix(s->engine, &s->mixObj, 0, nullptr, nullptr);
+    (*s->mixObj)->Realize(s->mixObj, SL_BOOLEAN_FALSE);
+
+    SLDataLocator_AndroidSimpleBufferQueue loc = { SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, 2 };
+    SLDataFormat_PCM fmt = { SL_DATAFORMAT_PCM, 2, SL_SAMPLINGRATE_44_1, SL_PCMSAMPLEFORMAT_FIXED_16, SL_PCMSAMPLEFORMAT_FIXED_16,
+                             SL_SPEAKER_FRONT_LEFT | SL_SPEAKER_FRONT_RIGHT, SL_BYTEORDER_LITTLEENDIAN };
+    SLDataSource src = { &loc, &fmt };
+    SLDataLocator_OutputMix outLoc = { SL_DATALOCATOR_OUTPUTMIX, s->mixObj };
+    SLDataSink sink = { &outLoc, nullptr };
+    const SLInterfaceID ids[] = { SL_IID_BUFFERQUEUE };
+    const SLboolean req[] = { SL_BOOLEAN_TRUE };
+    if ((*s->engine)->CreateAudioPlayer(s->engine, &s->playerObj, &src, &sink, 1, ids, req) != SL_RESULT_SUCCESS)
+    {
+        LOGI("CreateAudioPlayer failed");
+        return false;
+    }
+    (*s->playerObj)->Realize(s->playerObj, SL_BOOLEAN_FALSE);
+    (*s->playerObj)->GetInterface(s->playerObj, SL_IID_PLAY, &s->play);
+    (*s->playerObj)->GetInterface(s->playerObj, SL_IID_BUFFERQUEUE, &s->bq);
+    (*s->bq)->RegisterCallback(s->bq, bqCallback, s);
+    sl = s;
+    // prime both buffers
+    bqCallback(s->bq, s);
+    bqCallback(s->bq, s);
+    (*s->play)->SetPlayState(s->play, SL_PLAYSTATE_PLAYING);
+    LOGI("engine started, %d frames per buffer", s->frames);
+    return true;
+}
+
+void Engine::stop()
+{
+    SlState* s = (SlState*)sl;
+    if (!s) return;
+    (*s->play)->SetPlayState(s->play, SL_PLAYSTATE_STOPPED);
+    (*s->playerObj)->Destroy(s->playerObj);
+    (*s->mixObj)->Destroy(s->mixObj);
+    (*s->engineObj)->Destroy(s->engineObj);
+    delete s;
+    sl = nullptr;
+}
+#else
+bool Engine::start(int) { initModules(); return true; }
+void Engine::stop() {}
+#endif
+}

@@ -1,0 +1,4 @@
+build/
+host/out/
+debug.keystore
+*.wav
