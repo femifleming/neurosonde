@@ -92,7 +92,6 @@ public class BrowserActivity extends Activity {
         uaString = s.getUserAgentString();
         web.addJavascriptInterface(new Bridge(), "tafel");
         web.setWebChromeClient(new WebChromeClient() {
-            @Override public void onProgressChanged(WebView v, int p) { dbg("progress " + p); }
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) { dbg("console " + m.message() + " @" + m.lineNumber()); return true; }
         });
         web.setWebViewClient(new WebViewClient() {
@@ -100,8 +99,6 @@ public class BrowserActivity extends Activity {
             @Override public void onPageFinished(WebView v, String url) { dbg("page finished " + url); urlBar.setText(url); scan(); }
             @Override public void onReceivedError(WebView v, int code, String desc, String url) { dbg("page error " + code + " " + desc + " " + url); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, String url) {
-                dbg("intercept " + url + " on " + Thread.currentThread().getName());
-                if (noIntercept) return null;
                 if (looksMedia(url)) { add(url, null); if (!url.startsWith("https://")) return null; }
                 // KitKat's WebView can't do modern TLS / roots: fetch https ourselves (TLS 1.2 + current roots)
                 if (url.startsWith("https://")) return fetch(url);
@@ -134,36 +131,14 @@ public class BrowserActivity extends Activity {
         String start = START;
         if (getIntent() != null && getIntent().getStringExtra("url") != null) start = getIntent().getStringExtra("url");
         if (getIntent() != null && getIntent().getData() != null) start = getIntent().getData().toString();
-        String probe = getIntent() == null ? null : getIntent().getStringExtra("probe");
-        if (probe != null) { probe(probe); return; }
         go(start);
         String q = getIntent() == null ? null : getIntent().getStringExtra("search");
         if (q != null) search(q);
     }
 
-    /** debug trace to Tafel/browser-debug.txt (logcat is shared and gets cleared) */
-    static synchronized void dbg(String m) {
-        android.util.Log.i("tafelweb", m);
-        try {
-            java.io.FileWriter w = new java.io.FileWriter(new java.io.File(TafelApp.root, "browser-debug.txt"), true);
-            w.write(new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(new java.util.Date()) + " " + m + "\n");
-            w.close();
-        } catch (Exception ignored) {}
-    }
+    static void dbg(String m) { android.util.Log.i("tafelweb", m); }
 
-    volatile boolean noIntercept;
-    static final String HELLO = "<html><head><title>t</title></head><body style='background:#fc0'><h1>hello tafel</h1><p>a paragraph <a href='https://example.com/'>link</a></p></body></html>";
-    void probe(String p) {
-        dbg("probe " + p);
-        if (p.equals("1")) web.loadData(HELLO, "text/html", "UTF-8");
-        else if (p.equals("3")) { noIntercept = true; web.loadDataWithBaseURL("https://example.com/", HELLO, "text/html", "UTF-8", null); }
-        else if (p.equals("4")) web.loadDataWithBaseURL("https://example.com/", HELLO, "text/html", "UTF-8", null);
-        else if (p.equals("5")) web.loadDataWithBaseURL("http://example.com/", HELLO, "text/html", "UTF-8", null);
-        else if (p.equals("6")) { noIntercept = true; web.loadUrl("https://example.com/"); }
-        else if (p.equals("7")) go("https://example.com/");
-        else if (p.equals("8")) go("https://somafm.com/");
-        else if (p.equals("9")) { noIntercept = true; web.loadUrl("https://somafm.com/"); }
-    }
+
 
     TextView button(String t, View.OnClickListener l) {
         TextView v = new TextView(this);
