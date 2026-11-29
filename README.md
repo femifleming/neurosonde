@@ -9,7 +9,7 @@ instrument rendered into space, placed by networks that learn the stereo image a
 - **a story moves the sound**: the patch notes read 5,217 words (every content word of the author's dream journal and
   log, and a broad vocabulary for stories) into 35 axes of meaning, and steer almost every parameter: engines, layers,
   dreaming, space, the reverbs. Read the whole text at once, or **read along** word by word at a reading speed. The
-  hollow marks on every page show where the words (and everything else) push each control.
+  small dot under each control shows where the words (and everything else) push it.
 - **the journal**: entries keep the notes and the sound they were written with: save, recall, overwrite, delete, init.
 - **presets**: save, recall and delete your own beside the factory's; every recall **glides**; a **preset morph**
   between any two.
@@ -19,7 +19,7 @@ instrument rendered into space, placed by networks that learn the stereo image a
   AM / sync AM / LSB / USB / CW / FM, passband edges, AGC, squelch, noise reduction, autonotch, noise blanker, a full
   0–30 MHz waterfall with the receivers' station labels and a band plan, the S-meter and its plot, memories, a
   logbook, recording, a station browser, the websdr.org directory, and **space weather** (the N0NBH solar-terrestrial
-  data, Kp and the solar wind). It can be the input.
+  data, Kp and the solar wind). It can be the input, and you can hear it **dry** (straight to the output).
 - **the shortwave engine**: up to four receivers tuned live, with no network round trip inside their slice, so that
   their spectra add up to the input's, or to what the network decodes (matching pursuit, then shaping). A view shows
   the two spectrograms side by side.
@@ -124,6 +124,9 @@ instrument rendered into space, placed by networks that learn the stereo image a
 ## the window
 Every page is laid out mirror-symmetrically about the vertical centre line: the tabs centred in the header, presets
 on the left and rec in the mirrored place on the right, side columns of equal width split at matching heights.
+The window **resizes** (drag the corner, in the app and in every host) and the app goes **fullscreen** (*full* in the
+header, F11, or ctrl-cmd-f; on macOS also the green button). The layout scales to the window: 1280 x 800 is the
+smallest canvas, and a wider or taller window gives the pages more room. The size is kept with the session.
 
 - **constellation** (the main page): layers and dream on the left (the dream panel shows the 16 latent dimensions
   as 8-bit binary cells), overview and learning on the right, the hud at the bottom: four sliders,
@@ -218,12 +221,16 @@ and a word the lexicon does not know still moves the sound a little (a vector fr
 - **whole text**: everything written counts. **read along**: a cursor moves through the text at the reading speed
   (words per minute), a Hann window over the last *attention* words is what counts, and the sound glides word by word;
   choices change only at word boundaries, the layer engines only at sentence boundaries. *loop* starts again at the end.
-- what it reaches: every sound parameter (layers on / level / pan / character / engine, combine, morph and its source and
-  rate, lucidity, temperature, drift, dream engine, the probe, the autopilot, transpose, pitch source, grains, recall
-  focus, similarity, mosaic playback and ring, pitch follow, imprint, tilt, width, spin, nebula and its decay, learned
-  width; in neurogrande the whole scene and room). Offsets are bounded (±0.6 of a control's range), and *words steer*
-  sets how much. "a dark, slow, vast cathedral in the fog" lowers the tilt by 0.38, raises the nebula by 0.56 and the
-  width by 0.40; a dense paragraph moves 44 of the 67 sound parameters.
+- what it reaches: the sound's parameters (layers on / level / pan / character / engine, combine, morph and its source
+  and rate, lucidity, temperature, drift, dream engine, the probe, the autopilot, transpose, pitch source, grains,
+  recall focus, pitch follow, imprint, tilt, width, spin, learned width; in neurogrande the whole scene and room).
+  Offsets are bounded (±0.6 of a control's range), and *words steer* sets how much. "a dark, slow, vast cathedral in
+  the fog" lowers the tilt by 0.38 and raises the width by 0.40; a dense paragraph moves 41 of the 65 sound parameters.
+- what it leaves alone: the effects after the synthesis (the **nebula** and the **neural convolution**) always; and by
+  default everything on the **gain, notes, timeline, corpus and radio** pages. *reach every page* (on the notes page)
+  lets the words move those pages too (never the nebula or the convolution).
+- a small dot under a control shows where it really plays when something moves it (the words, a preset morph, the
+  timeline, a glide, the weather).
 - the network still hears the notes as before (a 32-d vector into its FiLM layers), so it learns what they sound like.
 
 ## presets, snapshots, the timeline, songs
@@ -247,7 +254,9 @@ a blend; everything else moves continuously.
 A shortwave receiver on the public **KiwiSDR** network. (The radio page was asked for after the University of
 Twente's WebSDR; its client software's licence does not allow reuse, so neurosonde speaks the open KiwiSDR protocol.
 WebSDR sites are listed and open in the browser.) Nothing connects until you press *listen*, choose the radio as the
-input, or put the shortwave engine on a layer.
+input, or put the shortwave engine on a layer. *listen* also makes the radio what the network hears (if it was hearing
+the plug-in's input); **the network hears**, at the top of the radio page and on the weather page, chooses: the input,
+the shortwave, the weather radio, or the input with either. To hear the radio itself as well, turn up *hear it dry*.
 - **receiver**: the frequency (type it, or j / k and the arrows; shift fine, cmd coarse), two VFOs (t toggles,
   T copies), AM, sync AM, LSB, USB, CW and FM (a s l u c f), the passband (drag its edges on the waterfall; W / w
   wider / narrower), band presets (broadcast, amateur, time signals, utility). The receiver sends IQ; demodulation, AGC
@@ -259,6 +268,8 @@ input, or put the shortwave engine on a layer.
 - **s-meter** in S units and dBm with its peak, and its plot over the last minute; **memories** (store, recall, reorder,
   delete), the **logbook** (time, frequency, mode, receiver, a call and a comment; export as CSV), **recording** (a wav
   of what you hear).
+- **hear it dry**: the radio straight to the output, at any level, beside (or instead of) what the network makes of it;
+  *radio level* sets how loud it reaches the network as an input.
 - **stations**: every public KiwiSDR (name, place, antenna, listeners), searched and sorted by distance, users, free
   slots or SNR, with favourites; a receiver that does not answer, is full, or (in match mode) has no free waterfall
   is left for the nearest other one. The websdr.org directory opens its receivers in your browser, with the nearest
@@ -300,7 +311,8 @@ name (Open-Meteo geocoding); the default is Washington, DC.
   (1000–250 hPa: temperature, dew point, wind, K index, total totals, lapse rates, shear); the NWS forecast in words;
   alerts and the forecasters' discussion.
 - **noaa weather radio**: the nearest internet relays of NWR transmitters (wxradio.us volunteers), decoded (MP3), as
-  the input; **SAME** headers (originator, event, counties, purge time, station) and the **1050 Hz warning tone** are
+  the input, or heard **dry** (*hear it dry*, on this page and the radio page: the radio straight to the output, at any
+  level, whatever the network does with it); **SAME** headers (originator, event, counties, purge time, station) and the **1050 Hz warning tone** are
   decoded from what plays.
 - **weather → parameters**: 45 sources (temperature, feels like, dew point, humidity, dew spread, wet bulb, pressure
   and its trend, wind, gust, direction and its east / north parts, Beaufort, wind aloft, cloud total / low / mid / high,

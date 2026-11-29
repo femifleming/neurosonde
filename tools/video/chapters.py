@@ -313,13 +313,15 @@ CHAPTERS = [
                  "vast, wet, dreaming, heavy, metal, glass, stone, static, fire, memory, tension, sleep, pulse, drone, and more. "
                  "It understands negation, very and slightly, and plurals and tenses."),
         dict(shot=P, focus=(10, 400, 300, 130), point="the controls it pushes",
-             marks=[(18, 410, 280, 100, "nebula +0.53 because of fog, cathedral", "e")],
+             marks=[(18, 410, 280, 100, "tilt, width: because of the words", "e")],
              say="The panel lists the controls the text pushes hardest, and the words responsible. The words choose the "
-                 "engines for the four layers, and steer dreaming, the probe, the grains, the stereo field, the reverbs, and, "
-                 "in neurogrande, the whole scene. Hollow marks on every page show where each control really is."),
-        dict(shot=P, focus=(10, 548, 300, 230), point="read along",
-             marks=[(18, 580, 284, 22, "whole text / read along", "e"), (18, 616, 284, 36, "speed, words per minute", "e"),
-                    (18, 656, 284, 36, "attention, in words", "e")],
+                 "engines for the four layers, and steer dreaming, the probe, the grains and the stereo field, and, in "
+                 "neurogrande, the whole scene. They leave the effects after the synthesis alone, the nebula and the "
+                 "convolution; and by default the gain, notes, timeline, corpus and radio pages too. Reach every page lets "
+                 "them in. A small dot under each control shows where it really plays."),
+        dict(shot=P, focus=(10, 532, 300, 246), point="read along",
+             marks=[(18, 564, 284, 22, "whole text / read along", "e"), (18, 600, 284, 36, "speed, words per minute", "e"),
+                    (18, 640, 284, 36, "attention, in words", "e"), (18, 750, 284, 22, "reach every page", "e")],
              say="Read the whole text at once, or read along: a cursor walks through the story at a reading speed, and the "
                  "sound follows it word by word, gliding, changing engines only at the end of a sentence."),
         dict(shot=P, focus=(970, 40, 300, 620), point="the journal",
@@ -489,9 +491,9 @@ CHAPTERS = [
              say="The waterfall covers zero to thirty megahertz, down to the finest zoom. Click to tune, drag the passband "
                  "edges, scroll to zoom. Over it, the stations the receiver knows; under it, the band plan."),
         dict(shot=RX, focus=(980, 70, 290, 700), point="s-meter, memories, logbook",
-             marks=[(988, 96, 274, 60, "the receiver", "w"), (988, 420, 274, 160, "memories", "w"), (988, 610, 274, 140, "logbook", "w")],
+             marks=[(988, 96, 274, 60, "the receiver", "w"), (988, 318, 274, 30, "hear it dry", "w"), (988, 420, 274, 160, "memories", "w"), (988, 610, 274, 140, "logbook", "w")],
              say="The S-meter and its plot, the receiver's details, memories, a logbook with times and call signs, and "
-                 "recording."),
+                 "recording. And hear it dry: the radio straight to the output, beside whatever the network makes of it."),
         dict(shot=ST, focus=None, point="every receiver",
              marks=[(18, 96, 874, 30, "search", "s"), (18, 160, 874, 560, "by distance, users, free slots", "e"), (918, 96, 344, 30, "websdr.org", "s")],
              say="The stations view lists every public receiver, sorted by distance, users, free slots or signal, with "
@@ -531,8 +533,8 @@ CHAPTERS = [
                  "in words, alerts, and the forecasters' own discussion."),
         dict(shot=WX, focus=(960, 40, 310, 300), point="noaa weather radio",
              marks=[(968, 70, 294, 90, "the nearest transmitters", "w"), (968, 190, 294, 70, "playing, alert decoder", "w")],
-             say="NOAA Weather Radio, from the nearest transmitter, can be the input. Its emergency alert tones, the SAME "
-                 "headers and the warning tone, are decoded as they play."),
+             say="NOAA Weather Radio, from the nearest transmitter, can be the input, or be heard dry. Its emergency alert "
+                 "tones, the SAME headers and the warning tone, are decoded as they play."),
         dict(shot=WX, focus=(960, 350, 310, 320), point="weather on any control",
              marks=[(968, 380, 160, 22, "weather mapping", "w"), (968, 480, 294, 170, "eight maps", "w")],
              say="And the weather can play the instrument: forty-five live sources, pressure, wind, cloud, humidity, CAPE, "

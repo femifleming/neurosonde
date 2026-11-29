@@ -658,7 +658,7 @@ struct Push
 };
 
 /** the parameters the text pushes hardest at a position, with the words responsible */
-inline std::vector<Push> topPushes (const Compiled& c, double position, float window, float influence, int n = 6)
+inline std::vector<Push> topPushes (const Compiled& c, double position, float window, float influence, int n = 6, const std::vector<bool>* skip = nullptr)
 {
     std::vector<Push> out;
     const size_t np = c.params.size();
@@ -670,6 +670,7 @@ inline std::vector<Push> topPushes (const Compiled& c, double position, float wi
     for (size_t p = 0; p < np; ++p)
     {
         if (c.target[p] < 0) continue;
+        if (skip && p < skip->size() && (*skip)[p]) continue;   // (parameters the words are told to leave alone)
         const int t = c.target[p];
         if (t >= TLayerOn && t < TLayerOn + 4) continue;   // the engine line says it
         const float m = c.params[p].kind == kFloatParam ? std::abs (off[p]) : (ch[p] >= 0 ? 0.12f + 0.3f * conf[p] : 0.0f);

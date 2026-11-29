@@ -181,6 +181,8 @@ public:
 
     /** the shortwave engine's source for the next process() call (n samples, may be null) */
     void setExternalSource (const float* L, const float* R, int n) { synth.shortwave.setSource (L, R, n); }
+    /** something to add to the output as it is, before the limiter, for the next process() call (the radio, dry) */
+    void setDryAdd (const float* L, const float* R, float gain) { dryAddL = L; dryAddR = R ? R : L; dryAddGain = L ? gain : 0.0f; }
     /** called on the audio thread every hop with the control the engines get (must not block or allocate) */
     std::function<void (const Control&)> controlTap;
     /** patch notes → conditioning vector, lexicon axes, words for star names */
@@ -264,7 +266,7 @@ public:
             for (int k = 0; k < seg; ++k) { const float g = gate.next(); if (params.keysOnly) { wetL[(size_t) k] *= g; wetR[(size_t) k] *= g; } }
             const float learnedW = params.learnedWidth * juce_clamp01 (spatPredNow[16] * 2.5f);
             stargate.process (wetL.data(), wetR.data(), seg, params.width * (1 + 0.5f * axis (TextEmbed::Wide)) * (1 + learnedW), params.spin);
-            nebula.process (wetL.data(), wetR.data(), seg, std::clamp (params.nebula + 0.4f * std::max (0.0f, axis (TextEmbed::Wet)), 0.0f, 1.0f), params.decay);
+            nebula.process (wetL.data(), wetR.data(), seg, std::clamp (params.nebula, 0.0f, 1.0f), params.decay);   // (the notes do not move the effects after the synthesis)
             // next to the nebula: the neural convolution, on the whole synthesis
             if (convSettings (2))
             {
@@ -283,8 +285,8 @@ public:
                 if (! std::isfinite (l)) l = 0; if (! std::isfinite (r)) r = 0;
                 meters.wetPeak = std::max (meters.wetPeak, std::max (std::abs (l), std::abs (r)));
                 const float dl = inL[i + k], dr = inR[i + k];
-                outL[i + k] = dl * (1 - mx) + l * mx;
-                outR[i + k] = dr * (1 - mx) + r * mx;
+                outL[i + k] = dl * (1 - mx) + l * mx + (dryAddGain > 0 ? dryAddGain * dryAddL[i + k] : 0.0f);
+                outR[i + k] = dr * (1 - mx) + r * mx + (dryAddGain > 0 ? dryAddGain * dryAddR[i + k] : 0.0f);
                 meters.preLimPeak = std::max (meters.preLimPeak, std::max (std::abs (outL[i + k]), std::abs (outR[i + k])));
             }
             float* chans[2] = { outL + i, outR + i };
@@ -439,6 +441,16 @@ private:
         float* outs[ambi::kCh]; const int nOut = std::min (spatialN, ambi::kCh);
         for (int c = 0; c < nOut; ++c) outs[c] = spatialOut[c] + offset;
         scene.process (l, r, srcCtl, outs, nOut, seg);
+        // the radio, dry: on the first pair (stereo, binaural, speakers), or into W (ambix)
+        if (dryAddGain > 0)
+        {
+            const bool ambix = (OutFormat) std::clamp (params.format, 0, 5) == OutFormat::Ambix;
+            for (int s2 = 0; s2 < seg; ++s2)
+            {
+                if (ambix) outs[0][s2] += dryAddGain * 0.5f * (dryAddL[offset + s2] + dryAddR[offset + s2]);
+                else { outs[0][s2] += dryAddGain * dryAddL[offset + s2]; if (nOut > 1) outs[1][s2] += dryAddGain * dryAddR[offset + s2]; }
+            }
+        }
         // every output channel through the linked limiter at the ceiling
         for (int c = 0; c < nOut; ++c) for (int s2 = 0; s2 < seg; ++s2) { float& x = outs[c][s2]; if (! std::isfinite (x)) x = 0; meters.preLimPeak = std::max (meters.preLimPeak, std::abs (x)); }
         limiter.process (outs, nOut, seg, dbToGain (params.ceilingDb), params.limiter);
@@ -774,6 +786,7 @@ private:
     float labPull[kZ] {}, labDrift[kZ] {}, labLucid = 0, labGrav = 0, labDriftMix = 0, labNetF0 = 0; bool labHavePull = false, labTrained = false; int labPitchFrom = 0; uint64_t labSteps = 0;
     SpscRing<Chunk*, 64> inbox, done;
     StereoAnalyser stereo; std::array<float, kSpatial> spatNow {}, spatPredNow {}, spatSdNow {}; bool stereoIn = false, spatTrained = false;
+    const float* dryAddL = nullptr; const float* dryAddR = nullptr; float dryAddGain = 0;
     dsp::NeuralConvolver nconv; std::vector<float> convMono; std::array<std::vector<float>, 4> convOut;
     RoomAnalyser roomAna; std::array<float, kRoomF> roomNow {}, roomPredNow {}, roomSdNow {}; bool roomValid = false, roomTrained = false;
     float zSpeed = 0, wanderLevel = 0, wxYaw = 0; std::array<float, Synth::kLayers> wAz {}, wEl {}, wAzV {}, wElV {}; uint32_t wSeed = 0x9e3779b9u;

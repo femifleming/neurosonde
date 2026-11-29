@@ -161,13 +161,27 @@ static void runSuite (juce::AudioPluginFormatManager& fm, const juce::PluginDesc
 
     // ---- state round trip into a fresh instance
     {
-        for (auto* prm : p->getParameters()) prm->setValueNotifyingHost (rnd.nextFloat());
+        for (auto* prm : p->getParameters())
+        {
+            float v = rnd.nextFloat();
+            // the VST3 program parameter: on a step (between steps, JUCE's host side and the wrapper round to different programs)
+            if (prm->getName (64) == "Program" && p->getNumPrograms() > 1) v = (float) juce::roundToInt (v * (p->getNumPrograms() - 1)) / (float) (p->getNumPrograms() - 1);
+            prm->setValueNotifyingHost (v);
+        }
+        {   // (as a host does: the changes reach a VST3 with the next block, a program change included)
+            juce::AudioBuffer<float> blk (std::max (2, std::max (p->getTotalNumInputChannels(), p->getTotalNumOutputChannels())), 512); blk.clear();
+            juce::MidiBuffer mid; p->processBlock (blk, mid);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (100);   // (a program change is applied on the message thread)
+        }
         juce::MemoryBlock mb; p->getStateInformation (mb);
         auto q = make (48000, 512);
         bool same = q != nullptr && mb.getSize() > 0; juce::String mismatch;
         if (q)
         {
             q->setStateInformation (mb.getData(), (int) mb.getSize());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (200);   // (the host's view of the program is refreshed when the plug-in says it changed)
+            if (std::getenv ("NS_HOST_DEBUG")) { const juce::String raw (static_cast<const char*> (mb.getData()), mb.getSize()); const int at = raw.indexOf ("program=\""); std::printf ("    saved: %s\n", at >= 0 ? raw.substring (at, at + 40).toRawUTF8() : "(no program attribute: binary)"); }
+            if (std::getenv ("NS_HOST_DEBUG")) std::printf ("    p program %d (%s) of %d, q program %d (%s)\n", p->getCurrentProgram(), p->getProgramName (p->getCurrentProgram()).toRawUTF8(), p->getNumPrograms(), q->getCurrentProgram(), q->getProgramName (q->getCurrentProgram()).toRawUTF8());
             // compare what each parameter shows (choices snap to their steps: the raw float may differ, the value not)
             for (int i = 0; i < p->getParameters().size(); ++i)
             {

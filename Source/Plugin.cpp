@@ -111,9 +111,11 @@ APVTS::ParameterLayout Processor::layout()
     f ("nrwpm", "reading speed", 10, 400, 90, 0.5f, "wpm");
     f ("nrwin", "reading window", 3, 60, 14, 0.6f, "words");
     b ("nrloop", "reading loops", true);
+    b ("nrall", "words reach every page", false);   // off: the words leave the gain, notes, timeline, corpus and radio pages alone
     // the radio as an input (a shortwave receiver on the KiwiSDR network)
     c ("rdin", "listen to", { "input", "shortwave", "weather radio", "input + shortwave", "input + weather radio" }, 0);
     f ("rdlevel", "radio level", -24, 24, 0, 1, "db");
+    f ("rddry", "radio, dry", 0, 1, 0);   // the radio as it is, straight to the output (whatever the network does with it)
     // live weather mapped to parameters: eight slots (source and target are chosen in the editor; the depth is automatable)
     b ("wxon", "weather mapping", false);
     f ("wxahead", "forecast look-ahead", 0, 168, 0, 0.5f, "h");
@@ -301,6 +303,9 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
             for (int i = 0; i < nb; ++i) { inMixL[(size_t) i] = inL[i] * keep + radioL[(size_t) i] * g; inMixR[(size_t) i] = inR[i] * keep + radioR[(size_t) i] * g; }
             inL = inMixL.data(); inR = inMixR.data();
         }
+        const float dryG = apvts.getRawParameterValue ("rddry")->load();
+        inst->setDryAdd (dryG > 0.0005f ? radioL.data() : nullptr, radioR.data(), dryG);
+        { const auto mm = juce::FloatVectorOperations::findMinAndMax (radioL.data(), nb); radioPeak.store (std::max (mm.getEnd(), -mm.getStart())); }
     }
     // sidechain: when enabled, it is what Neurosonde listens to (learns from, follows)
     const float* scL = nullptr; const float* scR = nullptr;
@@ -436,6 +441,15 @@ void Processor::buildParamTable()
     for (int i = 0; i < nParams; ++i)
     {
         words::ParamInfo pi; pi.id = plist[(size_t) i]->getParameterID().toStdString();
+        // the effects after the synthesis (the nebula, the neural convolution) are not the words' to move
+        if (pi.id == "nebula" || pi.id == "decay" || pi.id.rfind ("cv", 0) == 0) pi.id = "(not steered) " + pi.id;
+        // the pages that are not the sound's colour (gain, notes, timeline, corpus, radio): only with "words reach every page"
+        {
+            const auto& id = pi.id; auto pre = [&] (const char* p) { return id.rfind (p, 0) == 0; };
+            wordPageOnly.push_back (pre ("nr") || id == "notesinf" || pre ("pm") || pre ("tl") || pre ("rd") || pre ("sw") || pre ("wx")
+                                    || id == "epochs" || id == "playback" || id == "space"
+                                    || id == "ingain" || id == "out" || id == "mix" || id == "match" || id == "autogain" || id == "limiter" || id == "ceiling");
+        }
         const auto& m = scenes.params()[(size_t) i];
         pi.kind = m.steps == 2 && dynamic_cast<juce::AudioParameterBool*> (plist[(size_t) i]) ? words::kBoolParam : m.steps > 1 ? words::kChoiceParam : words::kFloatParam;
         pi.nChoices = std::max (0, m.steps); pi.defaultNorm = plist[(size_t) i]->getDefaultValue();
@@ -731,6 +745,7 @@ void Processor::getStateInformation (juce::MemoryBlock& dest)
     st.setProperty ("route", r.joinIntoString (","), nullptr);
     st.setProperty ("program", currentProgram, nullptr);   // the preset's name comes back with the session
     st.setProperty ("presetName", currentPresetName, nullptr);
+    st.setProperty ("uiW", editorW.load(), nullptr); st.setProperty ("uiH", editorH.load(), nullptr);
     st.setProperty ("morphA", morphA, nullptr); st.setProperty ("morphB", morphB, nullptr);
     st.setProperty ("song", currentSong, nullptr);
     auto xml = st.createXml();
@@ -766,6 +781,7 @@ void Processor::setStateInformation (const void* d, int size)
         // only the index: the parameters in the state already hold the sound (applying the preset would undo edits)
         currentProgram = juce::jlimit (0, std::max (0, getNumPrograms() - 1), (int) st.getProperty ("program", 0));
         currentPresetName = st.getProperty ("presetName").toString();
+        if ((int) st.getProperty ("uiW", 0) >= 640 && (int) st.getProperty ("uiH", 0) >= 400) { editorW = (int) st.getProperty ("uiW"); editorH = (int) st.getProperty ("uiH"); }
         const juce::String a = st.getProperty ("morphA").toString(), b = st.getProperty ("morphB").toString();
         currentSong = st.getProperty ("song").toString();
         for (auto* id : { "notes", "route", "program", "presetName", "morphA", "morphB", "song" }) st.removeProperty (id, nullptr);
@@ -1174,6 +1190,8 @@ void Processor::applyWords (int numSamples)
     readPos.store (pos);
     words::evaluate (*c, pos, apvts.getRawParameterValue ("nrwin")->load(), influence, wordOffsets.data(), wordChoice.data(), axesTmp, nullptr, &storyState);
     for (int a = 0; a < words::kAxes; ++a) storyAxes[(size_t) a].store (axesTmp[a]);
+    if (apvts.getRawParameterValue ("nrall")->load() < 0.5f)
+        for (int i = 0; i < nParams; ++i) if (wordPageOnly[(size_t) i]) { wordOffsets[(size_t) i] = 0.0f; wordChoice[(size_t) i] = -1; }
     const auto& meta = scenes.params();
     for (int i = 0; i < nParams; ++i)
     {
@@ -1223,7 +1241,8 @@ bool Processor::matchWanted() const
 bool Processor::radioWanted() const
 {
     const int src = (int) apvts.getRawParameterValue ("rdin")->load();
-    return src == 1 || src == 3 || matchWanted();
+    const bool dry = apvts.getRawParameterValue ("rddry")->load() > 0.0005f && (src == 0 || src == 1 || src == 3);   // (hearing the shortwave dry)
+    return src == 1 || src == 3 || dry || matchWanted();
 }
 void Processor::setWeatherLocation (const weather::Location& l)
 {

@@ -199,6 +199,22 @@ int main()
             CHECK (br->stats.vaeSteps.load() + 50 >= stepsBefore && br->stats.roomSteps.load() == 0, "an older brain file loads: %llu network steps kept, room network fresh", (unsigned long long) br->stats.vaeSteps.load());
         }
     }
+    // ---- the radio, dry: what is handed in reaches the output as it is (below the ceiling: only the limiter's delay)
+    {
+        auto bd = std::make_shared<Brain> (testDir ("ns_core_test_dry"));
+        Instance in (bd); in.prepare (sr, B); in.params.mix = 0; in.params.autoGain = false;
+        std::vector<float> dry (B), zl (B, 0.0f), zr (B, 0.0f), ol (B), orr (B), got, want;
+        for (int k = 0; k < 400; ++k)
+        {
+            for (int i = 0; i < B; ++i) dry[(size_t) i] = 0.3f * (float) std::sin ((k * B + i) * 2 * M_PI * 440 / sr);
+            in.setDryAdd (dry.data(), dry.data(), 1.0f);
+            in.process (zl.data(), zr.data(), ol.data(), orr.data(), B);
+            if (k > 100) { got.insert (got.end(), ol.begin(), ol.end()); want.insert (want.end(), dry.begin(), dry.end()); }
+        }
+        const int lat = in.latencySamples(); double err = 0, ref = 0;
+        for (size_t i = (size_t) lat; i < got.size(); ++i) { const double d = got[i] - want[i - (size_t) lat]; err += d * d; ref += want[i - (size_t) lat] * (double) want[i - (size_t) lat]; }
+        CHECK (err / ref < 1e-4, "the radio, dry: it reaches the output as it is (error %.1e, %d samples' look-ahead)", err / ref, lat);
+    }
     // ---- Neurogrande: live weather as a spatial tool
     {
         auto bw = std::make_shared<Brain> (testDir ("ns_core_test_wxspace"));

@@ -102,6 +102,8 @@ public:
         auto mk = [this] (const juce::String& t, std::function<void()> f) { auto b = std::make_unique<CutButton> (t); b->onClick = std::move (f); addAndMakeVisible (*b); btns.push_back (std::move (b)); return btns.back().get(); };
         nwrListen = mk ("listen", [this] { listen (nwrList.selected); });
         nwrStop = mk ("stop", [this] { proc.nwrUserOn.store (false); proc.nwrUrl = {}; if (auto* r = proc.weatherRadio()) r->disconnect(); nwrList.refresh(); });
+        nwrDry = std::make_unique<ParamBar> (*proc.apvts.getParameter ("rddry"), "hear it dry (to the output)"); addAndMakeVisible (*nwrDry);
+        nwrIn = std::make_unique<ChoiceMenu> (*proc.apvts.getParameter ("rdin"), "the network hears"); addAndMakeVisible (*nwrIn);
         refresh = mk ("refresh all", [this] { if (auto* w = proc.weatherService()) w->refreshNow(); if (auto* r = proc.weatherRadio()) r->refreshStations (true); });
         for (int k = 0; k < kWxSlots; ++k) { rows.push_back (std::make_unique<WeatherMapRow> (proc, k)); addAndMakeVisible (*rows.back()); }
         auto P = [this] (const char* id) -> juce::RangedAudioParameter& { return *proc.apvts.getParameter (id); };
@@ -244,12 +246,14 @@ public:
         discussionText.setBounds (pane (lower, "alerts · discussion"));
         panes.back().title = juce::String::fromUTF8 ("alerts · forecast discussion");
         // right
-        auto w = pane (right.removeFromTop (300), "noaa weather radio");
+        auto w = pane (right.removeFromTop (330), "noaa weather radio");
         { auto row = w.removeFromBottom (24); nwrListen->setBounds (row.removeFromLeft (row.getWidth() / 3).reduced (2, 0)); nwrStop->setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (2, 0)); refresh->setBounds (row.reduced (2, 0)); }
-        radioBox = w.removeFromBottom (120); w.removeFromBottom (4);
+        nwrDry->setBounds (w.removeFromBottom (32)); w.removeFromBottom (2);
+        nwrIn->setBounds (w.removeFromBottom (24)); w.removeFromBottom (4);
+        radioBox = w.removeFromBottom (96); w.removeFromBottom (4);
         nwrList.setBounds (w);
         right.removeFromTop (10);
-        auto m = pane (right.removeFromTop (310), "weather -> parameters");
+        auto m = pane (right.removeFromTop (290), "weather -> parameters");
         panes.back().title = juce::String::fromUTF8 ("weather → parameters");
         { auto row = m.removeFromTop (24); wxOn->setBounds (row.removeFromLeft (160)); } m.removeFromTop (4);
         ahead->setBounds (m.removeFromTop (34)); lapse->setBounds (m.removeFromTop (34)); m.removeFromTop (4);
@@ -270,6 +274,7 @@ private:
         if (! juce::isPositiveAndBelow (i, (int) nwrCache.size())) return;
         const auto& s = nwrCache[(size_t) i];
         proc.nwrUrl = wxui::u8 (s.url); proc.nwrLabel = wxui::u8 (s.label()); proc.nwrUserOn.store (true);
+        proc.radioBecomesInput (2);   // listening makes the weather radio what the network hears
         if (auto* r = proc.weatherRadio()) r->connect (s);
         nwrList.refresh();
     }
@@ -427,7 +432,7 @@ private:
     juce::TextEditor search, forecastText, discussionText;
     TextList nwrList; std::vector<weather::NwrStation> nwrCache; std::vector<int> nwrIdx;
     std::vector<std::unique_ptr<CutButton>> btns; CutButton *nwrListen = nullptr, *nwrStop = nullptr, *refresh = nullptr;
-    std::vector<std::unique_ptr<WeatherMapRow>> rows; std::unique_ptr<ParamToggle> wxOn; std::unique_ptr<ParamBar> ahead, lapse;
+    std::vector<std::unique_ptr<WeatherMapRow>> rows; std::unique_ptr<ParamToggle> wxOn; std::unique_ptr<ParamBar> ahead, lapse, nwrDry; std::unique_ptr<ChoiceMenu> nwrIn;
     std::vector<Pane> panes; juce::Rectangle<int> placeBox, nowBox, astroBox, forecastBox, soundingBox, radioBox, srcBox, attrBox;
     uint64_t seenSnap = 0; uint32_t seenNwr = 0;
 };

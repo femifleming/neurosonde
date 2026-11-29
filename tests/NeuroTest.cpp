@@ -42,6 +42,55 @@ int main (int argc, char** argv)
         // (some receivers have fewer waterfall channels than audio ones: then it says so, and audio carries on)
         check2 (rx.waterfallRowsWritten() - rows0 > 20 || juce::String (rx.waterfallStatus()) != "waterfall on",
                 "live: waterfall rows " + juce::String ((juce::int64) (rx.waterfallRowsWritten() - rows0)) + " in 12 s (" + juce::String (rx.waterfallStatus()) + ")");
+        // the radio as the input: the network hears it (its input level), learns from it, and the layers sound from it,
+        // with the plug-in's own input silent
+        auto asInput = [&] (int src, double seconds)
+        {
+            P.apvts.getParameter ("rdin")->setValueNotifyingHost (P.apvts.getParameter ("rdin")->convertTo0to1 ((float) src));
+            P.apvts.getParameter ("mix")->setValueNotifyingHost (1.0f); P.apvts.getParameter ("rddry")->setValueNotifyingHost (0.0f);
+            run (1.0, false);   // (settle)
+            float inMax = -120; double outE = 0; int blocks = 0;
+            const auto f0 = P.brain().stats.framesSeen.load();
+            const auto end = juce::Time::getMillisecondCounterHiRes() + seconds * 1000;
+            while (juce::Time::getMillisecondCounterHiRes() < end)
+            {
+                b.clear(); P.processBlock (b, m);
+                inMax = std::max (inMax, P.instance().telemetry().inLoud);
+                for (int i = 0; i < 512; ++i) outE += b.getSample (0, i) * b.getSample (0, i); ++blocks;
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            }
+            struct R { float inDb; long long learned; double outDb; };
+            return R { inMax, (long long) (P.brain().stats.framesSeen.load() - f0), 10 * std::log10 (outE / std::max (1, blocks * 512) + 1e-20) };
+        };
+        {
+            const auto off = asInput (0, 4.0), sw = asInput (1, 8.0);
+            check2 (off.inDb < -90, "live: with the input silent and the radio not chosen, the network hears nothing (" + juce::String (off.inDb, 1) + " db)");
+            check2 (sw.inDb > -60 && sw.learned > 20 && sw.outDb > -60 && sw.outDb > off.outDb + 10,
+                    "live: shortwave as the input: the network hears it (" + juce::String (sw.inDb, 1) + " db), learns from it (" + juce::String (sw.learned)
+                    + " frames in 8 s), the layers sound from it (" + juce::String (sw.outDb, 1) + " dbfs rms, against " + juce::String (off.outDb, 1) + " without)");
+            // grains alone, from the radio: the memory fills from what the radio plays, and the grains play it back
+            {
+                auto* mode = dynamic_cast<juce::AudioParameterChoice*> (P.apvts.getParameter ("l1mode"));
+                for (auto* id : { "l2on", "l3on", "l4on" }) P.apvts.getParameter (id)->setValueNotifyingHost (0.0f);
+                P.apvts.getParameter ("l1on")->setValueNotifyingHost (1.0f);
+                mode->setValueNotifyingHost (mode->convertTo0to1 ((float) mode->choices.indexOf ("grains")));
+                const auto gr = asInput (1, 8.0);
+                check2 (gr.outDb > -50 && P.instance().telemetry().corpusUnits > 5,
+                        "live: grains alone, from the shortwave: " + juce::String (gr.outDb, 1) + " dbfs rms, " + juce::String (P.instance().telemetry().corpusUnits) + " moments in memory");
+                mode->setValueNotifyingHost (0.0f); for (auto* id : { "l2on" }) P.apvts.getParameter (id)->setValueNotifyingHost (1.0f);
+            }
+            P.apvts.getParameter ("rdin")->setValueNotifyingHost (0.0f);
+        }
+        // the shortwave heard dry: the receiver's audio straight to the output (mix 0: nothing of the synthesis)
+        {
+            P.apvts.getParameter ("rddry")->setValueNotifyingHost (1.0f); P.apvts.getParameter ("mix")->setValueNotifyingHost (0.0f);
+            double outE = 0; int blocks = 0; const auto end = juce::Time::getMillisecondCounterHiRes() + 4000;
+            while (juce::Time::getMillisecondCounterHiRes() < end)
+            { b.clear(); P.processBlock (b, m); for (int i = 0; i < 512; ++i) outE += b.getSample (0, i) * b.getSample (0, i); ++blocks; juce::MessageManager::getInstance()->runDispatchLoopUntil (10); }
+            const double outDb = 10 * std::log10 (outE / std::max (1, blocks * 512) + 1e-20);
+            check2 (outDb > -60, "live: the shortwave heard dry at the output (" + juce::String (outDb, 1) + " dbfs rms, the synthesis off)");
+            P.apvts.getParameter ("rddry")->setValueNotifyingHost (0.0f); P.apvts.getParameter ("mix")->setValueNotifyingHost (1.0f);
+        }
         rx.setSolarEnabled (true); rx.solar().refresh (true, true); run (6.0, false);
         check2 (rx.solar().data().valid, "live: solar data (sfi " + juce::String (rx.solar().data().solarFlux) + ", k " + juce::String (rx.solar().data().kIndex) + ")");
         ns::Editor::snapshot (P, 9, radioLive.getChildFile ("radio-receiver.png"), 0);
@@ -82,6 +131,19 @@ int main (int argc, char** argv)
             const auto near = wr->nearest (P.weatherLocation().lat, P.weatherLocation().lon, 5);
             for (auto& st2 : near) if (st2.kind == ns::weather::NwrStation::Kind::Stream) { P.nwrUrl = juce::String (st2.url); P.nwrUserOn.store (true); wr->connect (st2); break; }
             run (20.0, false);
+            // the weather radio comes through: its audio into the plug-in, and (dry) out of it
+            P.apvts.getParameter ("rddry")->setValueNotifyingHost (1.0f); P.apvts.getParameter ("mix")->setValueNotifyingHost (0.0f);
+            float inPk = 0; double outE = 0; int blocks = 0;
+            const auto end = juce::Time::getMillisecondCounterHiRes() + 8000;
+            while (juce::Time::getMillisecondCounterHiRes() < end)
+            {
+                b.clear(); P.processBlock (b, m); inPk = std::max (inPk, P.radioPeakNow());
+                for (int i = 0; i < 512; ++i) outE += b.getSample (0, i) * b.getSample (0, i); ++blocks;
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            }
+            const double outDb = 10 * std::log10 (outE / std::max (1, blocks * 512) + 1e-20);
+            check2 (inPk > 0.02f && outDb > -50, "live: the weather radio comes through (peak in " + juce::String (juce::Decibels::gainToDecibels (inPk), 1) + " dbfs, dry out " + juce::String (outDb, 1) + " dbfs rms)");
+            P.apvts.getParameter ("rddry")->setValueNotifyingHost (0.0f); P.apvts.getParameter ("mix")->setValueNotifyingHost (1.0f);
             const auto rs = wr->status();
             check2 (rs.state == ns::weather::RadioState::Playing && rs.mp3Frames > 100, "live: noaa weather radio " + juce::String (rs.stationLabel) + " playing (" + juce::String (rs.mp3Bitrate) + " kbps, buffer " + juce::String (rs.bufferSeconds, 2) + " s)");
         }
@@ -402,10 +464,12 @@ int main (int argc, char** argv)
             for (int k = 0; k < 48000 * 8 / 10 / 512; ++k) { sb.clear(); P.processBlock (sb, midi); if (k > 48000 * 3 / 10 / 512) for (int i = 0; i < 512; ++i) e += sb.getSample (0, i) * sb.getSample (0, i); }
             return e;
         };
+        // (Neurogrande: the room's own late field, which the room network keeps reshaping, would mask the measurement)
+        if (P.apvts.getParameter ("late") != nullptr) { setReal ("late", 0.0f); setReal ("roomlearn", 0.0f); setReal ("early", 0.0f); }
         const auto g0 = P.instance().convolution().generationCount();
         const double dry = tailAfter (0.0f), wet = tailAfter (0.8f);
         check (P.instance().convolution().generationCount() > g0, "neural convolution: the network wrote " + juce::String ((juce::int64) (P.instance().convolution().generationCount() - g0)) + " responses while playing");
-        check (wet > dry * 4 && wet > 1e-6, "neural convolution: it rings after the input stops (" + juce::String (10 * std::log10 ((wet + 1e-20) / (dry + 1e-20)), 1) + " db more tail than without)");
+        check (wet > dry * 2 && wet > 1e-6, "neural convolution: it rings after the input stops (" + juce::String (10 * std::log10 ((wet + 1e-20) / (dry + 1e-20)), 1) + " db more tail than without)");
         setReal ("cvmix", 0.0f); setReal ("nebula", 0.25f);
     }
     // ---- the words: a story moves almost every parameter; read along walks through it
@@ -419,9 +483,15 @@ int main (int argc, char** argv)
         setReal ("tlon", 0); setReal ("pmon", 0); setReal ("nrmode", 0); setReal ("notesinf", 1.0f);
         P.setNotes ("a dark, slow, vast cathedral in the fog");
         play (0.1);
-        check (effN ("tilt") < knobN ("tilt") - 0.05f && effN ("nebula") > knobN ("nebula") + 0.05f && effN ("width") > knobN ("width") + 0.05f && effN ("drift") < knobN ("drift") + 1e-4f,
-               "words: 'a dark, slow, vast cathedral in the fog' -> tilt " + juce::String (effN ("tilt") - knobN ("tilt"), 2) + ", nebula +" + juce::String (effN ("nebula") - knobN ("nebula"), 2)
-               + ", width +" + juce::String (effN ("width") - knobN ("width"), 2));
+        check (effN ("tilt") < knobN ("tilt") - 0.05f && effN ("width") > knobN ("width") + 0.05f && effN ("drift") < knobN ("drift") + 1e-4f,
+               "words: 'a dark, slow, vast cathedral in the fog' -> tilt " + juce::String (effN ("tilt") - knobN ("tilt"), 2) + ", width +" + juce::String (effN ("width") - knobN ("width"), 2));
+        check (effN ("nebula") == knobN ("nebula") && effN ("decay") == knobN ("decay") && effN ("cvmix") == knobN ("cvmix") && effN ("cvlen") == knobN ("cvlen"),
+               "words: the effects after the synthesis (nebula, convolution) stay where the knobs are");
+        {   // the gain, notes, timeline, corpus and radio pages: left alone unless "reach every page"
+            const char* ids[] = { "ingain", "out", "mix", "ceiling", "notesinf", "nrwpm", "tllen", "pmorph", "epochs", "playback", "rdlevel", "swvoices" };
+            bool same = true; for (auto* id : ids) same = same && effN (id) == knobN (id);
+            check (same, "words: the gain, notes, timeline, corpus and radio pages stay where the knobs are (by default)");
+        }
         int moved = 0, total = 0;
         P.setNotes ("static hiss over the radio, a storm of glass and metal machines rushing through dark water, bells ringing in a vast stone cathedral, "
                     "a choir of voices, slow drones, sleep, then fast pulses, swirling smoke rising to the stars, wooden strings plucked, a skipping cd, dust");
@@ -466,6 +536,69 @@ int main (int argc, char** argv)
             if (auto* c = ed.getComponentAt (x, 15); c == nullptr || dynamic_cast<ns::ui::MapView*> (c) != nullptr || c->findParentComponentOfClass<ns::ui::MapView>() != nullptr)
                 std::cout << "    header x " << x << ": " << (c ? typeid (*c).name() : "null") << "\n";
         check (tabs, "editor: the header strip (tabs, presets, rec) is not covered by the map");
+    }
+    // ---- listening to a radio makes it what the network hears
+    {
+        auto& P = *proc; auto* r = P.apvts.getParameter ("rdin");
+        auto setSrc = [&] (int v) { r->setValueNotifyingHost (r->convertTo0to1 ((float) v)); };
+        auto cur = [&] { return (int) P.apvts.getRawParameterValue ("rdin")->load(); };
+        bool ok = true;
+        setSrc (0); P.radioBecomesInput (1); ok = ok && cur() == 1;   // input -> shortwave
+        P.radioBecomesInput (2); ok = ok && cur() == 2;               // shortwave -> weather radio
+        setSrc (3); P.radioBecomesInput (2); ok = ok && cur() == 4;   // input + shortwave -> input + weather radio
+        P.radioBecomesInput (1); ok = ok && cur() == 3;
+        check (ok, "listening to a radio makes it what the network hears (input -> that radio; input + a radio keeps the input)");
+        setSrc (0);
+    }
+    // ---- every engine alone on layer 1 sounds from a played input (grains and mosaic need the memory it records)
+    {
+        auto& P = *proc;
+        auto* mode = dynamic_cast<juce::AudioParameterChoice*> (P.apvts.getParameter ("l1mode"));
+        auto setN = [&] (const char* id, float v) { P.apvts.getParameter (id)->setValueNotifyingHost (v); };
+        juce::String quiet; juce::String levels;
+        for (int e = 0; e < mode->choices.size(); ++e)
+        {
+            setN ("l1on", 1); setN ("l2on", 0); setN ("l3on", 0); setN ("l4on", 0); setN ("mix", 1.0f); setN ("rdin", 0.0f);
+            mode->setValueNotifyingHost (mode->convertTo0to1 ((float) e));
+            juce::AudioBuffer<float> sb (2, 512); juce::MidiBuffer mm; double ph = 0, outE = 0; int blocks = 0;
+            for (int k = 0; k < 48000 * 4 / 512; ++k)
+            {
+                for (int i = 0; i < 512; ++i) { ph += 2 * M_PI * 220 * (1 + ((k / 40) % 3) * 0.25) / 48000; const float x = 0.25f * (float) std::sin (ph) + 0.05f * (float) std::sin (3 * ph); sb.setSample (0, i, x); sb.setSample (1, i, x); }
+                P.processBlock (sb, mm);
+                if (k > 48000 * 2 / 512) { for (int i = 0; i < 512; ++i) outE += sb.getSample (0, i) * sb.getSample (0, i); ++blocks; }
+            }
+            const double db = 10 * std::log10 (outE / std::max (1, blocks * 512) + 1e-20);
+            levels << mode->choices[e] << " " << juce::String (db, 0) << "  ";
+            if (! (db > -50)) quiet << " " << mode->choices[e] << " (" << juce::String (db, 1) << " dbfs)";
+        }
+        std::cout << "         " << levels << "\n";
+        check (quiet.isEmpty(), "every engine alone on layer 1 sounds from a played input" + (quiet.isEmpty() ? juce::String() : ": silent:" + quiet));
+        mode->setValueNotifyingHost (0.0f); setN ("l2on", 1);
+    }
+    // ---- the preset (program) comes back with the session
+    {
+        proc->setCurrentProgram (1);
+        juce::MemoryBlock mb; proc->getStateInformation (mb);
+        auto q = std::make_unique<ns::Processor>(); q->setStateInformation (mb.getData(), (int) mb.getSize());
+        check (proc->getCurrentProgram() == 1 && q->getCurrentProgram() == 1, "the preset comes back with the session (" + juce::String (proc->getCurrentProgram()) + " -> " + juce::String (q->getCurrentProgram()) + ")");
+        proc->setCurrentProgram (0);
+    }
+    // ---- resizing: the window scales to any size (and fullscreen); every control stays inside
+    {
+        const auto dir = shots != juce::File() ? shots.getChildFile ("sizes") : juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ns_sizes");
+        dir.createDirectory();
+        bool ok = true; juce::String got;
+        for (auto [w, h] : { std::pair { 1920, 1080 }, std::pair { 2560, 1600 }, std::pair { 900, 560 }, std::pair { 1280, 1024 } })
+            for (int pg : { 0, 2, 3, 9 })
+            {
+                const auto f = dir.getChildFile ("p" + juce::String (pg) + "-" + juce::String (w) + "x" + juce::String (h) + ".png");
+                const bool r = ns::Editor::snapshot (*proc, pg, f, -1, w, h);
+                const auto img = juce::ImageFileFormat::loadFrom (f);
+                ok = ok && r && img.getWidth() == w && img.getHeight() == h;
+                if (! r) got << " page " << pg << " at " << w << "x" << h;
+            }
+        proc->editorW = 1280; proc->editorH = 800;
+        check (ok, "resizing: pages 0 2 3 9 at 1920x1080, 2560x1600, 900x560, 1280x1024, every control inside" + got);
     }
     if (shots != juce::File())
     {

@@ -672,6 +672,7 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         make<ParamToggle> (pg, P ("nrloop"), "loop");
         auto* rs = make<CutButton> (pg, "from the start"); rs->onClick = [this] { proc.restartReading(); };
         make<ParamBar> (pg, P ("notesinf"), "words steer");
+        make<ParamToggle> (pg, P ("nrall"), "reach every page");
         journalList = make<ui::TextList> (pg);
         journalList->rowH = 40;
         journalList->emptyText = "the journal is empty: 'save' writes the notes and the sound here (shared by every instance and the app)";
@@ -862,6 +863,13 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         auto* raw = cb.get();
         cb->onClick = [this, raw] { proc.toggleCapture(); raw->setToggleState (proc.capturing(), juce::dontSendNotification); if (! proc.capturing() && proc.lastCapture.existsAsFile()) proc.lastCapture.revealToUser(); };
         captureButton = std::move (cb); addAndMakeVisible (*captureButton);
+        // fullscreen: the app only (in a plug-in the host owns the window); also F11 or ctrl-cmd-f
+        if (proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+        {
+            auto fb = std::make_unique<CutButton> ("full"); fb->setClickingTogglesState (false);
+            fb->onClick = [this] { toggleFullScreen(); };
+            fullButton = std::move (fb); addAndMakeVisible (*fullButton);
+        }
     }
     // the ghost marks: every control bound to a parameter learns its index
     for (int k = 0; k < kPages; ++k)
@@ -916,7 +924,10 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
     };
     refreshBadges();
     built = true;
-    setSize (1280, 800);
+    setResizable (true, true);
+    setResizeLimits (800, 500, 7680, 4320);
+    setWantsKeyboardFocus (true);
+    setSize (std::clamp (proc.editorW.load(), 800, 7680), std::clamp (proc.editorH.load(), 500, 4320));
     setPage (0);
     startTimerHz (20);
 }
@@ -980,19 +991,24 @@ void Editor::setPage (int p)
 void Editor::resized()
 {
     if (! built) return;
-    auto body = getLocalBounds().withTrimmedTop (40).withTrimmedBottom (26).reduced (10, 0);
+    // scale: the window's shorter fit against 1280 x 800; the other side of the canvas grows with the window's shape
+    uiScale = std::max (0.25f, std::min (getWidth() / 1280.0f, getHeight() / 800.0f));
+    vw = std::max (1280, juce::roundToInt (getWidth() / uiScale)); vh = std::max (800, juce::roundToInt (getHeight() / uiScale));
+    if (getWidth() >= 640 && getHeight() >= 400) { proc.editorW = getWidth(); proc.editorH = getHeight(); }
+    auto body = vBounds().withTrimmedTop (40).withTrimmedBottom (26).reduced (10, 0);
     for (auto& pp : panels) for (auto& r : pp) r = {};
     auto place = [] (std::vector<juce::Component*>& v, size_t& i, juce::Rectangle<int>& area, int h, int gap = 4) { if (i < v.size()) v[i++]->setBounds (area.removeFromTop (h)); area.removeFromTop (gap); };
-    space->setBounds (getLocalBounds());
+    space->setBounds (vBounds());
     // everything is laid out mirror-symmetrically about the vertical centre line
     presetButton->setBounds (210, 5, 76, 20);
-    captureButton->setBounds (getWidth() - 210 - 76, 5, 76, 20);
+    captureButton->setBounds (vWidth() - 210 - 76, 5, 76, 20);
+    if (fullButton) fullButton->setBounds (vWidth() - 210 - 76 - 6 - 44, 5, 44, 20);
     // constellation: two equal columns of overlays on the space, the hud in the middle
     {
         auto& v = pages[0]; size_t i = 0;
-        auto full = getLocalBounds().withTrimmedTop (36).withTrimmedBottom (28);
+        auto full = vBounds().withTrimmedTop (36).withTrimmedBottom (28);
         auto left = full.withWidth (262).translated (14, 0);
-        auto right = full.withWidth (262).withX (getWidth() - 276);
+        auto right = full.withWidth (262).withX (vWidth() - 276);
         panels[0][0] = left.removeFromTop (346); panelTitle[0][0] = "layers";
         auto a = panels[0][0].reduced (8, 0).withTrimmedTop (26);
         for (int k = 0; k < 4; ++k) place (v, i, a, 56, 4);
@@ -1003,7 +1019,7 @@ void Editor::resized()
         place (v, i, a, 22, 6);
         auto rowA = a.removeFromTop (26); v[i++]->setBounds (rowA.removeFromLeft (92)); rowA.removeFromLeft (8); v[i++]->setBounds (rowA);
         a.removeFromTop (8); v[i++]->setBounds (a.withTrimmedBottom (6));
-        auto hud = juce::Rectangle<int> (0, 0, 440, 124).withCentre ({ getWidth() / 2, getHeight() - 28 - 70 });
+        auto hud = juce::Rectangle<int> (0, 0, 440, 124).withCentre ({ vWidth() / 2, vHeight() - 28 - 70 });
         panels[0][3] = hud; panelTitle[0][3] = "hud";
         // four sliders, two by two (lucidity | temperature / drift | gravity)
         auto hr = hud.reduced (10, 0).withTrimmedTop (30);
@@ -1111,7 +1127,7 @@ void Editor::resized()
         auto right = b.removeFromRight (side); b.removeFromRight (10);
         panels[3][0] = b; panelTitle[3][0] = "patch notes";
         v[i++]->setBounds (b.reduced (1).withTrimmedTop (22).withTrimmedBottom (24));
-        const int split = body.getHeight() - 236;
+        const int split = body.getHeight() - 252;
         panels[3][1] = left.removeFromTop (split); panelTitle[3][1] = "what the words do";
         v[i++]->setBounds (panels[3][1].reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (8));
         left.removeFromTop (10);
@@ -1121,6 +1137,7 @@ void Editor::resized()
         place (v, i, a, 38, 2); place (v, i, a, 38, 4);
         auto tg = a.removeFromTop (26); v[i++]->setBounds (tg.removeFromLeft (80)); tg.removeFromLeft (8); v[i++]->setBounds (tg.removeFromLeft (130)); a.removeFromTop (4);
         place (v, i, a, 38, 2);
+        { auto t2 = a.removeFromTop (22); v[i++]->setBounds (t2.removeFromLeft (160)); }
         panels[3][2] = right.removeFromTop (split); panelTitle[3][2] = "journal";
         v[i++]->setBounds (panels[3][2].reduced (8, 0).withTrimmedTop (30).withTrimmedBottom (6));
         right.removeFromTop (10);
@@ -1257,6 +1274,8 @@ void Editor::resized()
         place (v, i, a, 24, 10); place (v, i, a, 24, 12);
         for (int k = 0; k < 5; ++k) place (v, i, a, 38, 2);
     }
+    const auto tf = juce::AffineTransform::scale (uiScale);
+    for (auto* c : getChildren()) c->setTransform (c == resizableCorner.get() ? juce::AffineTransform() : tf);   // (JUCE places its corner in window coordinates)
 }
 
 void Editor::paint (juce::Graphics& g) { g.fillAll (C::bg); }
@@ -1264,7 +1283,7 @@ void Editor::paint (juce::Graphics& g) { g.fillAll (C::bg); }
 void Editor::paintPanels (juce::Graphics& g)
 {
     // header and footer strips (under the header buttons)
-    g.setColour (juce::Colours::black.withAlpha (0.7f)); g.fillRect (getLocalBounds().removeFromTop (30)); g.fillRect (getLocalBounds().removeFromBottom (22));
+    g.setColour (juce::Colours::black.withAlpha (0.7f)); g.fillRect (vBounds().removeFromTop (30)); g.fillRect (vBounds().removeFromBottom (22));
     // panels: translucent black under the hairline frames
     for (int k = 0; k < 8; ++k)
         if (! panels[page][k].isEmpty())
@@ -1276,7 +1295,7 @@ void Editor::paintPanels (juce::Graphics& g)
     {
         auto& st2 = proc.brain().stats;
         const auto star = space->currentStarName();
-        auto tl = juce::Rectangle<int> (0, 0, 560, 34).withCentre ({ getWidth() / 2, 63 });
+        auto tl = juce::Rectangle<int> (0, 0, 560, 34).withCentre ({ vWidth() / 2, 63 });
         g.setFont (font (14, 1)); g.setColour (C::text);
         g.drawText (star.isNotEmpty() ? star : "node " + juce::String (space->currentStar()).paddedLeft ('0', 3), tl.removeFromTop (17), juce::Justification::centred);
         g.setFont (mono (9.5f)); g.setColour (C::text2);
@@ -1332,16 +1351,17 @@ void Editor::paintPanels (juce::Graphics& g)
     if (page == 3)
     {
         g.setColour (C::muted); g.setFont (font (11.5f));
-        g.drawFittedText ("the words condition the network (a 32-d vector into its FiLM layers) and steer almost every parameter directly: the hollow marks on every page show where they push",
+        g.drawFittedText ("the words condition the network (a 32-d vector into its FiLM layers) and steer the sound's parameters directly: the small dots under the controls show where they push",
                           panels[3][0].withTrimmedTop (panels[3][0].getHeight() - 24).reduced (10, 0), juce::Justification::centred, 2);
     }
 }
 
 void Editor::paintOverChildren (juce::Graphics& g)
 {
+    g.addTransform (juce::AffineTransform::scale (uiScale));
 
     // header: translucent, lowercase, minimal
-    auto h = getLocalBounds().removeFromTop (30);
+    auto h = vBounds().removeFromTop (30);
     g.setColour (juce::Colours::white.withAlpha (0.14f)); g.fillRect (h.getX(), h.getBottom() - 1, h.getWidth(), 1);
     {
         const juce::Point<float> c (20, 15);
@@ -1353,7 +1373,7 @@ void Editor::paintOverChildren (juce::Graphics& g)
     }
     const auto order = tabOrder();
     int tabsW = 0; for (size_t i = 0; i < order.size(); ++i) tabsW += (int) textWidth (mono (10.5f), kPageNames[order[i]]) + 16 + (i ? 2 : 0);
-    int x = (getWidth() - tabsW) / 2;   // the tabs centred: the header mirrors about the middle
+    int x = (vWidth() - tabsW) / 2;   // the tabs centred: the header mirrors about the middle
     for (int k : order)
     {
         const juce::String t (kPageNames[k]);
@@ -1369,10 +1389,10 @@ void Editor::paintOverChildren (juce::Graphics& g)
     const juce::String status = juce::String (st.sleeping ? "sleeping" : "learning") + "  /  " + juce::String ((juce::int64) st.vaeSteps.load()) + " steps  /  "
                               + juce::String ((juce::int64) st.framesLearned.load()) + " frames";
     g.drawText (status, h.reduced (14, 0), juce::Justification::centredRight);
-    g.setColour (st.sleeping ? C::muted : juce::Colours::white); g.fillRect ((float) getWidth() - 14 - textWidth (mono (10), status) - 12, 12.0f, 5.0f, 5.0f);
+    g.setColour (st.sleeping ? C::muted : juce::Colours::white); g.fillRect ((float) vWidth() - 14 - textWidth (mono (10), status) - 12, 12.0f, 5.0f, 5.0f);
 
     // footer: data line
-    auto f = getLocalBounds().removeFromBottom (22);
+    auto f = vBounds().removeFromBottom (22);
     g.setColour (juce::Colours::white.withAlpha (0.14f)); g.fillRect (f.getX(), f.getY(), f.getWidth(), 1);
     const auto t = proc.instance().telemetry();
     g.setFont (mono (9.5f)); g.setColour (C::muted);
@@ -1395,13 +1415,14 @@ void Editor::paintOverChildren (juce::Graphics& g)
         // a strobe of horizontal scan lines, thinning out
         const float a = memories->jumped;
         juce::Random rnd ((juce::int64) (a * 997));
-        for (int y = 0; y < getHeight(); y += 3) if (rnd.nextFloat() < a * 0.6f) { g.setColour (juce::Colours::white.withAlpha (a * 0.7f)); g.fillRect (0, y, getWidth(), 1 + rnd.nextInt (2)); }
+        for (int y = 0; y < vHeight(); y += 3) if (rnd.nextFloat() < a * 0.6f) { g.setColour (juce::Colours::white.withAlpha (a * 0.7f)); g.fillRect (0, y, vWidth(), 1 + rnd.nextInt (2)); }
     }
 }
 
 void Editor::mouseDown (const juce::MouseEvent& e)
 {
-    for (int k : tabOrder()) if (tabArea[k].contains (e.getPosition())) { setPage (k); return; }
+    const auto pos = (e.position / uiScale).toInt();
+    for (int k : tabOrder()) if (tabArea[k].contains (pos)) { setPage (k); return; }
 }
 
 void Editor::filesDropped (const juce::StringArray& files, int, int)
@@ -1426,7 +1447,7 @@ void Editor::timerCallback()
     if (page == kLab) for (auto* c : pages[kLab]) c->repaint();
     if (page == kGain) gainView->repaint();
     if (page == kTime) { timeline->repaint(); snapStrip->repaint(); }
-    if (page == 2 && tick % 4 == 0) { repaint (panels[2][2]); if (impulseView) impulseView->repaint(); }
+    if (page == 2 && tick % 4 == 0) { repaintV (panels[2][2]); if (impulseView) impulseView->repaint(); }
     if (page == kRadio && radioView) radioView->repaint();
     if (page == 3 && storyView && tick % 2 == 0) storyView->repaint();
     for (auto& gh : ghosts)
@@ -1439,18 +1460,37 @@ void Editor::timerCallback()
     }
     // the output peak, held, for the footer on every page
     if (t.gOutPeak >= outHold) { outHold = t.gOutPeak; outHoldAge = 0; } else if (++outHoldAge > 30) outHold = std::max (-120.0f, outHold - 0.6f);
-    repaint (getLocalBounds().removeFromBottom (22));
+    repaintV (vBounds().removeFromBottom (22));
     if (memories->jumped > 0) { memories->jumped = std::max (0.0f, memories->jumped - 0.05f); repaint(); }
     if (page != 0) space->repaint();
 }
 
-bool Editor::snapshot (Processor& p, int pg, const juce::File& png, int radioView)
+bool Editor::keyPressed (const juce::KeyPress& k)
+{
+    if (k == juce::KeyPress (juce::KeyPress::F11Key) || k == juce::KeyPress ('f', juce::ModifierKeys::commandModifier | juce::ModifierKeys::ctrlModifier, 0))
+    { toggleFullScreen(); return true; }
+    return false;
+}
+
+void Editor::toggleFullScreen()
+{
+    if (proc.wrapperType != juce::AudioProcessor::wrapperType_Standalone) return;
+    if (auto* w = dynamic_cast<juce::ResizableWindow*> (getTopLevelComponent()))
+        w->setFullScreen (! w->isFullScreen());
+}
+
+bool Editor::snapshot (Processor& p, int pg, const juce::File& png, int radioView, int w, int h)
 {
     Editor ed (p);
+    ed.setSize (w > 0 ? w : 1280, h > 0 ? h : 800);
     ed.setPage (pg);
     if (radioView >= 0) if (auto* rv = dynamic_cast<ui::RadioView*> (ed.radioView)) rv->setView (radioView);
     ed.map->refreshNow();
     auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+    // (every control inside the window, at any size)
+    for (auto* c : ed.getChildren())
+        if (c->isVisible() && ! ed.getLocalBounds().expanded (2).contains (ed.getLocalArea (c, c->getLocalBounds())))
+        { std::fprintf (stderr, "outside: %s %s in %s\n", typeid (*c).name(), ed.getLocalArea (c, c->getLocalBounds()).toString().toRawUTF8(), ed.getLocalBounds().toString().toRawUTF8()); return false; }
     png.deleteFile();
     juce::FileOutputStream os (png);
     return os.openedOk() && juce::PNGImageFormat().writeImageToStream (img, os);

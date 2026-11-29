@@ -46,12 +46,11 @@ public:
         }
         const float x = tr.getX() + tr.getWidth() * v;
         g.setColour (juce::Colours::white); g.fillRect (x - 0.5f, tr.getY() - 3, 1.5f, tr.getHeight() + 3);
-        // the ghost: where it actually plays (the words, the preset morph, the timeline, a glide), hollow and dashed
+        // the ghost: where it actually plays (the words, the preset morph, the timeline, a glide, the weather): a tiny dot under the ruler
         if (ghost >= 0 && std::abs (ghost - v) > 0.004f)
         {
             const float gx = tr.getX() + tr.getWidth() * ghost;
-            g.setColour (juce::Colours::white.withAlpha (0.85f)); g.drawRect (juce::Rectangle<float> (gx - 2.5f, tr.getY() - 4, 5.0f, tr.getHeight() + 5), 1.0f);
-            for (float xx = std::min (x, gx) + 2; xx < std::max (x, gx) - 2; xx += 4) g.fillRect (xx, tr.getBottom() + 1.5f, 2.0f, 1.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.9f)); g.fillEllipse (gx - 1.25f, tr.getBottom() + 1.5f, 2.5f, 2.5f);
         }
     }
     float ghost = -1;   // < 0: none
@@ -104,9 +103,8 @@ public:
             g.setFont (mono (10.5f)); g.setColour (on ? juce::Colours::black : C::text2);
             g.drawText (itemText (i).toLowerCase(), cell, juce::Justification::centred);
             if (ghost >= 0 && i != cur && i == (int) std::lround (ghost * (n - 1)))
-            {   // where it actually plays: a dashed frame
-                juce::Path pth; pth.addRectangle (cell.reduced (1)); const float d[] = { 2, 2 }; juce::Path q; juce::PathStrokeType (1).createDashedStroke (q, pth, d, 2);
-                g.setColour (juce::Colours::white); g.fillPath (q);
+            {   // where it actually plays: a tiny dot under the item
+                g.setColour (juce::Colours::white.withAlpha (0.9f)); g.fillEllipse (cell.getCentreX() - 1.25f, cell.getBottom() + 0.5f, 2.5f, 2.5f);
             }
         }
     }
@@ -201,7 +199,7 @@ public:
     {
         CutButton::paintButton (g, over, down);
         if (ghost >= 0 && (ghost > 0.5f) != (param.getValue() > 0.5f))
-        { g.setColour (getToggleState() ? juce::Colours::black : juce::Colours::white); g.drawRect (juce::Rectangle<float> ((float) getWidth() - 10, 4, 6, 6), 1.0f); }
+        { g.setColour (getToggleState() ? juce::Colours::black : juce::Colours::white.withAlpha (0.9f)); g.fillEllipse ((float) getWidth() * 0.5f - 1.25f, (float) getHeight() - 4.0f, 2.5f, 2.5f); }
     }
     ParamToggle (juce::RangedAudioParameter& p, const juce::String& t, Colour c = C::accent) : CutButton (t, c), param (p)
     {

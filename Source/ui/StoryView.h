@@ -21,7 +21,7 @@ public:
         {
             g.setColour (C::muted); g.setFont (font (11.5f));
             g.drawFittedText ("write anything: almost every word moves the sound. this panel shows how the words are read, the meaning they add up to, "
-                              "and which controls they push (the hollow marks on every page).", r.removeFromTop (80), juce::Justification::topLeft, 5);
+                              "and which controls they push (the small dots under the controls).", r.removeFromTop (80), juce::Justification::topLeft, 5);
             return;
         }
         // the head line
@@ -77,7 +77,7 @@ public:
         // what the words push, and why
         g.setFont (mono (9.5f)); g.setColour (C::muted); g.drawText ("pushes", r.removeFromTop (13), juce::Justification::centredLeft);
         float axes[words::kAxes]; for (int a = 0; a < words::kAxes; ++a) axes[a] = proc.wordAxis (a);
-        const auto pushes = words::topPushes (*c, pos, proc.apvts.getRawParameterValue ("nrwin")->load(), inf, std::max (1, r.getHeight() / 14 - 1));
+        const auto pushes = words::topPushes (*c, pos, proc.apvts.getRawParameterValue ("nrwin")->load(), inf, std::max (1, r.getHeight() / 14 - 1), proc.wordSkipMask());
         g.setFont (font (11));
         for (auto& p : pushes)
         {

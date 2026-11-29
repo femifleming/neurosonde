@@ -28,7 +28,7 @@ public:
     void setPage (int p);
     void notesChangedExternally() { if (notesEd) notesEd->setText (proc.notes, false); }
     /** render the window into a PNG (tests / docs) */
-    static bool snapshot (Processor&, int page, const juce::File& png, int radioView = -1);
+    static bool snapshot (Processor&, int page, const juce::File& png, int radioView = -1, int w = 0, int h = 0);
 
 private:
     void timerCallback() override;
@@ -41,6 +41,14 @@ private:
 
     Processor& proc;
     int page = 0;
+    // the layout is drawn on a virtual canvas (1280 x 800 at least on one side) and scaled to the window
+    float uiScale = 1; int vw = 1280, vh = 800;
+    int vWidth() const { return vw; } int vHeight() const { return vh; }
+    juce::Rectangle<int> vBounds() const { return { 0, 0, vw, vh }; }
+    void repaintV (juce::Rectangle<int> r) { repaint (r.toFloat().transformedBy (juce::AffineTransform::scale (uiScale)).getSmallestIntegerContainer().expanded (1)); }
+    bool keyPressed (const juce::KeyPress&) override;
+    void toggleFullScreen();
+    std::unique_ptr<juce::Component> fullButton;
     static constexpr int kPages = 11;
     static constexpr int kLab = 6;   // the lab page (the training, measured)
     static constexpr int kGain = 7;  // gain staging: meters at every stage, the limiter

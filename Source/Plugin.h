@@ -88,6 +88,8 @@ public:
     void restartReading();
     float wordAxis (int a) const { return juce::isPositiveAndBelow (a, words::kAxes) ? storyAxes[(size_t) a].load() : 0.0f; }
     const std::vector<words::ParamInfo>& wordParams() const { return wordParamList; }
+    /** the parameters the words leave alone right now (the gain, notes, timeline, corpus and radio pages, unless "reach every page") */
+    const std::vector<bool>* wordSkipMask() const { return apvts.getRawParameterValue ("nrall")->load() < 0.5f ? &wordPageOnly : nullptr; }
     // ---- the journal: entries of notes (and the sound they were written with), shared by every instance and the app
     struct JournalEntry { juce::int64 id = 0; juce::String time, title, notes; juce::int64 steps = 0; juce::String sound; };
     std::vector<JournalEntry> journalEntries() const;          // newest first
@@ -135,10 +137,19 @@ public:
 
     // ---- the shortwave radio (an input, and the shortwave engine's source): one receiver per instance
     radio::Radio& radioRx() { return *radio; }
+    /** listening to a radio makes it what the network hears (src 1 shortwave, 2 weather radio), unless another source
+        was chosen: the plug-in's input becomes that radio; "input + one radio" becomes "input + this radio" */
+    void radioBecomesInput (int src)
+    {
+        auto* p = apvts.getParameter ("rdin"); const int cur = (int) apvts.getRawParameterValue ("rdin")->load();
+        const int to = cur == 0 ? src : (cur == 1 || cur == 2) ? src : (src == 1 ? 3 : 4);
+        if (to != cur) { p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 ((float) to)); p->endChangeGesture(); }
+    }
     std::atomic<bool> radioUserOn { false };    // switched on from the radio page (listening, tuning) even when nothing uses it yet
     bool radioWanted() const;                    // the input or a layer needs it
     bool matchWanted() const;                    // a layer plays the shortwave engine
     int radioAudioSamples() const { return radioGot.load(); }
+    float radioPeakNow() const { return radioPeak.load(); }   // the radio's (shortwave or weather) last block, peak
 
     // ---- live weather (created when something needs it: the mapping, the weather page, the weather radio)
     weather::WeatherService* weatherService() { return wxs.get(); }
@@ -208,7 +219,10 @@ private:
     void buildParamTable();
     void updateTimeline (int numSamples);
     void applyWords (int numSamples);
-    std::unique_ptr<radio::Radio> radio; std::vector<float> radioL, radioR, inMixL, inMixR, monoIn; std::atomic<int> radioGot { 0 };
+    std::unique_ptr<radio::Radio> radio; std::vector<float> radioL, radioR, inMixL, inMixR, monoIn; std::atomic<int> radioGot { 0 }; std::atomic<float> radioPeak { 0 };
+public:
+    std::atomic<int> editorW { 1280 }, editorH { 800 };   // the window's size, kept in the session
+private:
     std::atomic<bool> radioMatchOn { false };
     std::unique_ptr<weather::WeatherService> wxs; std::unique_ptr<weather::WeatherRadio> wxr; std::atomic<weather::WeatherRadio*> wxrAudio { nullptr };
     weather::Location wxLoc = weather::defaultLocation();
@@ -222,7 +236,7 @@ private:
     std::vector<words::ParamInfo> wordParamList;
     std::shared_ptr<const words::Compiled> storyUi, storyLive; std::deque<std::shared_ptr<const words::Compiled>> storyKeep;
     juce::SpinLock storyLock; std::atomic<int> storyVersion { 0 }; int storySeen = -1; std::atomic<const words::Compiled*> storyInUse { nullptr };
-    words::EvalState storyState; std::vector<float> wordOffsets; std::vector<int> wordChoice;
+    words::EvalState storyState; std::vector<float> wordOffsets; std::vector<int> wordChoice; std::vector<bool> wordPageOnly;
     std::array<std::atomic<float>, words::kAxes> storyAxes {}; float axesTmp[words::kAxes] {};
     std::atomic<double> readPos { -1.0 }; double readAcc = 0; std::atomic<bool> readRestart { false };
     juce::XmlElement radioStateXml() const;

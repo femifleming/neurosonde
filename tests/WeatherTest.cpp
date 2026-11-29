@@ -516,6 +516,7 @@ static void offlineStream()
             if (std::getenv ("NS_WEATHER_VERBOSE")) { const auto q = radio.status(); std::printf ("         %.2f s: %s buffer %.3f s ratio %+.0f ppm underruns %lld bytes %lld\n", (k + 1) * 0.25, radioStateName (q.state), q.bufferSeconds, q.ratioCorrectionPpm, (long long) q.underruns, (long long) q.bytes); }
         }
         auto st = radio.status();
+        for (int k = 0; k < 40 && st.state != RadioState::Playing; ++k) { std::this_thread::sleep_for (std::chrono::milliseconds (100)); st = radio.status(); }   // (slow machines)
         CHECK (st.state == RadioState::Playing && st.sampleRate == 22050 && st.channels == 1 && st.mp3Bitrate == 32 && st.httpStatus == 200,
                "playing: %s, %d Hz %d ch %d kbps layer %d, buffer %.2f s (target %.1f, arrival gaps %.2f s), ratio %+.0f ppm, %.2f s of silence skipped", radioStateName (st.state), st.sampleRate, st.channels, st.mp3Bitrate, st.mp3Layer, st.bufferSeconds, st.targetSeconds, st.arrivalGapSeconds, st.ratioCorrectionPpm, st.skippedSilenceSamples / 22050.0);
         CHECK (st.icyName == "Neurosonde test" && st.icyBitrate == 32 && st.icyMetaInt == 8000 && st.metaBlocks >= 1 && st.streamTitle.rfind ("Test ", 0) == 0 && st.contentType == "audio/mpeg",
@@ -530,6 +531,8 @@ static void offlineStream()
                "spectrum peak at %.0f Hz, level %.1f dB RMS / %.1f dB peak", peakBin * specRate / 2 / WeatherRadio::kSpectrumBins, st.rmsDb, st.peakDb);
         std::this_thread::sleep_for (std::chrono::milliseconds (5500));   // the server drops at 5 s; we reconnect
         st = radio.status();
+        for (int k = 0; k < 80 && ! (server.connections >= 2 && st.reconnects >= 1 && st.state == RadioState::Playing); ++k)
+        { std::this_thread::sleep_for (std::chrono::milliseconds (100)); st = radio.status(); }
         pull.stop();
         CHECK (server.connections >= 2 && st.reconnects >= 1 && st.state == RadioState::Playing, "reconnected after the server dropped (%d connections, %lld reconnects, %lld underruns): %s",
                server.connections.load(), (long long) st.reconnects, (long long) st.underruns, st.reason.c_str());
@@ -610,7 +613,9 @@ static void offlineStream()
         radio->connectUrl ("http://127.0.0.1:9/nothing", "refused");
         radio->setReconnectDelays (0.2, 0.4);
         std::this_thread::sleep_for (std::chrono::milliseconds (1500));
-        const auto st = radio->status();
+        auto st = radio->status();
+        // (Windows retries a refused connection for about 2 s before it reports it)
+        for (int k = 0; k < 60 && st.reconnects < 1; ++k) { std::this_thread::sleep_for (std::chrono::milliseconds (100)); st = radio->status(); }
         CHECK ((st.state == RadioState::Waiting || st.state == RadioState::Connecting) && st.reconnects >= 1 && ! st.reason.empty(), "connection refused -> %s: \"%s\"", radioStateName (st.state), st.reason.c_str());
         radio->disconnect();
         std::this_thread::sleep_for (std::chrono::milliseconds (200));

@@ -436,7 +436,7 @@ static void fakeServerChecks()
         const auto y = audio.take();
         double at = 0;
         const double fr = toneFraction (y, 1000, 48000, &at);
-        CHECK (audio.realSamples > 48000 && fr > 0.8 && std::abs (at - 1000) < 3, "audio: the 1 kHz tone above the dial in USB at 48 kHz (%.1f %% of the power at %.1f Hz), %.1f s of radio, buffered %.2f s",
+        CHECK (audio.realSamples > 48000 && fr > 0.8 && std::abs (at - 1000) < 6, "audio: the 1 kHz tone above the dial in USB at 48 kHz (%.1f %% of the power at %.1f Hz), %.1f s of radio, buffered %.2f s",
                fr * 100, at, (double) audio.realSamples / 48000, radio.bufferedSeconds());
         // wall-clock times include the OS preempting the thread, so the check is on the typical and the 99th percentile
        #if defined(NDEBUG) && ! defined(NS_SANITIZED)

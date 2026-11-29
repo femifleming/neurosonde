@@ -475,7 +475,8 @@ public:
                                               [this] { return juce::String (juce::roundToInt (proc.radioRx().getWaterfallView().maxDb)) + " db"; });
         for (auto* c : std::initializer_list<juce::Component*> { wfSpeed.get(), dxDb.get(), contrastLo.get(), contrastHi.get() }) addAndMakeVisible (c);
         // ---- receiver + dsp (right)
-        connect = mk ("listen", [this] { proc.radioUserOn.store (! proc.radioUserOn.load()); });
+        connect = mk ("listen", [this] { proc.radioUserOn.store (! proc.radioUserOn.load()); if (proc.radioUserOn.load()) proc.radioBecomesInput (1); });
+        hears = std::make_unique<ChoiceMenu> (*proc.apvts.getParameter ("rdin"), "the network hears"); addAndMakeVisible (*hears);
         connect->setClickingTogglesState (false);
         auto d = rx.getDspSettings();
         agc = std::make_unique<FnChoice> (juce::StringArray { "off", "fast", "slow", "man" }, [this] { return (int) proc.radioRx().getDspSettings().agc; },
@@ -492,6 +493,7 @@ public:
                                        [this] { return juce::String ((int) (proc.radioRx().getDspSettings().volume * 100)) + "%"; });
         notch = mk ("autonotch", [this] { proc.radioRx().setAutoNotch (! proc.radioRx().getDspSettings().notch); });
         mute = mk ("mute", [this] { proc.radioRx().setMute (! proc.radioRx().getDspSettings().mute); });
+        dryBar = std::make_unique<ParamBar> (*proc.apvts.getParameter ("rddry"), "hear it dry (to the output)"); addAndMakeVisible (*dryBar);
         rec = mk ("record", [this] { auto& r2 = proc.radioRx(); if (r2.isRecording()) { r2.stopRecording(); r2.recordingFileName().revealToUser(); } else r2.startRecording (proc.outputFolder()); });
         for (auto* c : std::initializer_list<juce::Component*> { agc.get(), gain.get(), sq.get(), nr.get(), nb.get(), vol.get() }) addAndMakeVisible (c);
         (void) d;
@@ -531,9 +533,9 @@ public:
             }
             return v;
         };
-        stationList.onActivate = [this] (int i) { if (juce::isPositiveAndBelow (i, (int) stationIdx.size())) { proc.radioRx().connectToStation (stationIdx[(size_t) i]); proc.radioUserOn.store (true); } };
+        stationList.onActivate = [this] (int i) { if (juce::isPositiveAndBelow (i, (int) stationIdx.size())) { proc.radioRx().connectToStation (stationIdx[(size_t) i]); proc.radioUserOn.store (true); proc.radioBecomesInput (1); } };
         addChildComponent (stationList);
-        stConnect = mkHidden ("listen here", [this] { const int i = stationList.selected; if (juce::isPositiveAndBelow (i, (int) stationIdx.size())) { proc.radioRx().connectToStation (stationIdx[(size_t) i]); proc.radioUserOn.store (true); } });
+        stConnect = mkHidden ("listen here", [this] { const int i = stationList.selected; if (juce::isPositiveAndBelow (i, (int) stationIdx.size())) { proc.radioRx().connectToStation (stationIdx[(size_t) i]); proc.radioUserOn.store (true); proc.radioBecomesInput (1); } });
         stFav = mkHidden ("favourite", [this] { auto st = proc.radioRx().stations(); const int i = stationList.selected; if (st && juce::isPositiveAndBelow (i, (int) stationIdx.size())) { const auto url = juce::String ((*st)[(size_t) stationIdx[(size_t) i]].url); proc.radioRx().setFavourite (url, ! proc.radioRx().isFavourite (url)); stationList.refresh(); } });
         stRefresh = mkHidden ("refresh", [this] { proc.radioRx().refreshStationList (true); proc.radioRx().refreshWebSdrList (true); });
         webList.rowH = 32; webList.emptyText = "the websdr.org directory: these receivers use their own web player, so they open in your browser";
@@ -546,7 +548,7 @@ public:
             const auto near = proc.radioRx().kiwisNearWebSdr (webList.selected, 5);
             auto st = proc.radioRx().stations(); if (! st || near.empty()) return;
             juce::PopupMenu m; for (int i : near) m.addItem (i + 1, juce::String::fromUTF8 ((*st)[(size_t) i].name.c_str()));
-            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (webNear), [this] (int r) { if (r > 0) { proc.radioRx().connectToStation (r - 1); proc.radioUserOn.store (true); } });
+            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (webNear), [this] (int r) { if (r > 0) { proc.radioRx().connectToStation (r - 1); proc.radioUserOn.store (true); proc.radioBecomesInput (1); } });
         });
         // ---- match (its own controls are the plug-in's parameters, bound by the editor)
         rangeBtn = mkHidden ("search range...", [this]
@@ -560,6 +562,7 @@ public:
         auto addM = [this] (std::unique_ptr<juce::Component> c) { addChildComponent (*c); matchControls.push_back (c.get()); owned.push_back (std::move (c)); };
         addM (std::make_unique<ChoiceRow> (P ("rdin"), "listen to"));
         addM (std::make_unique<ParamBar> (P ("rdlevel"), "radio level"));
+        addM (std::make_unique<ParamBar> (P ("rddry"), "radio, dry (to the output)"));
         addM (std::make_unique<ChoiceRow> (P ("swvoices"), "voices"));
         addM (std::make_unique<ParamBar> (P ("swtarget"), "target: input  -  network"));
         addM (std::make_unique<ParamBar> (P ("swfollow"), "follow speed"));
@@ -577,7 +580,7 @@ public:
         auto show = [] (std::initializer_list<juce::Component*> cs, bool on) { for (auto* c : cs) if (c) c->setVisible (on); };
         const bool rcv = v == 0, mt = v == 1, st = v == 2, sw = v == 3;
         show ({ &waterfall, &smeter, &freqEd, modes.get(), vfos.get(), vfoEq, bandBtn, pbW, pbN, pbR, zoomOut, zoomIn, centre, wfSpeed.get(), dxDb.get(), contrastLo.get(), contrastHi.get(),
-                agc.get(), gain.get(), sq.get(), nr.get(), nb.get(), vol.get(), notch, mute, rec, &memList, memAdd, memDel, memUp, &logList, logAdd, logCsv }, rcv);
+                agc.get(), gain.get(), sq.get(), nr.get(), nb.get(), vol.get(), dryBar.get(), notch, mute, rec, &memList, memAdd, memDel, memUp, &logList, logAdd, logCsv }, rcv);
         for (auto* b : stepBtns) b->setVisible (rcv);
         show ({ &match, rangeBtn }, mt); for (auto* c : matchControls) c->setVisible (mt);
         show ({ &search, sortBy.get(), filt.get(), &stationList, stConnect, stFav, stRefresh, &webList, webOpen, webNear }, st);
@@ -605,7 +608,7 @@ public:
         g.setFont (mono (10)); g.setColour (C::text2);
         g.drawText (juce::String ("receiver ") + states[juce::jlimit (0, 4, (int) rx.linkState())] + "   " + (info.valid ? info.name + "   " + info.location + "   " + juce::String (info.users) + "/" + juce::String (info.usersMax) + " listening" : rx.getReceiverUrl())
                     + "   " + rx.statusText() + "   audio " + (proc.radioAudioSamples() > 0 ? "flowing" : "none") + "   buffer " + juce::String (juce::roundToInt (rx.latencyMs())) + " ms",
-                    juce::Rectangle<int> (tabRect (3).getRight() + 20, 0, getWidth() - tabRect (3).getRight() - 120, 22), juce::Justification::centredLeft, true);
+                    juce::Rectangle<int> (tabRect (3).getRight() + 20, 0, getWidth() - tabRect (3).getRight() - 120 - 310, 22), juce::Justification::centredLeft, true);
         for (auto& p : panels) if (! p.r.isEmpty()) drawWindow (g, p.r, p.title, true);
         if (view == 0)
         {
@@ -628,6 +631,7 @@ public:
     {
         auto r = getLocalBounds();
         connect->setBounds (getWidth() - 96, 0, 96, 22);
+        hears->setBounds (getWidth() - 96 - 8 - 300, 0, 300, 22);
         connect->setToggleState (proc.radioUserOn.load(), juce::dontSendNotification);
         r.removeFromTop (30);
         panels.clear();
@@ -654,9 +658,10 @@ public:
               wfSpeed->setBounds (row.removeFromLeft (200)); row.removeFromLeft (10); dxDb->setBounds (row); }
             { auto row = ctl.withTrimmedTop (2); contrastLo->setBounds (row.removeFromLeft (row.getWidth() / 2 - 6)); row.removeFromLeft (12); contrastHi->setBounds (row); }
             auto d = pane (right.removeFromTop (330), juce::String::fromUTF8 ("receiver · dsp"));
-            infoBox = d.removeFromTop (62); d.removeFromTop (4);
+            infoBox = d.removeFromTop (54); d.removeFromTop (2);
             agc->setBounds (d.removeFromTop (22)); d.removeFromTop (2);
-            for (auto* b : { gain.get(), sq.get(), nr.get(), nb.get(), vol.get() }) { b->setBounds (d.removeFromTop (30)); d.removeFromTop (1); }
+            for (auto* b : { gain.get(), sq.get(), nr.get(), nb.get(), vol.get() }) { b->setBounds (d.removeFromTop (28)); d.removeFromTop (1); }
+            dryBar->setBounds (d.removeFromTop (32)); d.removeFromTop (2);
             { auto row = d.removeFromTop (24); const int w = row.getWidth() / 3; notch->setBounds (row.removeFromLeft (w).reduced (2, 0)); mute->setBounds (row.removeFromLeft (w).reduced (2, 0)); rec->setBounds (row.reduced (2, 0)); }
             right.removeFromTop (10);
             auto m = pane (right.removeFromTop (180), "memories");
@@ -735,7 +740,8 @@ private:
     juce::TextEditor freqEd, search;
     std::vector<std::unique_ptr<CutButton>> buttons; std::vector<CutButton*> stepBtns;
     std::unique_ptr<FnChoice> modes, vfos, wfSpeed, dxDb, agc, sortBy, filt;
-    std::unique_ptr<FnBar> contrastLo, contrastHi, gain, sq, nr, nb, vol;
+    std::unique_ptr<FnBar> contrastLo, contrastHi, gain, sq, nr, nb, vol; std::unique_ptr<ParamBar> dryBar;
+    std::unique_ptr<ChoiceMenu> hears;
     CutButton *vfoEq = nullptr, *bandBtn = nullptr, *pbW = nullptr, *pbN = nullptr, *pbR = nullptr, *zoomOut = nullptr, *zoomIn = nullptr, *centre = nullptr, *connect = nullptr,
               *notch = nullptr, *mute = nullptr, *rec = nullptr, *memAdd = nullptr, *memDel = nullptr, *memUp = nullptr, *logAdd = nullptr, *logCsv = nullptr,
               *stConnect = nullptr, *stFav = nullptr, *stRefresh = nullptr, *webOpen = nullptr, *webNear = nullptr, *rangeBtn = nullptr;

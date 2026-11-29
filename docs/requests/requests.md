@@ -186,3 +186,30 @@ Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how lon
 54. "then update, build and test and make sure this works, test and make sure every feature works, update manual and viseo manual, then install latest version on this mac, then remove all old version, then work on windows and linux build and push to github. dont ask me inbetweeen steps, just do the whole thing."
     → Done in that order, without stopping in between.
 
+
+55. "i dont like the square that shows up over params that are being controlled, make it just a tiny small dot underneath the slider."
+    → The mark that shows where a control really plays is now a tiny dot under it (sliders, choices, toggles).
+
+56. "dont have notes effect nebula or the convolution reverb, those are effects that happen afet."
+    → The words never move the nebula (or its decay) or the neural convolution.
+
+57. "also test and make sure the weather readio can come thru."
+    → A live test: the NOAA Weather Radio relay plays, its audio reaches the plug-in and (dry) the output.
+
+58. "i also want to be able to hear the sdr dry if i want to."
+    → *hear it dry*: the radio (shortwave or weather radio) straight to the output at any level, on the radio and weather pages.
+
+59. "neurogrande logo needs to have a charachter from that font that the other apps use, it seems to be a different one than that find, find it and fix that icon as well"
+    → The font has no capital N (it drew its missing-glyph box); neurogrande's icon is now the font's r (from grande), pink on navy.
+
+60. "i also want to be able to fullscreen the apps" / "and rezie the vsts etc."
+    → Every window resizes (app and plug-ins, in any host) and the layout scales to it; the apps go fullscreen (*full*, F11, ctrl-cmd-f, or the green button); the size is kept with the session.
+
+61. "gain, notes, timeline, corpus and radio parameters on those pages are not effected by the notes modulation by default."
+    → By default the words leave the gain, notes, timeline, corpus and radio pages alone; *reach every page* on the notes page lets them in.
+
+62. "when youre done update everything and install the latest version on my compouter and delete the old versions" / "let me know when the mac build is done and i can test it, delete the old version from my mac" / "when youre done completely and evetyhtin is tsted including the radio audio etc, make the manual and video manual and push to github, prioritiy is getting the mac one on here first so i can play with it."
+    → The Mac build installed first (old copies removed), then every test including the live radio and weather radio audio, then the manual, the video manual and the push.
+
+63. "i dont think the audio from the radio is going into the synthesis layers and neural network correctly." / "can you test this" / "i was trying to test it woth grains but i coulnt seem to get any audio out of grains"
+    → Tested live: with the radio as the input, the network hears it, learns from it and every engine (grains included) sounds from it. The catch was that *listen* only connected the receiver: the network kept hearing the app's input. Now *listen* makes the radio what the network hears, and "the network hears" sits at the top of the radio page.
