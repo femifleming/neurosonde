@@ -1,0 +1,98 @@
+package com.femi.tafel;
+
+import android.content.Context;
+import android.content.Intent;
+import android.util.Log;
+
+/**
+ * Test-only hooks for tests/stress.sh, delivered as intent extras to HomeActivity (all harmless; every action
+ * logs one "tafeltest" line). Examples:
+ *   am start -n com.femi.tafel/.HomeActivity --ez allon true --ez chord true
+ *   am start -n com.femi.tafel/.HomeActivity --ei presetcycle 10
+ *   am start -n com.femi.tafel/.HomeActivity --es rec start          (stop)
+ *   am start -n com.femi.tafel/.HomeActivity --es setparam 1:vol:-7.5 --ez save true
+ *   am start -n com.femi.tafel/.HomeActivity --es getparam 1:vol
+ *   am start -n com.femi.tafel/.HomeActivity --ez alloff true
+ */
+public final class TestHooks {
+    static final String T = "tafeltest";
+    static final int[] INSTRUMENTS = { Native.PARTIALS, Native.TANTRI, Native.ONEIRO, Native.OBLIQ };
+    static volatile int cycling = -1;
+
+    public static void handle(final Context c, Intent i) {
+        if (i == null) return;
+        if (i.getBooleanExtra("allon", false)) {
+            int n = 0;
+            for (int m = 1; m < 15; m++) if (Native.exists(m)) { Native.power(m, true); n++; }
+            Log.i(T, "allon modules=" + n);
+        }
+        if (i.getBooleanExtra("chord", false)) {
+            float[] notes = { 48, 55, 60, 64, 67 };
+            for (int m : INSTRUMENTS) if (Native.exists(m))
+                for (int k = 0; k < notes.length; k++) Native.noteOn(m, 9000 + k, notes[k], 0.8f, 0.5f);
+            Log.i(T, "chord on");
+        }
+        if (i.getBooleanExtra("alloff", false)) {
+            for (int m = 1; m < 15; m++) if (Native.exists(m)) { Native.event(m, Native.EV_ALL_OFF, 0, 0, 0, 0, 0, 0, 0); Native.power(m, false); }
+            Tap.stopAll();
+            Log.i(T, "alloff");
+        }
+        final int pc = i.getIntExtra("presetcycle", -1);
+        if (pc > 0) presetCycle(pc);
+        String rec = i.getStringExtra("rec");
+        if (rec != null) {
+            boolean want = rec.equals("start");
+            if (want != Recorder.active()) Recorder.toggle(c);
+            Log.i(T, "rec " + (Recorder.active() ? "on " + Recorder.current : "off"));
+        }
+        String sp = i.getStringExtra("setparam");
+        if (sp != null) {
+            String[] f = sp.split(":");
+            try {
+                Param p = Param.find(Integer.parseInt(f[0]), f[1]);
+                if (p != null) { p.set(Float.parseFloat(f[2])); Log.i(T, "setparam " + sp + " -> " + p.get()); }
+                else Log.i(T, "setparam " + sp + " unknown");
+            } catch (Exception e) { Log.i(T, "setparam " + sp + " error " + e); }
+        }
+        if (i.getBooleanExtra("resetmaster", false)) {
+            // touch storms move master controls (volume, glue, the overload guard...): put them back
+            for (Param p : Param.all(Native.MASTER)) p.reset();
+            Session.save();
+            Log.i(T, "resetmaster guard=" + Native.getParam(Native.MASTER, Native.MP_GUARD));
+        }
+        if (i.getBooleanExtra("save", false)) { Session.save(); Log.i(T, "saved"); }
+        String gp = i.getStringExtra("getparam");
+        if (gp != null) {
+            String[] f = gp.split(":");
+            try {
+                Param p = Param.find(Integer.parseInt(f[0]), f[1]);
+                Log.i(T, "getparam " + gp + " = " + (p == null ? "unknown" : String.valueOf(p.get())) + " on=" + Native.isOn(Integer.parseInt(f[0])));
+            } catch (Exception e) { Log.i(T, "getparam " + gp + " error " + e); }
+        }
+    }
+
+    /** load every factory preset of one module, ~1.2 s each, with a note sounding (instruments) */
+    static void presetCycle(final int mod) {
+        if (cycling >= 0) { Log.i(T, "presetcycle busy"); return; }
+        cycling = mod;
+        new Thread(new Runnable() { public void run() {
+            String[] fac = Presets.factory(mod);
+            boolean inst = false;
+            for (int m : INSTRUMENTS) if (m == mod) inst = true;
+            Native.power(mod, true);
+            int ok = 0;
+            for (String name : fac) {
+                boolean loaded = Presets.loadFactory(mod, name);
+                if (loaded) ok++;
+                if (inst) { Native.noteOff(mod, 9100); Native.noteOn(mod, 9100, 57, 0.8f, 0.5f); }
+                Log.i(T, "preset mod=" + mod + " " + (loaded ? "ok" : "FAIL") + " " + name);
+                try { Thread.sleep(1200); } catch (InterruptedException ignored) {}
+            }
+            if (inst) Native.noteOff(mod, 9100);
+            Log.i(T, "presetcycle done mod=" + mod + " loaded=" + ok + "/" + fac.length);
+            cycling = -1;
+        } }, "tafel-presetcycle").start();
+    }
+
+    private TestHooks() {}
+}

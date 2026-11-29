@@ -50,7 +50,11 @@ public class HomeActivity extends BaseActivity {
     @Override protected void onCreate(android.os.Bundle b) {
         super.onCreate(b);
         Tap.startLinkServer();
+        TestHooks.handle(this, getIntent());
     }
+
+    /** test hooks for tests/stress.sh (see TestHooks) */
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); TestHooks.handle(this, i); }
 
     @Override public void build(Grid g) {
         for (int i = 0; i < APPS.length; i++) g.add(new Tile(this, APPS[i], i), (i % 5) * 3 + (i % 5 > 0 ? 0 : 0), 1 + (i / 5) * 5, 3, 5);
