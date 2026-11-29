@@ -348,6 +348,7 @@ public:
     void setScatter(float s) { scatter = clampf(s, 0, 1); }
     void setFreeze(bool on) { freezeOn = on; }
     float freezeAmount() const { return fz; }
+    float quality = 1; // 1 .. 0.5: under load, bins above (0.5 + 0.5 q) of the band are left out
     void setTiltDb(float dbPerOct)
     {
         if (std::fabs(dbPerOct - lastTilt) < 0.01f) return;
@@ -398,11 +399,12 @@ private:
     void frame()
     {
         float peak = 0;
+        const int NB = clampi((int)(BINS * (0.45f + 0.55f * clampf(quality, 0.5f, 1.0f))), 64, BINS);
         for (auto& c : ch)
         {
             for (int i = 0; i < N; ++i) frameIn[i] = c.in[(idx + i) & (N - 1)] * window[i];
             fft.forward(frameIn, spec);
-            for (int k = 0; k < BINS; ++k)
+            for (int k = 0; k < NB; ++k)
             {
                 const float re = spec[2 * k], im = spec[2 * k + 1];
                 const float m = std::sqrt(re * re + im * im);
@@ -438,7 +440,8 @@ private:
         const float scat = scatter * scatter * 0.5f; // turns
         for (auto& c : ch)
         {
-            for (int k = 0; k < BINS; ++k)
+            for (int k = NB; k < BINS; ++k) { c.env[k] = 0; blurBuf[k] = 0; }
+            for (int k = 0; k < NB; ++k)
             {
                 const float m = c.mag[k];
                 const float r = m / thr;
@@ -455,7 +458,8 @@ private:
                 blurBuf[k] = c.env[k];
             }
             blurInPlace(blurBuf);
-            for (int k = 0; k < BINS; ++k)
+            for (int k = NB; k < BINS; ++k) { spec[2 * k] = 0; spec[2 * k + 1] = 0; }
+            for (int k = 0; k < NB; ++k)
             {
                 float advance = c.adv[k];
                 if (scat > 0) advance += scat * rng.bi();
@@ -467,7 +471,7 @@ private:
             {
                 std::memcpy(blurBuf, c.fMag, sizeof(blurBuf));
                 blurInPlace(blurBuf);
-                for (int k = 0; k < BINS; ++k)
+                for (int k = 0; k < NB; ++k)
                 {
                     float advance = c.fAdv[k];
                     if (scat > 0) advance += scat * rng.bi();
@@ -560,8 +564,9 @@ private:
 class GrainShifter
 {
 public:
-    static constexpr int kGrains = 48;
+    static constexpr int kGrains = 32;
     const Chalk* chalk = nullptr;
+    float quality = 1; // 1 .. 0.5 (EngineApi::quality): caps the grains sounding at once
     void prepare(uint64_t seed)
     {
         N = (int)(4.0 * SR);
@@ -692,6 +697,9 @@ private:
         else ti = heldTape;
         const auto& t = tapes[ti];
         if (t.validLen < (int)(0.05 * SR)) return;
+        int activeN = 0;
+        for (auto& c : grains) activeN += c.active ? 1 : 0;
+        if (activeN >= (int)(kGrains * quality)) return; // the overload guard: fewer grains at once
         Grain* g = nullptr;
         for (auto& c : grains) if (!c.active) { g = &c; break; }
         if (!g) return;
@@ -750,7 +758,7 @@ public:
             modPhase[i] = (float)(i * 0.77 / kTwoPiD);
         }
         modDepth = (float)(0.00028 * SR);
-        static const double apMs[2][4] = { { 4.77, 3.59, 12.73, 9.31 }, { 5.21, 3.97, 11.83, 8.71 } };
+        static const double apMs[2][4] = { { 12.73, 4.77, 3.59, 9.31 }, { 11.83, 5.21, 3.97, 8.71 } };
         for (int c = 0; c < 2; ++c)
         {
             hp[c][0].highpass(hpHz, 0.54119610); hp[c][1].highpass(hpHz, 1.30656296);
@@ -775,7 +783,7 @@ public:
         for (int c = 0; c < 2; ++c)
         {
             float s = hp[c][1].process(hp[c][0].process(in[c]));
-            for (int a = 0; a < 4; ++a) { const float d = ap[c][a].readInt(apLen[c][a] - 1); const float v = s + 0.62f * d; ap[c][a].push(v); s = d - 0.62f * v; }
+            for (int a = 0; a < 2; ++a) { const float d = ap[c][a].readInt(apLen[c][a] - 1); const float v = s + 0.62f * d; ap[c][a].push(v); s = d - 0.62f * v; }
             in[c] = s;
         }
         float y[L];

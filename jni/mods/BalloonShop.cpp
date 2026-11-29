@@ -45,7 +45,7 @@ std::vector<Row>& rows()
         // the grains (mint)
         { "grmix", "grain mix", 0, 1, 0.4f, LIN, "%" },
         { "grsize", "grain size", 10, 1000, 120, EXP, "ms" },
-        { "grdensity", "density", 0.5f, 24, 7, EXP, "x" },
+        { "grdensity", "density", 0.5f, 24, 4.5f, EXP, "x" },
         { "grpan", "random pan", 0, 1, 0.45f, LIN, "%" },
         { "grrev", "reverse", 0, 1, 0, LIN, "%" },
         { "grshape", "shape", 0, 6, 0, INT, "" },
@@ -321,6 +321,10 @@ private:
         sg.setCutoffDb(p(ix.sgcut)); sg.setAttackMs(p(ix.sgattack)); sg.setSmearSeconds(p(ix.sgsmear)); sg.setKnee(p(ix.sgknee));
         sg.setBlur(p(ix.sgblur)); sg.setScatter(p(ix.sgscatter)); sg.setTiltDb(p(ix.sgtilt));
         sg.setFreeze(p(ix.sgfreeze) > 0.5f || snowFreezesChain);
+        // the engine's overload guard (1 .. 0.5): fewer grains, a narrower smear
+        const float q = clampf(EngineApi::quality(), 0.5f, 1.0f);
+        sg.quality = q;
+        gr.quality = q;
         const int scale = (int)p(ix.scale);
         quantCents = quantiseCents(scale, p(ix.psshift) * 100.0f);
         ps.setPitchOctaves(quantCents / 1200.0f);
