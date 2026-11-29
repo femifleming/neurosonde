@@ -11,7 +11,7 @@ import com.femi.tafel.ui.Theme;
 /** Setup: audio buffer (latency vs. safety), boot into Tafel, Mac link instructions. */
 public class SetupActivity extends BaseActivity {
     @Override public int mod() { return Native.MASTER; }
-    @Override public int fieldIndex() { return 14; }
+    @Override public int fieldIndex() { return Theme.F_SETUP; }
     @Override public String title() { return "Setup"; }
     @Override public boolean hasPresets() { return false; }
 

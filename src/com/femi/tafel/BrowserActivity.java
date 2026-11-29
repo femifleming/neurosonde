@@ -64,7 +64,7 @@ public class BrowserActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.addView(button("‹ tap", new View.OnClickListener() { public void onClick(View v) { finish(); } }));
-        top.addView(button("‹", new View.OnClickListener() { public void onClick(View v) { if (web.canGoBack()) web.goBack(); } }));
+        top.addView(button("‹", new View.OnClickListener() { public void onClick(View v) { goBack(); } }));
         urlBar = new EditText(this);
         urlBar.setSingleLine();
         urlBar.setTextColor(Theme.cur.ink);
@@ -104,6 +104,7 @@ public class BrowserActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
                 if (looksMedia(url) && !url.toLowerCase().contains(".htm")) { add(url, null); play(url, label(url)); return true; }
+                if (url.startsWith("https://")) { loadPage(url, true); return true; }
                 return false;
             }
         });
@@ -167,7 +168,68 @@ public class BrowserActivity extends Activity {
             if (u.contains(".") && !u.contains(" ")) u = "https://" + u;
             else u = "https://html.duckduckgo.com/html/?q=" + android.net.Uri.encode(u);
         }
-        web.loadUrl(u);
+        if (u.startsWith("https://")) loadPage(u, true);
+        else web.loadUrl(u);
+    }
+
+    /** our own history (pages we fetched ourselves don't enter the WebView's history properly) */
+    final java.util.ArrayList<String> history = new java.util.ArrayList<String>();
+    String current;
+
+    /** fetch an https page with modern TLS on a thread, then show it with its real base URL */
+    void loadPage(final String url, final boolean push) {
+        urlBar.setText(url);
+        new Thread(new Runnable() { public void run() {
+            String finalUrl = url, html = null, mime = "text/html", enc = "UTF-8";
+            try {
+                for (int hop = 0; hop < 6; hop++) {
+                    java.net.HttpURLConnection c = Net.open(finalUrl);
+                    c.setInstanceFollowRedirects(false);
+                    String ck = android.webkit.CookieManager.getInstance().getCookie(finalUrl);
+                    if (ck != null) c.setRequestProperty("Cookie", ck);
+                    if (uaString != null) c.setRequestProperty("User-Agent", uaString);
+                    int code = c.getResponseCode();
+                    java.util.List<String> set = c.getHeaderFields().get("Set-Cookie");
+                    if (set != null) for (String sc : set) android.webkit.CookieManager.getInstance().setCookie(finalUrl, sc);
+                    if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) { finalUrl = new java.net.URL(new java.net.URL(finalUrl), c.getHeaderField("Location")).toString(); continue; }
+                    String ct = c.getContentType();
+                    if (ct != null) {
+                        String[] parts = ct.split(";");
+                        mime = parts[0].trim();
+                        for (String p : parts) { p = p.trim(); if (p.toLowerCase().startsWith("charset=")) enc = p.substring(8).replace("\"", ""); }
+                    }
+                    if (!mime.contains("html") && !mime.contains("text")) {
+                        // not a page: maybe media
+                        final String mu = finalUrl;
+                        runOnUiThread(new Runnable() { public void run() { add(mu, null); play(mu, label(mu)); } });
+                        return;
+                    }
+                    java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] b = new byte[16384];
+                    int n;
+                    while (in != null && (n = in.read(b)) > 0) bo.write(b, 0, n);
+                    html = bo.toString(enc);
+                    break;
+                }
+            } catch (Exception e) {
+                android.util.Log.w("tafel", "page fetch failed " + url + ": " + e);
+                html = "<html><body style='font-family:monospace;padding:2em'>could not open " + url + "<br>" + e + "</body></html>";
+            }
+            final String fu = finalUrl, fh = html, fm = mime, fe = enc;
+            runOnUiThread(new Runnable() { public void run() {
+                if (push && current != null) history.add(current);
+                current = fu;
+                urlBar.setText(fu);
+                web.loadDataWithBaseURL(fu, fh == null ? "" : fh, fm, fe, fu);
+            } });
+        } }).start();
+    }
+
+    boolean goBack() {
+        if (!history.isEmpty()) { loadPage(history.remove(history.size() - 1), false); return true; }
+        if (web.canGoBack()) { web.goBack(); return true; }
+        return false;
     }
 
     static final String SCAN_JS = "javascript:(function(){try{var out=[];"
@@ -213,8 +275,8 @@ public class BrowserActivity extends Activity {
         android.widget.Toast.makeText(this, "Tap ← " + title, android.widget.Toast.LENGTH_SHORT).show();
     }
 
-    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else finish(); }
-    @Override protected void onPause() { super.onPause(); web.onPause(); String cu = web.getUrl(); if (cu != null && cu.startsWith("http")) TafelApp.prefs.edit().putString("browserHome", cu).apply(); }
+    @Override public void onBackPressed() { if (!goBack()) finish(); }
+    @Override protected void onPause() { super.onPause(); web.onPause(); String cu = current != null ? current : web.getUrl(); if (cu != null && cu.startsWith("http")) TafelApp.prefs.edit().putString("browserHome", cu).apply(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 

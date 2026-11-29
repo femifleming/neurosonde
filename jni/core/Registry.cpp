@@ -9,6 +9,7 @@ WEAK_MAKER(makePartials)
 WEAK_MAKER(makeGrainfield)
 WEAK_MAKER(makeTantri)
 WEAK_MAKER(makeOneiro)
+WEAK_MAKER(makeSoundgrain)
 WEAK_MAKER(makeKit)
 WEAK_MAKER(makeConvo)
 WEAK_MAKER(makeOpenproc)
@@ -26,7 +27,8 @@ Module* createModule(int id)
         case M_GRAINFIELD: return makeGrainfield();
         case M_TANTRI: return makeTantri();
         case M_ONEIRO: return makeOneiro();
-        case M_SONDU: return makeKit(); // slot 5 = faltung kt1 (was Sondugrande; spatial apps dropped: stereo-only tablet)
+        case M_SONDU: return makeSoundgrain(); // SoundGrain, stereo (the 3-D Sondugrande is not on the tablet)
+        case M_KIT: return makeKit(); // faltung kt1 drum machine
         case M_CONVO: return makeConvo();
         case M_OPENPROC: return makeOpenproc();
         case M_CASSETTER: return makeCassetter();

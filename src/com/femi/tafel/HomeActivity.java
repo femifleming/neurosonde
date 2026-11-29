@@ -22,7 +22,7 @@ public class HomeActivity extends BaseActivity {
         { Native.GRAINFIELD, "Grainfield", "fingers are grain clouds", "com.femi.tafel.apps.GrainfieldActivity" },
         { Native.TANTRI, "Tantri", "sitar · tabla · tanpura", "com.femi.tafel.apps.TantriActivity" },
         { Native.ONEIRO, "Oneirophone", "the ear plays the third tone", "com.femi.tafel.apps.OneiroActivity" },
-        { Native.SONDU, "faltung kt1", "microhouse drum machine", "com.femi.tafel.apps.KitActivity" },
+        { Native.SONDU, "SoundGrain", "draw paths over a sound", "com.femi.tafel.apps.SoundgrainActivity" },
         { Native.CONVO, "ConvoSolution", "put the Tap in a room", "com.femi.tafel.apps.ConvoActivity" },
         { Native.OPENPROC, "openprocess", "loops you throw around", "com.femi.tafel.apps.OpenprocActivity" },
         { Native.CASSETTER, "Cassetter", "16 tapes, grains, reels", "com.femi.tafel.apps.CassetterActivity" },
@@ -30,10 +30,11 @@ public class HomeActivity extends BaseActivity {
         { Native.OBLIQ, "ObliqSound", "synth with a pin matrix", "com.femi.tafel.apps.ObliqActivity" },
         { Native.SEAFLAKE, "Seaflake Grid", "live-coded sequencer grid", "com.femi.tafel.apps.SeaflakeActivity" },
         { Native.GAME, "Balloon Shop", "the multi-effect you play as balloons", "com.femi.tafel.apps.BalloonActivity" },
+        { Native.KIT, "faltung kt1", "microhouse drum machine", "com.femi.tafel.apps.KitActivity" },
     };
 
     @Override public int mod() { return Native.MASTER; }
-    @Override public int fieldIndex() { return 13; }
+    @Override public int fieldIndex() { return Theme.F_HOME; }
     @Override public String title() { return "tafel"; }
     @Override public boolean hasPresets() { return false; }
 
@@ -43,7 +44,7 @@ public class HomeActivity extends BaseActivity {
     }
 
     @Override public void build(Grid g) {
-        for (int i = 0; i < APPS.length; i++) g.add(new Tile(this, APPS[i], i), (i % 4) * 4, 1 + (i / 4) * 5, 4, 5);
+        for (int i = 0; i < APPS.length; i++) g.add(new Tile(this, APPS[i], i), (i % 5) * 3 + (i % 5 > 0 ? 0 : 0), 1 + (i / 5) * 5, 3, 5);
         TView head = new TView(this) {
             @Override protected void onDraw(Canvas c) { leftText(c, "tap a strip to play · long-press a lit one to stop it", 0, getHeight() / 2f, pLabel); }
         };
@@ -91,7 +92,7 @@ public class HomeActivity extends BaseActivity {
             c.drawRect(0, 0, getWidth(), getHeight(), pFill);
             c.drawText("tf0", Theme.px(16), Theme.px(38), big);
             c.drawText("tafel", Theme.px(16), Theme.px(64), mid);
-            c.drawText("12 instruments for the touch", Theme.px(16), getHeight() - Theme.px(30), pLabel);
+            c.drawText("13 instruments for the touch", Theme.px(16), getHeight() - Theme.px(30), pLabel);
             c.drawText("kindle fire hd 7 · 44.1 khz", Theme.px(16), getHeight() - Theme.px(12), pLabel);
         }
     }
