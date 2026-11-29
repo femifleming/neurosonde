@@ -1,0 +1,13 @@
+{
+ "name": "metal dub",
+ "params": {
+  "a_room": 15,
+  "b_room": 13,
+  "xfade": 0.3,
+  "a_predelay": 330,
+  "wet": 0.6,
+  "dry": 0.8,
+  "a_hpf": 250,
+  "tilt": -0.3
+ }
+}

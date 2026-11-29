@@ -1,0 +1,12 @@
+{
+ "name": "frozen chapel",
+ "params": {
+  "a_room": 3,
+  "b_room": 10,
+  "freeze": 1,
+  "dist": 0.9,
+  "wet": 0.8,
+  "dry": 0.3,
+  "a_damp": 0.5
+ }
+}
