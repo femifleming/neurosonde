@@ -1,0 +1,14 @@
+{
+ "name": "spectral dust",
+ "params": {
+  "fz_move": 4,
+  "fz_rate": 0.6,
+  "fz_depth": 40,
+  "fz_ether": 0.2,
+  "fz_shimmer": 0.6,
+  "rate": 8,
+  "size": 25,
+  "pitchspread": 700,
+  "panspread": 1
+ }
+}

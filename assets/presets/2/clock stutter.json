@@ -1,0 +1,13 @@
+{
+ "name": "clock stutter",
+ "params": {
+  "sync": 3,
+  "size": 70,
+  "shape": 3,
+  "posspread": 0.0,
+  "rvbmix": 0.1,
+  "dlymode": 2,
+  "dlytime": 250,
+  "dlyfb": 0.35
+ }
+}

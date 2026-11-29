@@ -1,0 +1,11 @@
+{
+ "name": "minor triads",
+ "params": {
+  "quant": 5,
+  "pitchspread": 1200,
+  "rate": 20,
+  "size": 180,
+  "scale": 2,
+  "rvbmix": 0.35
+ }
+}

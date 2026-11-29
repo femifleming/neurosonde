@@ -1,0 +1,15 @@
+{
+ "name": "drone bed",
+ "params": {
+  "drone": 1,
+  "dronepitch": 43,
+  "size": 700,
+  "rate": 60,
+  "sizespread": 0.5,
+  "posspread": 0.3,
+  "rvbmix": 0.55,
+  "rvbsize": 0.9,
+  "attack": 2.0,
+  "release": 4.0
+ }
+}

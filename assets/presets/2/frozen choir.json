@@ -1,0 +1,17 @@
+{
+ "name": "frozen choir",
+ "params": {
+  "fz_move": 2,
+  "fz_rate": 0.25,
+  "fz_depth": 24,
+  "fz_ether": 0.55,
+  "fz_release": 4.0,
+  "fz_attack": 0.6,
+  "fz_pitch2": 7,
+  "fz_pitch3": 12,
+  "fz_pitch4": -12,
+  "fz_shimmer": 0.3,
+  "rvbmix": 0.45,
+  "dry": 0.2
+ }
+}

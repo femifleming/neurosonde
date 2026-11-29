@@ -1,0 +1,13 @@
+{
+ "name": "octave halo",
+ "params": {
+  "quant": 1,
+  "pitchspread": 1200,
+  "reverse": 0.3,
+  "size": 260,
+  "rate": 35,
+  "rvbmix": 0.5,
+  "rvbsize": 0.85,
+  "panspread": 0.9
+ }
+}
