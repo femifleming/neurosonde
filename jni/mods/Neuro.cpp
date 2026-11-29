@@ -1323,6 +1323,12 @@ public:
         in.push(mono, n);
         inRms += (inPk - inRms) * 0.05f;
         if (inPk > 0.003f) woke = true; // silent until it hears something or is touched
+        if (!woke && wakeG < 1e-4f)
+        {
+            // asleep: keep learning on the brain thread but render nothing (saves the synthesis CPU)
+            for (int i = 0; i < n; ++i) { outL[i] = 0; outR[i] = 0; }
+            return;
+        }
 
         float a[2][kMaxBlock];
         int done = 0;
