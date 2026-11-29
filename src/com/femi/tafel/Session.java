@@ -24,6 +24,9 @@ public final class Session {
             JSONArray r = new JSONArray();
             for (int s = 0; s < 16; s++) for (int d = 0; d < 16; d++) r.put((double) Native.getRoute(s, d));
             o.put("routes", r);
+            JSONArray ex = new JSONArray();
+            for (int m = 1; m < 15; m++) if (Native.exists(m)) ex.put(m);
+            o.put("existed", ex);
             File tmp = new File(TafelApp.root, "session.tmp");
             FileOutputStream f = new FileOutputStream(tmp);
             f.write(o.toString().getBytes("UTF-8"));
@@ -43,15 +46,17 @@ public final class Session {
                 Presets.apply(m, s);
                 if (m != Native.MASTER && s.optBoolean("on")) Native.power(m, true);
             }
+            // only restore routes between modules that existed when the session was saved:
+            // an app added in a later build keeps its default routes (to the master) instead of a stale 0
+            boolean[] existed = new boolean[16];
+            existed[0] = true; existed[Native.MASTER] = true;
+            JSONArray ex = o.optJSONArray("existed");
+            if (ex != null) for (int i = 0; i < ex.length(); i++) existed[ex.getInt(i) & 15] = true;
             JSONArray r = o.optJSONArray("routes");
-            if (r != null && r.length() == 256)
+            if (r != null && r.length() == 256 && ex != null)
                 for (int i = 0; i < 256; i++) {
-                    // only restore routes between nodes that existed when the session was saved; a module
-                    // added since keeps the engine's default routing (else it would come back muted)
-                    int s = i / 16, d = i % 16;
-                    boolean sKnown = s == 0 || s == Native.MASTER || mods.has(String.valueOf(s));
-                    boolean dKnown = d == 0 || d == Native.MASTER || mods.has(String.valueOf(d));
-                    if (sKnown && dKnown) Native.route(s, d, (float) r.getDouble(i));
+                    int src = i / 16, dst = i % 16;
+                    if (existed[src] && existed[dst]) Native.route(src, dst, (float) r.getDouble(i));
                 }
         } catch (Exception ignored) {}
     }

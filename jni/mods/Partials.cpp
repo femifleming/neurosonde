@@ -610,7 +610,7 @@ private:
             if (n > 1 && std::fabs(prism) > 1e-4f) r = std::max(0.05f, r + prism * 0.5f * std::sin(kTwoPi * gT.log2n[n]));
             rat[n] = r;
         }
-        float norm = 0.32f / std::sqrt(pow0);
+        float norm = 0.45f / std::sqrt(pow0);
         if (rs)
         {
             const float mix = P(RSMIX);
@@ -620,7 +620,7 @@ private:
                 const float src = (float)n * form - 1.0f;
                 float y = 0;
                 if (src >= 0 && src < RSH - 1) { const int i = (int)src; const float t = src - (float)i; y = frame[i] + (frame[i + 1] - frame[i]) * t; }
-                a[n] = a[n] * norm * (1.0f - mix) + y * 0.32f * mix;
+                a[n] = a[n] * norm * (1.0f - mix) + y * 0.45f * mix;
             }
             norm = 1.0f;
         }
