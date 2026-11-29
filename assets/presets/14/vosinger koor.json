@@ -1,0 +1,13 @@
+{
+ "name": "vosinger koor",
+ "params": {
+  "spraak_on": 1,
+  "engine": 2,
+  "poly": 4,
+  "chord": 8,
+  "trig": 1,
+  "keys": 5,
+  "revmix": 0.35,
+  "revsize": 0.8
+ }
+}

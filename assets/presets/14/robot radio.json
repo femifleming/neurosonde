@@ -1,0 +1,13 @@
+{
+ "name": "robot radio",
+ "params": {
+  "spraak_on": 1,
+  "bits": 6,
+  "down": 4,
+  "dlymix": 0.35,
+  "dlyfb": 0.55,
+  "width": 0.8,
+  "source": 4,
+  "speed": 0.65
+ }
+}

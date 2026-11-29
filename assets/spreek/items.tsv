@@ -1,0 +1,1258 @@
+w	1	19af86619f5e2294	hallo	hello
+w	1	a561ada59e7086ef	hoi	hi
+w	1	82fe5a081d4030df	goedemorgen	good morning
+w	1	2bf8c750c3b859e9	goedemiddag	good afternoon
+w	1	0b1ea95234b2662f	goedenavond	good evening
+w	1	f12cb811e6c8019b	doei	bye
+w	1	57450b6e5375aab7	tot straks	see you later (today)
+w	1	ce16afe6c725c18a	ja	yes
+w	1	510cc79e047a66ef	nee	no
+w	1	9315a700d3031043	ik	I
+w	1	9374cd4baa3f8c1d	jij	you (informal)
+w	1	243523b1632d677a	u	you (formal)
+w	1	ecdbce975be929cf	zijn	to be
+w	1	fba72d73a7ccf794	goed	good, well
+w	1	0491c7d7ef27da51	dank je wel	thank you (informal)
+w	1	224ac5446fcf21d7	hoe gaat het?	how are you?
+w	1	a6c24237e32ea70a	en	and
+s	1	1390feb703443b40	Hallo, ik ben Sanne.	Hello, I am Sanne.
+s	1	a92a8fc3026f40a5	Hoe gaat het?	How are you?
+s	1	7ee0e8f3c586bbb1	Het gaat goed.	I am doing well.
+s	1	92a2919eb1d2a3e6	Goed, dank je wel.	Good, thank you.
+s	1	c1727717b8743691	Ben jij Daan?	Are you Daan?
+s	1	129707c3d38bf822	Ja, ik ben Daan.	Yes, I am Daan.
+s	1	49d18cb004a78dec	Nee, ik ben Sanne.	No, I am Sanne.
+s	1	d7dbd018a4a4a2e4	Goedemorgen, hoe gaat het met u?	Good morning, how are you? (formal)
+s	1	b7ebfcaaf20e1089	Doei, tot straks!	Bye, see you later!
+d	1	789f568a44bf7ce8	Hoi! Ik ben Sanne.	Hi! I am Sanne.
+d	1	56e6ccd03e1c6ba9	Hallo Sanne, ik ben Daan.	Hello Sanne, I am Daan.
+d	1	a04999043cdfe908	Hoe gaat het?	How are you?
+d	1	0b6d9787579bf3c5	Goed, dank je wel. En met jou?	Good, thank you. And you?
+d	1	e0c16c45dc16c950	Ook goed!	Good too!
+d	1	224c76dcd6bdbed4	Doei, tot straks!	Bye, see you later!
+d	1	2b0b1ad250137ed3	Doei!	Bye!
+w	2	c4fef284d5ad9b6b	wie	who
+w	2	a90caa7284dbc048	waar	where
+w	2	66e2608e73f4598a	wat	what
+w	2	0d6407a1577222f1	heten	to be called
+w	2	769f03d9d1c74f5d	komen	to come
+w	2	6aa94b34f5753d4f	wonen	to live (reside)
+w	2	8e29cc09326e97ca	hij	he
+w	2	f929fdcc3ae7300c	zij	she / they
+w	2	0da9c4c8e3b60452	wij	we
+w	2	4c9f9be9c0bdb159	jullie	you (plural)
+w	2	ab697bed533e7c92	Nederland	the Netherlands
+w	2	877288620da7d698	Amerika	America
+w	2	daa104bd1aeab6d3	Engeland	England
+w	2	2dd69a71ef05b2a7	Duitsland	Germany
+w	2	80b489ef0732e168	België	Belgium
+w	2	dea0bee49cec1d4d	Nederlands	Dutch (language)
+w	2	da326c03a219a837	Engels	English (language)
+w	2	7f8b9f764100da75	leuk	nice, fun
+s	2	1feca509cef960b4	Hoe heet jij?	What is your name?
+s	2	853c63a34838ba2c	Ik heet Daan.	My name is Daan.
+s	2	9e528ccf541ee80b	Waar kom jij vandaan?	Where are you from?
+s	2	a7ef471170953f5b	Ik kom uit Amerika.	I come from America.
+s	2	882a3189e32abae6	Zij komt uit Duitsland.	She comes from Germany.
+s	2	033e48a79e1dff8d	Wij wonen in Nederland.	We live in the Netherlands.
+s	2	baf8de32e6ed83ac	Waar woon jij?	Where do you live?
+s	2	9427cbf52dbe072c	Spreek jij Nederlands?	Do you speak Dutch?
+s	2	ee760b23086704c5	Een beetje, ik spreek Engels.	A little, I speak English.
+s	2	33c88db147bc1011	Leuk je te ontmoeten!	Nice to meet you!
+d	2	03654ac5cc196837	Hoi, hoe heet jij?	Hi, what is your name?
+d	2	f70f89ac6a35c2cc	Ik heet Noor. En jij?	My name is Noor. And you?
+d	2	87b410d12384d181	Ik heet Sam. Ik kom uit Amerika.	My name is Sam. I come from America.
+d	2	37c399e2dda36553	Leuk! Waar woon je?	Nice! Where do you live?
+d	2	8efe8bf10b0364cb	Ik woon in Rotterdam.	I live in Rotterdam.
+d	2	cbf2e8972fc18c51	Spreek je Nederlands?	Do you speak Dutch?
+d	2	57914f702f042359	Een beetje!	A little!
+d	2	19263b23eea778de	Goed zo!	Well done!
+w	3	e2f8843505d87dcf	nul	zero
+w	3	a16f3be4c31ae47c	een	one
+w	3	d7fbab9f686a3edd	twee	two
+w	3	31f52d316d741304	drie	three
+w	3	c7a060662965475e	vier	four
+w	3	a87e6f61384a6f5f	vijf	five
+w	3	f8b52c49bc720a02	zes	six
+w	3	d345318362a3e213	zeven	seven
+w	3	beaf634681ac24c7	acht	eight
+w	3	86d7ac925111ec27	negen	nine
+w	3	cfff49cf0585de2f	tien	ten
+w	3	a938b9917747028a	elf	eleven
+w	3	1766cc14e29555a2	twaalf	twelve
+w	3	66c44b6e6847d736	zestien	sixteen
+w	3	16e3577863032183	twintig	twenty
+w	3	bc8a2fba60254625	hebben	to have
+w	3	c1f8ae1bef4da951	oud	old
+w	3	296a807cd417ad23	het jaar	the year
+s	3	a6ef9fc79dbaf851	Hoe oud ben jij?	How old are you?
+s	3	b3f18756686ab967	Ik ben twintig jaar.	I am twenty years old.
+s	3	2301a95afe47a9be	Hij is negentien.	He is nineteen.
+s	3	e6ec0e3cddb348d9	Ik heb twee synthesizers.	I have two synthesizers.
+s	3	85e9c3f8d1074010	Heb jij een fiets?	Do you have a bike?
+s	3	dabcbd038cdf38cd	Wij hebben zestien stappen.	We have sixteen steps.
+s	3	368ddb3130b34f90	Zij heeft drie broers.	She has three brothers.
+s	3	46f085b42ae7d840	Een, twee, drie, vier!	One, two, three, four!
+s	3	fc4477e43899ec53	Mijn nummer is zes, acht, nul.	My number is six, eight, zero.
+d	3	c00d965649b7d5fa	Hoe oud ben jij?	How old are you?
+d	3	ac7dde4955abfb3d	Ik ben twintig. En jij?	I am twenty. And you?
+d	3	2e39b2b4544a3873	Ik ben negentien.	I am nineteen.
+d	3	b3c537df114f0c82	Heb jij een synthesizer?	Do you have a synthesizer?
+d	3	807fad65d14791d7	Ja, ik heb twee!	Yes, I have two!
+d	3	cdbc6e9d150e17a7	Twee? Leuk!	Two? Nice!
+w	4	2d747132697fa716	de koffie	the coffee
+w	4	5e421f9564c3d6f2	de thee	the tea
+w	4	0ba07d3759853b86	het water	the water
+w	4	1a5a6ca4cfefaf14	het bier	the beer
+w	4	b438047e81f1f044	de stroopwafel	the syrup waffle
+w	4	8b8d57d612a9733c	het broodje	the sandwich / bread roll
+w	4	a2e1b2131f32e438	de melk	the milk
+w	4	612268a37129d2ef	de suiker	the sugar
+w	4	9a917e9e4a6b9857	mogen	may, to be allowed
+w	4	7b3fa166d0f0e001	alstublieft	please / here you are (formal)
+w	4	47131fde6ea89186	alsjeblieft	please / here you are (informal)
+w	4	8d2670c3ee19efd6	dank u wel	thank you (formal)
+w	4	dacd2d7795ef291e	met	with
+w	4	824bb749c020163e	zonder	without
+w	4	5b4850ec5680e121	nog	still, another
+w	4	cd519305b56077ac	betalen	to pay
+w	4	57d77d9feb38ec42	pinnen	to pay by card
+s	4	93aba470fe31c8d8	Mag ik een koffie?	May I have a coffee?
+s	4	89eac4d98a1b8fbd	Een thee, alstublieft.	A tea, please.
+s	4	c30415fe3cccae2c	Met melk en suiker?	With milk and sugar?
+s	4	fb458640cd602e17	Zonder suiker, graag.	Without sugar, please.
+s	4	12365e29cb3cc0c8	Mag ik nog een stroopwafel?	May I have another syrup waffle?
+s	4	6046ed5d29cd1df5	Ik wil graag betalen.	I would like to pay.
+s	4	477f7a87f0355f13	Kan ik pinnen?	Can I pay by card?
+s	4	e73b588c82265c12	Alsjeblieft, een broodje.	Here you go, a sandwich.
+s	4	3b44a66714371b9a	Dank u wel!	Thank you!
+d	4	01f03ebaf9786d12	Goedemiddag! Zeg het maar.	Good afternoon! Go ahead (what would you like?).
+d	4	121613efdbfb499a	Mag ik een koffie, alstublieft?	May I have a coffee, please?
+d	4	422b094dcefe270f	Met melk?	With milk?
+d	4	9f445eb0e6827eca	Ja, en zonder suiker.	Yes, and without sugar.
+d	4	02f2fb0e0eff9e4d	Nog iets?	Anything else?
+d	4	c2562899d08d3654	Een stroopwafel, graag. Kan ik pinnen?	A syrup waffle, please. Can I pay by card?
+d	4	992a36e2fd09b682	Natuurlijk. Alstublieft!	Of course. Here you are!
+d	4	e19c4485aef2bdf7	Dank u wel!	Thank you!
+w	5	2c3e9445bbc4c07a	de studio	the studio
+w	5	78b9626e01b3f200	de synthesizer	the synthesizer
+w	5	178e29dd80514f56	de kabel	the cable
+w	5	0ddeb1223064ba37	de koptelefoon	the headphones
+w	5	9bfa479083810970	de speaker	the speaker
+w	5	ef9f6db8d4769538	de computer	the computer
+w	5	84381a49debde892	de laptop	the laptop
+w	5	95561170b591514a	de tafel	the table
+w	5	aae64e36440bad70	de stoel	the chair
+w	5	7a1da0e8dd6838c6	het keyboard	the keyboard
+w	5	ac4288605187d7a5	het geluid	the sound
+w	5	e247625a2842bfdc	het boek	the book
+w	5	712f1f427ebc3de1	het raam	the window
+w	5	3f7411bc419e523e	de lamp	the lamp
+w	5	b1fd5724b554855b	dit / dat	this / that (het-words)
+w	5	39ec633ce390715e	deze / die	this / that (de-words, plurals)
+w	5	348386772f97699f	groot	big
+w	5	c993e6b8bf4b8272	klein	small
+s	5	04323324ff9e9077	Dit is mijn studio.	This is my studio.
+s	5	5b496d8b75ba92aa	De kabel is lang.	The cable is long.
+s	5	2e8cf25d4ddfdf11	Die synthesizer is groot.	That synthesizer is big.
+s	5	d8a6fc7724309275	Dat geluid is mooi.	That sound is beautiful.
+s	5	44de3e291d53e058	Deze kabels zijn klein.	These cables are small.
+s	5	603501db52ea315e	Ik heb twee speakers.	I have two speakers.
+s	5	c74706ca82e623be	Het boek ligt op de tafel.	The book is lying on the table.
+s	5	18ed362b5078b33e	Waar is mijn koptelefoon?	Where are my headphones?
+s	5	26e87601f3bce10a	Wat is dat?	What is that?
+d	5	8a089ccf9d9edc6a	Wauw, is dit jouw studio?	Wow, is this your studio?
+d	5	890f16127ee9207c	Ja! Klein, maar fijn.	Yes! Small but nice.
+d	5	33071e16df5d749b	Wat is dat?	What is that?
+d	5	d95d45b92ba91d62	Dat is een modulaire synthesizer.	That is a modular synthesizer.
+d	5	939f7455460260fc	En al deze kabels?	And all these cables?
+d	5	fd944be435d84e2f	Die zijn voor het geluid.	Those are for the sound.
+d	5	0967b19399562f0e	Mag ik de koptelefoon?	May I have the headphones?
+d	5	1e001752a04235c3	Natuurlijk, alsjeblieft.	Of course, here you go.
+w	6	ed2bc33b3ea3552f	rood	red
+w	6	359900c4a16877d3	blauw	blue
+w	6	c78cd4cdfb331867	geel	yellow
+w	6	fd61475ca573aa56	groen	green
+w	6	416ef8c0af227f63	zwart	black
+w	6	bc4ddc32f3d6abcd	wit	white
+w	6	2d4a27e249efc7a7	oranje	orange
+w	6	e953d4d250ea01aa	grijs	grey
+w	6	7840b92e2ebc331a	roze	pink
+w	6	9686310ebfd5aa67	de kleur	the colour
+w	6	2a1765a61935758d	de lijn	the line
+w	6	06afc9508c48729f	het vierkant	the square
+w	6	43bf96555e76ddc4	de cirkel	the circle
+w	6	e3f710d7ec8d1ffd	de driehoek	the triangle
+w	6	9c2106d8eb7f9f1a	mooi	beautiful, nice
+w	6	13033134a73c1f1a	lelijk	ugly
+w	6	9753a6399ffe9aea	nieuw	new
+s	6	46b1c1946dd5ec73	Het vierkant is rood.	The square is red.
+s	6	cf4980d7505ab23e	Ik zie een rood vierkant.	I see a red square.
+s	6	b000f6df717ac9e6	De rode lijn is lang.	The red line is long.
+s	6	09de39ddd78327c0	Het blauwe vierkant is klein.	The blue square is small.
+s	6	6193fae199b13fe1	Ik heb een nieuwe kabel.	I have a new cable.
+s	6	cbf0430553bc5579	Dat is een mooi geluid.	That is a beautiful sound.
+s	6	327daeac18810414	Wat is jouw favoriete kleur?	What is your favourite colour?
+s	6	f0b7acb0344fd925	Mijn fiets is zwart.	My bike is black.
+s	6	c8b88c3d74b8fc40	Deze witte speakers zijn oud.	These white speakers are old.
+d	6	8ab5be5b9187327d	Wat is dat? Een schilderij?	What is that? A painting?
+d	6	f8a68bf1c448a1b0	Ja, van Mondriaan.	Yes, by Mondriaan.
+d	6	3ccfaa82ad2b0bb0	Alleen rood, geel en blauw?	Only red, yellow and blue?
+d	6	237beb6f09c039df	En zwarte lijnen en witte vlakken.	And black lines and white planes.
+d	6	5c0995ce1bcf9a5d	Het rode vierkant is groot.	The red square is big.
+d	6	e29bba7ae3621249	Ja, en het blauwe vierkant is klein.	Yes, and the blue square is small.
+d	6	9c1358e0483c69a6	Mooi!	Beautiful!
+w	7	6e372dc51f9ba2ae	de dag	the day
+w	7	96a94f35c761198e	elke	every
+w	7	acb7dea9dcf4360f	de ochtend	the morning
+w	7	2249cc1d92a37ffe	de avond	the evening
+w	7	8543e251ca0a8062	opstaan	to get up
+w	7	de24cdbe8ae40c96	werken	to work
+w	7	54f6b88d355d0285	maken	to make
+w	7	1acbc782f50c1cdc	drinken	to drink
+w	7	0fb3f84ad04171b5	eten	to eat
+w	7	82b0ab081207a3f1	slapen	to sleep
+w	7	3f83f0909f8a9dc5	luisteren	to listen
+w	7	4e4709993e3d729c	spelen	to play
+w	7	66a1e66086312063	leren	to learn
+w	7	9927984ddac62201	fietsen	to cycle
+w	7	27ec4180473613bf	thuis	at home
+w	7	574ffa8ef92cff3d	altijd	always
+w	7	df3bb4cc214bb23d	vaak	often
+w	7	4027b58fa27231db	nooit	never
+s	7	a43136116235191e	Ik drink elke ochtend koffie.	I drink coffee every morning.
+s	7	b656027c2fa3aedb	Zij werkt thuis.	She works at home.
+s	7	7e730061fb4faaf5	Wij maken muziek.	We make music.
+s	7	1203e1ce1c0ea2e0	Hij luistert naar techno.	He listens to techno.
+s	7	aebebdc84227b0c3	Ik slaap altijd lang.	I always sleep long.
+s	7	f235b933a32ba729	Jij leert Nederlands.	You are learning Dutch.
+s	7	c3d24ab0ca7ba991	Wij fietsen vaak.	We often cycle.
+s	7	4a081414741d2e38	Ik eet nooit vlees.	I never eat meat.
+s	7	cf620d7468cb5bf3	Speel jij gitaar?	Do you play guitar?
+s	7	265cb33a87a0b31f	Elke avond maak ik een beat.	Every evening I make a beat.
+d	7	8eb72c6d49883486	Wat doe jij elke dag?	What do you do every day?
+d	7	f6c0457da100284d	Ik sta op en ik drink koffie.	I get up and I drink coffee.
+d	7	006773aed8be3c08	En dan?	And then?
+d	7	a09793b92bfafcff	Dan fiets ik naar school.	Then I cycle to school.
+d	7	154f6b2173ea5ad6	En 's avonds?	And in the evening?
+d	7	54d9ee0bb8b72928	Ik maak muziek. Ik werk altijd thuis.	I make music. I always work at home.
+d	7	9d6e388b6507be05	Slaap je ook?	Do you sleep too?
+d	7	8c2a24f852daa0b7	Niet vaak!	Not often!
+w	8	b9f7539d1c48c84c	het uur	the hour
+w	8	e147499032093e90	de minuut	the minute
+w	8	306ce76d34d5f546	half	half
+w	8	b86dd182eb946dc7	kwart	quarter
+w	8	e83fc3fa09ac48d6	over	past
+w	8	47a6673207fee36c	voor	to, before
+w	8	a3442370daff3945	hoe laat	what time
+w	8	db34d68585bb510d	maandag	Monday
+w	8	d6ded8e46038f287	dinsdag	Tuesday
+w	8	a83e649acb3cf7f2	woensdag	Wednesday
+w	8	057552f2b224c35a	donderdag	Thursday
+w	8	9e00a953af8e0af0	vrijdag	Friday
+w	8	69e2532b0b630b8f	zaterdag	Saturday
+w	8	1eefef074f65453b	zondag	Sunday
+w	8	daf6a7fd4d8b080b	vandaag	today
+w	8	b8fd591032b1093b	morgen	tomorrow
+w	8	c4ab959a16516c7e	het weekend	the weekend
+w	8	e651a27c0a2e774c	honderd	hundred
+s	8	befcee32b67ac724	Hoe laat is het?	What time is it?
+s	8	443aaa9ad56f7792	Het is half acht.	It is half past seven.
+s	8	d966270e1d120ad3	Het is kwart over negen.	It is quarter past nine.
+s	8	d6508cb475e1d434	Het is tien voor half drie.	It is twenty past two.
+s	8	8ab2d8a0e1eec912	Ik werk op maandag en dinsdag.	I work on Monday and Tuesday.
+s	8	d7a8b01fe05a95ec	Het feest begint om elf uur.	The party starts at eleven.
+s	8	5f64c658c10ea395	De track is honderdvijfentwintig BPM.	The track is 125 BPM.
+s	8	714b87c711ec1127	Morgen is het zaterdag.	Tomorrow it is Saturday.
+s	8	d86d4672232f416f	Vandaag speel ik om tien uur.	Today I play at ten o’clock.
+d	8	1b40aaf4af6c6080	Hoe laat begint jouw set?	What time does your set start?
+d	8	9e1c73bd31eb5197	Om half twee.	At half past one.
+d	8	5555e5df912fc547	Half twee? Dus 1:30?	Half twee? So 1:30?
+d	8	c40b3415c8e7dcc4	Ja, precies. Op zaterdag.	Yes, exactly. On Saturday.
+d	8	7893d3b4a306c382	Hoe snel speel je?	How fast do you play?
+d	8	b15c2463f1f975ff	Honderdtweeëntwintig BPM. Lekker minimaal.	122 BPM. Nice and minimal.
+d	8	7bdb6d13199509a4	Tot zaterdag dan!	See you Saturday then!
+w	9	ac8de6ff0a3a4573	de familie	the (extended) family
+w	9	ec8ae0b23a6af931	het gezin	the family (household)
+w	9	19dd1ce63ba4085f	de moeder	the mother
+w	9	0e64f88510e7891a	de vader	the father
+w	9	18559d3ada063fbb	de ouders	the parents
+w	9	85c7a52386c356a8	de broer	the brother
+w	9	bfcc2364ce54087e	de zus	the sister
+w	9	525053b94841ef50	het kind	the child
+w	9	aab6bf05419470df	de vriend	the friend (m) / boyfriend
+w	9	bfbd970aea90180b	de vriendin	the friend (f) / girlfriend
+w	9	39f8c4dac942e593	de oma	the grandma
+w	9	d5673ed41a7a298f	de opa	the grandpa
+w	9	f2352c42269007d8	mijn	my
+w	9	b3b29706eb762c51	jouw / je	your (informal)
+w	9	059debd24513c919	zijn	his
+w	9	f5e910c8a1e881db	haar	her
+w	9	8e28c2e212d40ed3	ons / onze	our
+w	9	377fe7977b383a2b	hun	their
+s	9	1346557cfa43affd	Mijn zus woont in Utrecht.	My sister lives in Utrecht.
+s	9	5a4db999d0b078dc	Haar vader is DJ.	Her father is a DJ.
+s	9	bb6a91d573a45ff4	Zijn moeder maakt muziek.	His mother makes music.
+s	9	89e255b159fc2fa7	Onze studio is klein.	Our studio is small.
+s	9	4e1b2e53ffa72803	Ons huis is oud.	Our house is old.
+s	9	3e0583cc3b44c5f0	Hoe heet jouw broer?	What is your brother called?
+s	9	6d0f04e2562aa32b	Hun kinderen spelen buiten.	Their children are playing outside.
+s	9	06d657f6aa89c620	Ik heb twee broers en een zus.	I have two brothers and a sister.
+s	9	f64f5323af3dddc2	Dit is mijn vriendin Noor.	This is my friend Noor.
+d	9	55de37b9aa9085f2	Wie is dat op de foto?	Who is that in the photo?
+d	9	1bc039a6d9b62436	Dat is mijn gezin. Mijn moeder, mijn vader en mijn zus.	That is my family. My mother, my father and my sister.
+d	9	cf019838d7c17ae1	En wie is dat?	And who is that?
+d	9	2ee231ea4476d696	Dat is mijn oma. Zij is negentig!	That is my grandma. She is ninety!
+d	9	13a7176fd98beacb	Wauw. Woont je zus ook hier?	Wow. Does your sister live here too?
+d	9	d4dadd93c5e52bd7	Nee, haar huis is in Den Haag.	No, her house is in The Hague.
+d	9	b3a7e1084661d69b	Leuk, onze vrienden wonen daar ook.	Nice, our friends live there too.
+w	10	2a481d51e6fd5c07	de stad	the city
+w	10	b90a6cb522a18b78	de straat	the street
+w	10	b79e9386dcee819e	het station	the station
+w	10	bc0830b7f465a56c	de winkel	the shop
+w	10	c6c0d839727d4376	de platenzaak	the record shop
+w	10	f0f4a870fdb7a9e3	de brug	the bridge
+w	10	4b1d66bf0c5caa96	de gracht	the canal (in a city)
+w	10	3fa526ba56fe4ec8	het museum	the museum
+w	10	d2901e3872f61d42	links	left
+w	10	1402efd9029b5ef9	rechts	right
+w	10	6e5c0af18a38d2a5	rechtdoor	straight on
+w	10	664cb67ffd34b509	naast	next to
+w	10	61e1fbfcaf192d06	tegenover	opposite
+w	10	53ee0096e25c058d	achter	behind
+w	10	f8e01478421119a7	in de buurt	nearby
+w	10	efebb09bed1443ac	ver	far
+w	10	cf9f4cad7121fe8a	dichtbij	close by
+w	10	ffa703fae9f5fa37	er is / er zijn	there is / there are
+s	10	039961ac6a88e875	Waar is het station?	Where is the station?
+s	10	01d174cbf005cb3b	Ga rechtdoor en dan links.	Go straight on and then left.
+s	10	8211c2319993bf07	Is er een platenzaak in de buurt?	Is there a record shop nearby?
+s	10	113abd374e9aa695	Er zijn veel bruggen in Amsterdam.	There are many bridges in Amsterdam.
+s	10	4ef5996e5b7572ac	Het museum is naast de gracht.	The museum is next to the canal.
+s	10	ebaed6e968a5b3fd	De winkel is tegenover het station.	The shop is opposite the station.
+s	10	7b444f59bc9ad379	Is het ver?	Is it far?
+s	10	b0a9d6c5144d509a	Nee, het is dichtbij.	No, it is close by.
+s	10	9ab74cba717882a1	Mijn fiets staat achter het huis.	My bike is behind the house.
+d	10	609498cb7685393a	Pardon, is er een platenzaak in de buurt?	Excuse me, is there a record shop nearby?
+d	10	25acf20015c24099	Ja, in de volgende straat.	Yes, in the next street.
+d	10	4c08686c6039f064	Is het ver?	Is it far?
+d	10	0058430119b74223	Nee hoor. Ga rechtdoor, over de brug, en dan rechts.	No, not at all. Go straight on, over the bridge, and then right.
+d	10	c34a28fd569a179c	Over de brug en dan rechts?	Over the bridge and then right?
+d	10	a3bbe36f4d5ff5d4	Ja, tegenover het museum.	Yes, opposite the museum.
+d	10	07ac62d763c07f4b	Graag gedaan.	You are welcome.
+w	11	ec1dc9e0bfc8dd5a	de fiets	the bike
+w	11	2fb5ef4d9078f1fa	het fietspad	the bike path
+w	11	485d1b1060acdd93	het slot	the lock
+w	11	68845aa453b5de09	de band	the tyre
+w	11	5d39436c8664d5d3	lek	flat, punctured
+w	11	c15b4f994852a9a1	de regen	the rain
+w	11	0f346e046a4c4148	de trein	the train
+w	11	cf20ee8f29898ed6	de tram	the tram
+w	11	fa284edd2befd723	kunnen	can, to be able
+w	11	8516cb556e204b0a	willen	to want
+w	11	79b2f27fe5ce6e25	moeten	must, to have to
+w	11	c25f34a9c696d4a6	gaan	to go
+w	11	59d9fd1b2e52e627	parkeren	to park
+w	11	28cb5e9fdfa1fc92	snel	fast
+w	11	a40535a811cdc0f0	langzaam	slow
+w	11	485be2c1cd875d43	naar	to (direction)
+s	11	05f882f13c972a43	Ik wil naar de stad fietsen.	I want to cycle to the city.
+s	11	fe47bb32ac309c92	Kun jij fietsen?	Can you ride a bike?
+s	11	d90d883e13ae369b	Mijn band is lek.	My tyre is flat.
+s	11	ce1e87d8f7d4ac86	Ik moet mijn fiets parkeren.	I have to park my bike.
+s	11	ab172f3cf6a770d2	Je moet altijd twee sloten hebben.	You should always have two locks.
+s	11	489a5403fbde0fb6	Wij gaan met de trein.	We are going by train.
+s	11	d9975f2bb75d325f	Zij kan heel snel fietsen.	She can cycle very fast.
+s	11	e44b8e12027b7337	Vandaag wil ik niet in de regen fietsen.	Today I do not want to cycle in the rain.
+s	11	d97f18131bcebe34	Kunnen we de tram nemen?	Can we take the tram?
+d	11	67683b312c75b13c	Ga je mee naar de platenzaak?	Are you coming to the record shop?
+d	11	60a99c9e4a765f64	Ja, maar mijn band is lek.	Yes, but my tyre is flat.
+d	11	b89ad273b7e11e41	Je kunt op mijn bagagedrager zitten.	You can sit on my luggage rack.
+d	11	9cfe4ba57679095c	Mag dat?	Is that allowed?
+d	11	fea26e505acf9eb6	Natuurlijk, dat doet iedereen.	Of course, everybody does that.
+d	11	2d6365a220c9a2fe	Oké, maar je moet langzaam fietsen!	Okay, but you have to cycle slowly!
+d	11	11289276ed36e55d	Ik wil niet in de regen fietsen. Kom op!	I do not want to cycle in the rain. Come on!
+w	12	eeecba605ef3b95d	de markt	the market
+w	12	0b6d3f656d091a33	de kaas	the cheese
+w	12	e5f4c15df8f48e2a	het brood	the bread
+w	12	4f7b2a1d4bdd5126	de appel	the apple
+w	12	c1ced8baa480ba93	de groente	the vegetable(s)
+w	12	ccf90db25e5a4292	het fruit	the fruit
+w	12	59f5098411df4f90	de vis	the fish
+w	12	d840f4c3adb3e58e	het vlees	the meat
+w	12	35c6fa143f8f499b	het ei	the egg
+w	12	0a2cc9981b285e08	de euro	the euro
+w	12	821e960577ebc19c	kosten	to cost
+w	12	7d7ab65ba8380d76	kopen	to buy
+w	12	bee69e2950a7635b	hoeveel	how much / how many
+w	12	2893095bdac37e5f	graag	gladly, please
+w	12	1c20dc8f3ac82f8c	lekker	tasty, nice
+w	12	80475eb0b32e64c1	niet	not
+w	12	bc61ed16f264714c	geen	no, not a
+w	12	fd1c68c8153289ce	het kilo	the kilo
+s	12	0ab6eef470deed0d	Hoeveel kost de kaas?	How much does the cheese cost?
+s	12	dd2c11804970552a	Het kost vijf euro.	It costs five euros.
+s	12	831a9f6658d7a856	Ik wil graag een kilo appels.	I would like a kilo of apples.
+s	12	2f7deedb449e3936	Ik eet geen vlees.	I do not eat meat.
+s	12	636df1060e1bd327	De vis is niet duur.	The fish is not expensive.
+s	12	326fc9731023567b	Ik heb geen tijd.	I have no time.
+s	12	ae9d69bd9106a395	Zij eet graag kaas.	She likes eating cheese.
+s	12	1c38cbb0984f3f1d	Dat brood is heel lekker.	That bread is very tasty.
+s	12	c9fac6571bc9b7e8	Ik koop het fruit niet.	I am not buying the fruit.
+s	12	8c4e82ed8a02295e	Op zaterdag gaan wij naar de markt.	On Saturday we go to the market.
+d	12	404ea8ace0aec0ba	Goedemorgen! Wat mag het zijn?	Good morning! What will it be?
+d	12	b2373e7e4b88c2af	Ik wil graag een stuk oude kaas.	I would like a piece of old (aged) cheese.
+d	12	a5c4f2a42a286420	Wilt u proeven?	Would you like to taste?
+d	12	dc9d1e5c9df32a04	Graag. Mmm, lekker! Hoeveel kost het?	Please. Mmm, tasty! How much is it?
+d	12	c6e15ca76f06d4ca	Zes euro vijftig. Anders nog iets?	Six euros fifty. Anything else?
+d	12	0ad3b7c3c592da0a	Nee, dank u. Ik heb geen tas…	No, thank you. I do not have a bag…
+d	12	3b99215f292a70bd	Geen probleem, hier is een zakje.	No problem, here is a little bag.
+w	13	7d2e0f3ef9267fa1	de muziek	music
+w	13	b4026809fa06e5ee	het geluid	sound
+w	13	4ad096f6f3625e6f	de toon	tone, pitch
+w	13	d1daf621bd720774	de maat	bar (measure)
+w	13	106f8a02870f4da4	het ritme	rhythm
+w	13	3fae52ab715712ff	de baslijn	bassline
+w	13	2593472822ec6324	de melodie	melody
+w	13	4ae037783805e13e	het akkoord	chord
+w	13	b1ed09513efa4431	de drumcomputer	drum machine
+w	13	42899622f39958f5	het nummer	track, song
+w	13	d2d366877a403aed	de plaat	record (vinyl)
+w	13	2d20f9a641652d0a	luisteren naar	to listen to
+w	13	3eb03c5cf5f45130	klinken	to sound
+w	13	aca05797d85b6418	mixen	to mix
+w	13	038b3b436d59409c	strak	tight (timing)
+w	13	844e22463d3e2381	daarom	that is why
+s	13	8e1492f0cade1936	Vandaag maak ik een nieuw nummer.	Today I am making a new track.
+s	13	3ae69d12778e933d	In de studio speel ik de baslijn.	In the studio I play the bassline.
+s	13	ba9cfe4a0d2bccb5	Het ritme is heel strak.	The rhythm is very tight.
+s	13	1d7071fc3242603d	Morgen mix ik het nummer.	Tomorrow I will mix the track.
+s	13	9ce04a4c4ec98a69	Dit akkoord klinkt mooi.	This chord sounds beautiful.
+s	13	dc8890496ae8562e	Soms speel ik de melodie te snel.	Sometimes I play the melody too fast.
+s	13	ef888327ac1ec513	Na vier maten komt de baslijn.	After four bars the bassline comes in.
+s	13	ce0b0e278f2199f7	Het geluid is te hard.	The sound is too loud.
+s	13	a80e71179e03d84b	Daarom luister ik naar oude platen.	That is why I listen to old records.
+d	13	7fc6dca05341cdc9	Wat doe je vandaag?	What are you doing today?
+d	13	e0a373951c1204fb	Vandaag maak ik een nieuw nummer.	Today I am making a new track.
+d	13	f1b9c89a46062ad0	Wat voor nummer?	What kind of track?
+d	13	3755288a263160aa	Iets met een trage beat en een diepe baslijn.	Something with a slow beat and a deep bassline.
+d	13	de54959a2818da4d	Hoeveel BPM?	How many BPM?
+d	13	ef32ba27466acd07	Honderdvierentwintig, zoals altijd.	A hundred and twenty-four, as always.
+d	13	1ccc1c35a0d3b204	Mag ik straks even luisteren?	Can I have a listen later?
+d	13	775285947a6eb4f6	Natuurlijk. Vanavond speel ik het voor je.	Of course. Tonight I will play it for you.
+w	14	fadb25c4a86629f7	het weer	the weather
+w	14	2f0e4abbe772a908	de regen	rain
+w	14	8521c9f6031ea1d3	regenen	to rain
+w	14	0ff0cbe7097ff19a	de zon	sun
+w	14	b5db2f3e8e0d8a70	schijnen	to shine
+w	14	a0f5f4a4938c49f3	de wind	wind
+w	14	3bd65bebd3b1d633	waaien	to blow (wind)
+w	14	1b62d18f1522376f	de wolk	cloud
+w	14	ff2f80e8e28d8af9	de sneeuw	snow
+w	14	170e0e0be2ea3b98	het onweer	thunderstorm
+w	14	a5fb170e3e4313d3	koud	cold
+w	14	8aa27ed94beb77a7	nat	wet
+w	14	f09ed2197ac2bc90	de lente	spring
+w	14	1402a7b0468eaa0f	de zomer	summer
+w	14	322a640db3963919	de herfst	autumn
+w	14	a54ab3c6267185b1	de winter	winter
+w	14	85a3ce05ef240af2	de paraplu	umbrella
+s	14	2b32f833149b31b0	Het regent alweer.	It is raining again.
+s	14	d37018c7b50052a1	De zon schijnt vandaag.	The sun is shining today.
+s	14	2e6c5e720f75fdec	Het waait hard aan de kust.	It is very windy at the coast.
+s	14	a724e2fd7617c08b	In de herfst is het vaak nat.	In autumn it is often wet.
+s	14	1508d421e840de71	Neem je een paraplu mee?	Are you taking an umbrella?
+s	14	7580c97d1a24a779	Ik fiets ook in de regen.	I cycle in the rain too.
+s	14	8477da63fed54b97	Het is te koud voor een korte broek.	It is too cold for shorts.
+s	14	d59ff14382526b2f	Vanavond komt er onweer.	There will be a thunderstorm tonight.
+s	14	52a5b5bf5a530b1b	Wat voor weer is het morgen?	What will the weather be like tomorrow?
+d	14	45dab3fea6445628	Wat een weer, hè?	What weather, huh?
+d	14	06ca11b03a4a3e7c	Ja, het regent al de hele dag.	Yes, it has been raining all day.
+d	14	cc9addd61686fc2e	En het waait ook nog.	And it is windy as well.
+d	14	b59ff5e72f158acf	Typisch Nederlands.	Typically Dutch.
+d	14	d0e1b96fb1272085	Morgen schijnt de zon, zeggen ze.	Tomorrow the sun will shine, they say.
+d	14	a3a59149195cab57	Dat geloof ik pas als ik het zie.	I will believe that when I see it.
+w	15	51cade7d1703f898	uitgaan	to go out
+w	15	e8ed32e8fb80959b	de club	club
+w	15	726cd2a91d809d2e	het feest	party
+w	15	66d5fcc6f819c943	de dj	DJ
+w	15	b5d576fa9377313f	dansen	to dance
+w	15	d48b9f576702d1da	de dansvloer	dance floor
+w	15	bd5c0f9a28ae0cb3	het kaartje	ticket
+w	15	8360391a0f8a0003	de rij	queue, line
+w	15	d772d989fec86e1f	de garderobe	cloakroom
+w	15	d7e8626b642b6a35	de oordopjes	earplugs
+w	15	ee8c574b39b98ffa	aankomen	to arrive
+w	15	d51d6d962b752591	opbellen	to call (phone)
+w	15	54ab282abb6fabac	meenemen	to bring along
+w	15	554ab32a04d06ec6	afspreken	to arrange to meet
+w	15	435fe6d4ab05e27a	binnenkomen	to come in
+w	15	294bd5d8ac77c497	opzetten	to put on (a record)
+w	15	b96acaf491d28adb	de nacht	night
+s	15	482aeb543b8bc487	Zaterdag gaan we uit.	On Saturday we are going out.
+s	15	3c208594fbc681a3	Ik bel je straks op.	I will call you later.
+s	15	3228c415086c2ac5	Hoe laat kom je aan?	What time do you arrive?
+s	15	ace9896b353929d2	De dj zet een oude plaat op.	The DJ puts on an old record.
+s	15	5c13ac4d926d1d26	We spreken om twaalf uur af bij de ingang.	We are meeting at twelve at the entrance.
+s	15	eb4e12343d702b98	Neem je kaartje mee!	Bring your ticket!
+s	15	cf1758d083158e56	De rij is heel lang.	The queue is very long.
+s	15	f3ad44355ab10cda	Om drie uur komen we binnen.	At three we get in.
+s	15	c7783210ab3c1acd	Mijn jas hangt in de garderobe.	My coat is hanging in the cloakroom.
+s	15	3ef0dc0f528d8b02	We dansen tot de ochtend.	We dance until the morning.
+d	15	d86ebe9905600e90	Ga je zaterdag mee uit?	Are you coming out on Saturday?
+d	15	435d0057c8748c4d	Waarheen?	Where to?
+d	15	5a3a196b7c34535f	Naar een club in Amsterdam-Noord. Er draait een goede dj.	To a club in Amsterdam-Noord. A good DJ is playing.
+d	15	152b37c7b8572ef6	Hoe laat begint het?	What time does it start?
+d	15	a57d020e686466f4	Om elf uur, maar we gaan pas om één uur.	At eleven, but we are not going until one.
+d	15	88912a3ae9ef4928	Oké, ik neem oordopjes mee.	Okay, I will bring earplugs.
+d	15	b3b741f9006f8d6c	Slim! Ik bel je zaterdag nog op.	Smart! I will give you a call on Saturday.
+w	16	1ef020a753223d15	waarheen	where to
+w	16	f2accc56949ed1a4	wanneer	when
+w	16	8a03285f4ea7a001	waarom	why
+w	16	7bb7b05d196dcc26	hoe	how
+w	16	79353ed4e14a993a	hoeveel	how much, how many
+w	16	6666f2ce50b71941	welke	which
+w	16	2b25359dd3eb93d6	toch	right? / still
+w	16	5c68f1e7bdebf612	even	just, quickly
+w	16	feed5f5427631c8a	maar	go ahead, just
+w	16	a81869e6bc1a0fac	eigenlijk	actually, by the way
+w	16	bfb27e11ec0a4b06	nou	well
+w	16	bef0522ab003db0c	hè	huh?, right?
+w	16	d2d170acad1a81be	de galm	reverb
+s	16	02adb98aa6742e88	Waar woon je eigenlijk?	Where do you live, actually?
+s	16	4511ac6ffe67a5bc	Kun je even helpen?	Can you help for a sec?
+s	16	8ba3007c115a34cb	Kom maar binnen!	Come on in!
+s	16	fa46323d928fe172	Je komt toch ook?	You are coming too, right?
+s	16	c9fadd284ef980be	Welke plaat draai je eerst?	Which record are you playing first?
+s	16	0ffce7f17e225cf0	Waarom sta je zo vroeg op?	Why do you get up so early?
+s	16	ec9317c79d3bb19a	Hoeveel kost een kaartje?	How much does a ticket cost?
+s	16	32f3ef33ce271423	Wanneer begint de les?	When does the lesson start?
+s	16	2bad92984620d4a0	Hoe gaat het met je?	How are you doing?
+s	16	c6824aac31309e7c	Wie heeft mijn koptelefoon?	Who has my headphones?
+d	16	926331ef79792b48	Wat doe je eigenlijk voor werk?	What do you actually do for work?
+d	16	16552b2fc5025c75	Ik maak plug-ins voor muziek.	I make plug-ins for music.
+d	16	4903c95e214ce382	Plug-ins? Wat zijn dat?	Plug-ins? What are those?
+d	16	7a5563113877b412	Kleine programma's voor geluid, zoals een galm of een filter.	Small programs for sound, like a reverb or a filter.
+d	16	fb8e9ed7e13aeb86	Kun je het even laten zien?	Can you show me quickly?
+d	16	77940b9e28a4e906	Natuurlijk, kom maar kijken.	Of course, come and have a look.
+d	16	148757c75701493f	Dat is toch heel moeilijk?	That is really hard, right?
+d	16	bcb35f556d4f979e	Nou, het valt wel mee.	Well, it is not that bad.
+w	17	3db8b65468c9fced	het hoofd	head
+w	17	1fcf1cfbd507a722	de keel	throat
+w	17	fcbef99c3d4c6a59	de buik	belly, stomach
+w	17	7e2070dbc8be651c	de rug	back
+w	17	a423b43697302e5d	de hand	hand
+w	17	339fdc91cdfc64a5	het been	leg
+w	17	1bd87f6a8916f2e1	het oor	ear
+w	17	b032f5a036548956	de huisarts	GP, family doctor
+w	17	fe79aa8e8f5f305d	de apotheek	pharmacy
+w	17	9860cf2f11e95d0e	de pijn	pain
+w	17	5f9fd4724918f105	de koorts	fever
+w	17	d955d8eacd24c1e4	ziek	ill, sick
+w	17	4606689ff36cffe5	moe	tired
+w	17	45344c0cafe00007	hoesten	to cough
+w	17	b0e7c04c7fb33eac	zich voelen	to feel
+w	17	0403f4cd040632df	zich haasten	to hurry
+w	17	effe50ea4d1a6226	uitrusten	to rest
+s	17	e91fdd0835237c86	Ik heb hoofdpijn.	I have a headache.
+s	17	5c820b0342d0a7dc	Ik voel me niet lekker.	I do not feel well.
+s	17	af477275b60d8767	Mijn oren piepen na de club.	My ears are ringing after the club.
+s	17	a6131f5715f4ffea	Je moet naar de huisarts.	You have to go to the GP.
+s	17	fdc5e70f62094883	Hoe voel je je vandaag?	How do you feel today?
+s	17	80b9f0d251404000	Ik ben al drie dagen ziek.	I have been ill for three days.
+s	17	9141057d5314960b	Mijn rug doet pijn van het zitten.	My back hurts from sitting.
+s	17	8a4a8db26df9fa04	De apotheek is om zes uur dicht.	The pharmacy closes at six.
+s	17	851c69506a3d2118	We moeten ons haasten.	We have to hurry.
+s	17	968d7b4243cfb5ca	Rust goed uit!	Get some good rest!
+d	17	d92df8c09642224f	Huisartsenpraktijk, goedemorgen.	Doctor’s practice, good morning.
+d	17	7b60e6ab1d23d8b9	Goedemorgen, ik voel me al een paar dagen niet lekker.	Good morning, I have not felt well for a few days.
+d	17	a7fd0b7e294a2320	Wat zijn de klachten?	What are the symptoms?
+d	17	a7442c241c36b86e	Ik heb keelpijn en ik hoest veel.	I have a sore throat and I cough a lot.
+d	17	0fd4410484dacaa6	Heeft u ook koorts?	Do you have a fever too?
+d	17	5ec8e0894a6d4c63	Ja, een beetje.	Yes, a little.
+d	17	81068c24d3f4d548	Kunt u vanmiddag om drie uur komen?	Can you come this afternoon at three?
+d	17	88e794867a1e536e	Ja, dat kan. Dank u wel.	Yes, that works. Thank you.
+w	18	0a06e0bf5e365120	het huis	house
+w	18	96d1c13467151e78	de flat	apartment (in a block)
+w	18	f70a98001e6431ba	de kamer	room
+w	18	a0e9106b4f9cf9a2	de woonkamer	living room
+w	18	620264c909d25d48	de slaapkamer	bedroom
+w	18	8abe052deff8ca36	de keuken	kitchen
+w	18	b74c5450f2bbe79e	de badkamer	bathroom
+w	18	9a04a971f817fcf6	de zolder	attic
+w	18	2c94507b334331bc	de trap	stairs
+w	18	d49d28eac1194f7c	het raam	window
+w	18	16db6da1edebf8ec	de muur	wall
+w	18	1724ee62f1aad954	de huur	rent
+w	18	5402783a7123e8f4	de buurman	neighbour (m)
+w	18	3c1c49379dda9c84	verhuizen	to move house
+w	18	c60f2075c3e09a4c	steil	steep
+w	18	1f547abe34cfcb7e	het kopje	cup
+w	18	6d06201df7c58a6a	het lampje	little lamp
+s	18	dae185383d911741	Mijn studio is op zolder.	My studio is in the attic.
+s	18	5ccb752cc06f9fa9	De trap is erg steil.	The stairs are very steep.
+s	18	d242c831a764d94b	We verhuizen volgende maand.	We are moving next month.
+s	18	6268028b4da3ef0f	De huur is veel te hoog.	The rent is way too high.
+s	18	48e41d0ea19139d0	Mijn kamer heeft een groot raam.	My room has a big window.
+s	18	d55ac7e8153ca171	Wil je een kopje thee?	Would you like a cup of tea?
+s	18	ea6e3397828764d8	Er staat een lampje op het tafeltje.	There is a little lamp on the little table.
+s	18	1a6719e1de79cf5a	Mijn buurman hoort mijn bas door de muur.	My neighbour hears my bass through the wall.
+s	18	515fa0e1c4c7f1b6	Ik zoek een huisje met een tuintje.	I am looking for a little house with a little garden.
+d	18	057ce1c1919ae9dc	Je woont in een nieuw huis, toch?	You live in a new place, right?
+d	18	9d21f5d6a18dfa7e	Ja, een klein flatje in Rotterdam.	Yes, a little flat in Rotterdam.
+d	18	1857842e47390f18	Hoeveel kamers heeft het?	How many rooms does it have?
+d	18	08d635a772fd0e37	Twee: een woonkamer en een slaapkamer. En een zolder voor mijn studio!	Two: a living room and a bedroom. And an attic for my studio!
+d	18	c26d2ecaa46da79d	Is de trap niet heel steil?	Are the stairs not really steep?
+d	18	eeea496ff1d444f6	Ja, en mijn synthesizers zijn zwaar.	Yes, and my synthesizers are heavy.
+d	18	f1f02cb3fb4ddb5d	Wanneer is het feestje?	When is the housewarming?
+d	18	1a95b2b6bcf46bb6	Volgende week zaterdag. Kom je?	Saturday next week. Are you coming?
+w	19	f9b030564bfd4ca3	gisteren	yesterday
+w	19	cf90c95946b66185	eergisteren	the day before yesterday
+w	19	b8847a8ed8b22f0e	vorige week	last week
+w	19	1e54d1af35b4f729	horen	to hear
+w	19	a4325bf57ba13244	zien	to see
+w	19	9ece36e51253933c	doen	to do
+w	19	cb1af4db4a51f8f6	schrijven	to write
+w	19	d8998a9eaf9f4008	opnemen	to record
+w	19	b70e0c1febeb8e83	de veldopname	field recording
+w	19	b5b52e374a9e7c19	al	already
+w	19	aac73fe2ffb46baf	nog niet	not yet
+s	19	7ec244e1fd031ec2	Gisteren heb ik de hele dag gewerkt.	Yesterday I worked all day.
+s	19	cf3c5c9ec94f1152	Wat heb je gisteren gedaan?	What did you do yesterday?
+s	19	25dfc180f75a118b	Ik heb een nieuwe synthesizer gekocht.	I bought a new synthesizer.
+s	19	aa58cd78f554f785	Hebben jullie die plaat al gehoord?	Have you heard that record yet?
+s	19	d2ed492e1c465e53	We hebben pizza gegeten in de studio.	We ate pizza in the studio.
+s	19	b7b02dc703f19ab2	Ik heb de zang opgenomen.	I recorded the vocals.
+s	19	aa1e3cfcb2960968	Heb je mijn bericht gezien?	Did you see my message?
+s	19	be712d6868bbd2c2	Ik heb het nummer nog niet gemixt.	I have not mixed the track yet.
+s	19	179721a003ef4ef3	Vorige week heeft ze drie liedjes geschreven.	Last week she wrote three songs.
+d	19	a31c4e9835aac08e	Wat heb je dit weekend gedaan?	What did you do this weekend?
+d	19	a08687fa3cbbb11f	Zaterdag heb ik de hele dag in de studio gezeten.	On Saturday I sat in the studio all day.
+d	19	f72b74245126496a	Heb je iets nieuws gemaakt?	Did you make anything new?
+d	19	5fadc1aaad5039fe	Ja, ik heb een track met veldopnames gemaakt.	Yes, I made a track with field recordings.
+d	19	2a86f3cb0f72b584	Veldopnames?	Field recordings?
+d	19	0e850ccde6593e01	Geluiden van buiten. Ik heb de tram en de regen opgenomen.	Sounds from outside. I recorded the tram and the rain.
+d	19	19dc720884871f1c	Wat leuk! Heb je het al online gezet?	How nice! Have you put it online yet?
+d	19	ec158d0b9157131f	Nee, nog niet. Eerst nog mixen.	No, not yet. Mixing first.
+w	20	2ab2c610dfce67bb	de trein	train
+w	20	e4cde5ace559b4a9	het station	station
+w	20	4b7280e18221c02c	het perron	platform
+w	20	6515ca75f17fd5fc	het spoor	track (platform number)
+w	20	25d7a4b0fe72a9f7	de vertraging	delay
+w	20	5d40dde3768457d7	de reis	journey, trip
+w	20	eed50d424e376065	de koffer	suitcase
+w	20	6db19109ee9bb685	inchecken	to check in (tap in)
+w	20	b9331840bcd7a6fe	uitchecken	to check out (tap out)
+w	20	86e347bdb07131d2	overstappen	to change (trains)
+w	20	cf82dad0fed42a36	vertrekken	to depart
+w	20	41f235bbd7a6b008	blijven	to stay
+w	20	61b923c133c78e2b	thuiskomen	to come home
+w	20	074dc9c8e8c4e3c6	het buitenland	abroad
+s	20	01b24348e428eb13	Ik ben met de trein naar Den Haag gegaan.	I went to The Hague by train.
+s	20	fb056e60d116966d	De trein is om negen uur vertrokken.	The train left at nine.
+s	20	26c495037391e5a8	Hoe laat ben je thuisgekomen?	What time did you get home?
+s	20	cf61bf24537a7397	Je moet in Utrecht overstappen.	You have to change in Utrecht.
+s	20	2566a5ae68df3c91	Vergeet niet uit te checken!	Do not forget to check out!
+s	20	20678521cdf3d3d9	Er is vertraging op spoor vijf.	There is a delay on platform five.
+s	20	a06d2fa50ad71830	We zijn een week in Berlijn gebleven.	We stayed in Berlin for a week.
+s	20	42a2c4a07d4f811e	Ze is naar Rotterdam gefietst.	She cycled to Rotterdam.
+s	20	bc4900d93cb7d481	Ik heb de hele dag gefietst.	I cycled all day.
+s	20	c89a2467a20b76f6	Van welk spoor vertrekt de trein naar Amsterdam?	Which platform does the train to Amsterdam leave from?
+d	20	acf60ba5adace9a2	Waar ben je gisteren geweest?	Where were you yesterday?
+d	20	3ce34aeb688bac62	Ik ben naar Den Haag gegaan, naar een concert bij Sonology.	I went to The Hague, to a concert at Sonology.
+d	20	94ab79c8f4218951	Met de trein?	By train?
+d	20	7f42acc7376925a0	Ja, maar de trein had vertraging.	Yes, but the train was delayed.
+d	20	e5a2a73b263d50fd	Hoe laat ben je thuisgekomen?	What time did you get home?
+d	20	5a069b31b0382b33	Pas om twee uur 's nachts.	Not until two in the morning.
+d	20	598691d07ac009fc	Dan ben je zeker moe.	Then you must be tired.
+d	20	daaeff5ef1a93201	Ja, ik ben vanochtend lang in bed gebleven.	Yes, I stayed in bed for a long time this morning.
+w	21	771c48ad96f97520	vroeger	in the past, used to
+w	21	f1154e852285611e	toen	then, back then; when
+w	21	991848a4c3b39ba9	als kind	as a child
+w	21	320dcf8615a6683d	de cassette	cassette tape
+w	21	f54e5ef19a9c73b6	het speelgoed	toys
+w	21	b9338521b25ae920	de buurt	neighbourhood
+w	21	4ce5461a46611811	kunnen	can
+w	21	dbf303f955384822	krijgen	to get, receive
+w	21	3fdec63c25850932	wonen	to live
+s	21	7e0619baecd1648b	Vroeger woonde ik in een klein dorp.	I used to live in a small village.
+s	21	5989f501d29871ca	Als kind speelde ik elke dag buiten.	As a child I played outside every day.
+s	21	174265ed3f7d77f3	We hadden geen computer thuis.	We did not have a computer at home.
+s	21	98b0bb251e9871e0	Mijn vader had veel oude platen.	My father had lots of old records.
+s	21	18e64c50c0f3c2b4	Ik nam liedjes op van de radio.	I recorded songs off the radio.
+s	21	0a2dfa53de11c583	Het was een koude winter.	It was a cold winter.
+s	21	faea659507615353	Toen ik twaalf was, kreeg ik mijn eerste keyboard.	When I was twelve, I got my first keyboard.
+s	21	871521387b9c102a	Ik kon nog niet lezen.	I could not read yet.
+s	21	2fd998b0426e17ac	We gingen elke zomer naar zee.	We went to the seaside every summer.
+d	21	d7063bb7641302a7	Naar wat voor muziek luisterde jij vroeger?	What kind of music did you listen to back then?
+d	21	ce99ad1f291e38df	Als kind luisterde ik vooral naar de radio.	As a child I mostly listened to the radio.
+d	21	52eb6a270f7b230d	Had je ook platen?	Did you have records too?
+d	21	f41caf16c0b5a2a2	Nee, ik had alleen cassettes.	No, I only had cassettes.
+d	21	31af04b46cfcf4b5	Echt? Ik ook! Ik nam altijd liedjes op.	Really? Me too! I always recorded songs.
+d	21	5ef88a605bef008f	Ik ook, maar de dj praatte altijd door het begin heen.	Me too, but the DJ always talked over the intro.
+d	21	4f300f78946b0656	Haha, dat was zo irritant!	Haha, that was so annoying!
+w	22	1fb6f22d89a1cc26	de kunstacademie	art school
+w	22	4e8bc72502cd87f4	de opleiding	education, programme
+w	22	f6ad0672c08b14c6	het vak	subject; trade
+w	22	a6753b4229a4bfc8	de docent	teacher, lecturer
+w	22	4705543b2b71a8b7	de student	student
+w	22	157f0d19c63d3224	de baan	job
+w	22	e0dc0ad92ea603fd	het werk	work
+w	22	ffc298db0e67d625	het project	project
+w	22	7529aea79b2a8ab7	de deadline	deadline
+w	22	a3fbdcd5082a1b46	de ontwerper	designer
+w	22	94bc3a9ad11a380e	studeren	to study
+w	22	9208a025eb4302b6	solliciteren	to apply (for a job)
+w	22	a8b633b79338936b	verdienen	to earn
+w	22	1a3bbd7563445039	omdat	because
+w	22	54cebbfa26885961	want	because, for
+w	22	efcb7113399c5f7a	dus	so
+s	22	a2c1cdb3f7425b94	Ik studeer grafisch ontwerp.	I study graphic design.
+s	22	c8cded581354f463	Ik ben moe, want ik heb tot laat gewerkt.	I am tired, because I worked until late.
+s	22	6d26712833dfc8bc	Ik ben moe omdat ik tot laat heb gewerkt.	I am tired because I worked until late.
+s	22	ebd21523fad2619e	Ze solliciteert bij een studio in Amsterdam.	She is applying at a studio in Amsterdam.
+s	22	278e4525eb8e353f	Ik kan niet komen, want ik heb een deadline.	I cannot come, because I have a deadline.
+s	22	f40784c6b3d8e454	Ik kan niet komen omdat ik een deadline heb.	I cannot come because I have a deadline.
+s	22	63f0f882abf167ff	Mijn favoriete vak is typografie.	My favourite subject is typography.
+s	22	0f11d89b4646e283	Hij verdient weinig, dus hij werkt ook in een café.	He earns little, so he also works in a café.
+s	22	a11ac786a14e50e4	Ik leer Nederlands omdat ik in Nederland wil wonen.	I am learning Dutch because I want to live in the Netherlands.
+d	22	cad05ccdb2a3dcad	Wat studeer je?	What do you study?
+d	22	f45ff58ee4630bc2	Ik studeer aan een kunstacademie in Amerika.	I study at an art school in America.
+d	22	ae029550e2f7269e	Waarom wil je Nederlands leren?	Why do you want to learn Dutch?
+d	22	f416cb64237bd92d	Omdat ik na mijn studie in Nederland wil werken.	Because I want to work in the Netherlands after my studies.
+d	22	6842be76a0c15a1a	Als ontwerper?	As a designer?
+d	22	9a0cef2396cf4e70	Ja, of als geluidsontwerper. Ik vind allebei leuk.	Yes, or as a sound designer. I like both.
+d	22	8f53537a6e436db5	Dan moet je eens naar Eindhoven gaan, naar de Design Academy.	Then you should go to Eindhoven sometime, to the Design Academy.
+d	22	7f1c27cc6f2d8221	Misschien wel, maar eerst moet ik mijn deadline halen.	Maybe, but first I have to meet my deadline.
+w	23	24b5754570054ed0	goed	good
+w	23	83586d3b6b3e7482	veel	much, many
+w	23	76cf7c56274a55a1	weinig	little, few
+w	23	96b38c5c097e70dd	graag	gladly
+w	23	08192a80fb3b4aed	duur	expensive
+w	23	3a89f7e6f9182e65	goedkoop	cheap
+w	23	e3dc7e97a4dc9c8a	zwaar	heavy
+w	23	0f0d144a544fb53c	licht	light
+w	23	d4a0d98b2e15ec62	warm	warm
+w	23	5dd333291ffe1b4a	lang	long
+w	23	c4caf80d4d05a666	dan	than
+w	23	4357c42a9715880e	net zo ... als	just as ... as
+s	23	d15c321b533b6d02	Deze synthesizer is groter dan die.	This synthesizer is bigger than that one.
+s	23	40add71669d21ce8	Analoog klinkt warmer dan digitaal.	Analogue sounds warmer than digital.
+s	23	ba8c6b1efbf56d68	Ik drink liever thee dan koffie.	I prefer tea to coffee.
+s	23	592c4b55179befe0	Rotterdam is net zo mooi als Amsterdam.	Rotterdam is just as beautiful as Amsterdam.
+s	23	ec89017b079b4e42	Mijn oude laptop is veel langzamer.	My old laptop is much slower.
+s	23	9d4aac682b8238f7	Welke koptelefoon is het goedkoopst?	Which headphones are the cheapest?
+s	23	eba699655be7104b	Hij heeft meer platen dan ik.	He has more records than me.
+s	23	0ece7295867e5c15	Deze kabel is het langst.	This cable is the longest.
+s	23	b8afe6ae7e91e335	Het nieuwe album is minder goed dan het eerste.	The new album is not as good as the first one.
+s	23	0e1d9ddc2b7c1675	Dit is de beste plug-in die ik ken.	This is the best plug-in I know.
+d	23	bafdc524c77dbd58	Welke synth moet ik kopen? Deze of die?	Which synth should I buy? This one or that one?
+d	23	797b2a50bed6f4fb	Deze is goedkoper, maar die klinkt beter.	This one is cheaper, but that one sounds better.
+d	23	1d3bd1f2ce40c9e7	Is die ook zwaarder?	Is that one heavier too?
+d	23	359f1c0e7f6fc446	Ja, veel zwaarder. Hij is van metaal.	Yes, much heavier. It is made of metal.
+d	23	c0e044071e3390a9	Ik moet hem vaak meenemen in de trein.	I often have to take it on the train.
+d	23	4bb0ab143f9b5096	Dan is de kleine het best.	Then the small one is best.
+d	23	cb800fe6942446c2	Oké, ik neem de kleinste.	Okay, I will take the smallest one.
+w	24	d43b407a556dfe1b	de droom	dream
+w	24	7ea8cb81c80eba79	dromen	to dream
+w	24	2a6fa942bbbc3a04	de nachtmerrie	nightmare
+w	24	6a91b5ecd0410018	het dagboek	diary, journal
+w	24	11ac89a2b8c63a76	in slaap vallen	to fall asleep
+w	24	b026503dcf126580	wakker worden	to wake up
+w	24	1ecdf86698ef7a88	zich herinneren	to remember
+w	24	d0a10bf2e6e99181	het gevoel	feeling
+w	24	d9cd9e546c3ec5b2	vliegen	to fly
+w	24	e7f7d2ab668c6140	vallen	to fall
+w	24	36d93362f92756c7	vreemd	strange
+w	24	69b4693abe2cbbe7	raar	weird
+w	24	c163c1d29a0904bc	eng	scary, creepy
+w	24	f0395e898dcec1bd	dat	that (conjunction)
+w	24	81c0177b6a8bf756	als	if, when(ever)
+w	24	49bcc09eeea26488	alsof	as if
+s	24	f57237b9e776d651	Ik droomde dat ik kon vliegen.	I dreamt that I could fly.
+s	24	06504bd013d2efc3	Ik denk dat het een nachtmerrie was.	I think it was a nightmare.
+s	24	6fac0b2f152bb1aa	Als ik wakker word, schrijf ik mijn droom op.	When I wake up, I write down my dream.
+s	24	be00bdb09808ed79	Ik herinner me niet veel van mijn droom.	I do not remember much of my dream.
+s	24	5b99b010cd772c59	Het voelde alsof ik viel.	It felt as if I was falling.
+s	24	8849d6d08e8bd7a9	Ze zegt dat ze elke nacht droomt.	She says she dreams every night.
+s	24	e5e7392726421fb5	Als ik moe ben, val ik snel in slaap.	When I am tired, I fall asleep quickly.
+s	24	e3b489d03da726a1	Mijn dagboek ligt naast mijn bed.	My journal is next to my bed.
+s	24	ad6f60d8ca086ea0	Ik weet dat dromen soms raar zijn.	I know that dreams are sometimes weird.
+s	24	ce9cc7cace311929	In mijn droom speelde een orkest onder water.	In my dream an orchestra was playing under water.
+d	24	66eb24a63ee16dac	Heb je goed geslapen?	Did you sleep well?
+d	24	3310a194a3663bd9	Ja, maar ik had een heel rare droom.	Yes, but I had a really weird dream.
+d	24	c1c5ce1f8bc85bd0	Vertel!	Tell me!
+d	24	9e5cb490dc11f3e4	Ik droomde dat mijn synthesizer kon praten.	I dreamt that my synthesizer could talk.
+d	24	19ccb2e09ce72fb3	Wat zei hij?	What did it say?
+d	24	b0f44166104726ea	Hij zei dat ik meer moest slapen!	It said that I should sleep more!
+d	24	6b0e9f829f9460a9	Haha, misschien heeft hij gelijk.	Haha, maybe it is right.
+d	24	761d89543591aafa	Ik heb het meteen in mijn droomdagboek geschreven.	I wrote it in my dream journal straight away.
+w	25	a1f12b4ae2f1a97f	de afspraak	appointment, arrangement
+w	25	f432be4e7d4ceaf8	de agenda	diary, calendar
+w	25	99767d842fce8ca4	plannen	to plan
+w	25	2ef5786497372365	volgende week	next week
+w	25	f8b0b2ad8367b919	het weekend	weekend
+w	25	3ba3894620d9ee6c	overmorgen	the day after tomorrow
+w	25	364016c7200f2c00	zullen	shall, will
+w	25	f25fe54073b62f38	van plan zijn	to intend
+w	25	c55c340a15fc034e	afzeggen	to cancel
+w	25	1cdfb57e2d9de971	verzetten	to reschedule, move
+w	25	0284d4652e90d9c2	uitkomen	to suit (time)
+w	25	c31b15a4b5fc2a41	de repetitie	rehearsal
+w	25	1356332c4fd468bd	het optreden	gig, performance
+w	25	af03cd7bed24de81	binnenkort	soon
+w	25	9929476923437401	straks	later (today), in a bit
+w	25	8b393f4830b228b1	zeker	certainly, sure
+w	25	7f5db9ad45a50d65	misschien	maybe
+s	25	7efb8088cf7a49d6	Ik ga volgende week een nieuwe track opnemen.	I'm going to record a new track next week.
+s	25	31b8e46b150d0a89	Zullen we zaterdag samen naar Dekmantel gaan?	Shall we go to Dekmantel together on Saturday?
+s	25	7f3759e0032259aa	Wat ga je dit weekend doen?	What are you going to do this weekend?
+s	25	b3e55555fecffd7d	Morgen heb ik om tien uur een afspraak bij de tandarts.	Tomorrow I have an appointment at the dentist at ten.
+s	25	865a04c518a076d2	Komt het jou donderdag goed uit?	Does Thursday suit you?
+s	25	095cfea7823ef894	Ik moet de repetitie helaas afzeggen.	Unfortunately I have to cancel the rehearsal.
+s	25	6d64f02f7fbdf298	Kunnen we de afspraak naar vrijdag verzetten?	Can we move the appointment to Friday?
+s	25	a1fa2eff1f493f5c	Het optreden zal om middernacht beginnen.	The gig will start at midnight.
+s	25	bef607300d4cb26b	Ik ben van plan om binnenkort alleen nog Nederlands te spreken.	I intend to speak only Dutch soon.
+s	25	a79ae619062a56d3	Ik bel je straks terug.	I'll call you back in a bit.
+d	25	bb57967eda8a6e89	Hé, zullen we volgende week samen een set spelen?	Hey, shall we play a set together next week?
+d	25	940b8d42024b9988	Leuk! Wanneer komt het jou uit?	Fun! When suits you?
+d	25	80de425d2d7e8752	Woensdagavond misschien? Dan heb ik de studio.	Wednesday evening maybe? I have the studio then.
+d	25	b4c1682b122f65be	Woensdag kan ik niet, dan heb ik een afspraak.	I can't do Wednesday, I have an appointment then.
+d	25	57d5a387df4a742b	Donderdag dan?	Thursday then?
+d	25	88f26623a82b633e	Donderdag is perfect. Ik zal mijn drumcomputer meenemen.	Thursday is perfect. I'll bring my drum machine.
+d	25	ebbce3ae82614771	Top. Ik zet het meteen in mijn agenda.	Great. I'll put it in my calendar right away.
+d	25	62f76aa1856c9cad	Tot donderdag!	See you Thursday!
+w	26	d9dd131d436d1ebe	het ontwerp	design
+w	26	592863c609133b2b	ontwerpen	to design
+w	26	1340c95f919a194f	de letter	letter
+w	26	b4e0a8891b49061d	het lettertype	typeface, font
+w	26	abeed62b03455076	het raster	grid
+w	26	b71496dfb6d4b1c5	de poster	poster
+w	26	8f2b8be8f0ae7ba4	de lijn	line
+w	26	6905f2d5bba4b609	het vlak	plane, flat area
+w	26	2de9424eacb2671c	strak	sleek, tight, clean
+w	26	6bdf6b13d7f46120	eenvoudig	simple
+w	26	aa479a2d026b5269	leesbaar	legible
+w	26	613fdc711ee35051	de drukkerij	printing house
+w	26	d28494409b41831f	de stoel	chair
+w	26	1db0a4cbf90eac53	de tentoonstelling	exhibition
+w	26	c3ccebb58dcb198a	opvallen	to stand out
+s	26	656d42579546cf36	Crouwel is de ontwerper die het New Alphabet heeft gemaakt.	Crouwel is the designer who made the New Alphabet.
+s	26	f5b47e1b377a96cd	Dit is het lettertype dat ik voor mijn poster gebruik.	This is the typeface I'm using for my poster.
+s	26	819cf24a5b0fac7d	De stoel die Rietveld ontwierp, is rood en blauw.	The chair that Rietveld designed is red and blue.
+s	26	0b2ed5bee060c775	Het raster dat je hier ziet, is heel strak.	The grid you see here is very tight.
+s	26	3493372d3e2fe022	Ik zoek een lettertype dat goed leesbaar is.	I'm looking for a typeface that is very legible.
+s	26	87d0ca213bfe865d	Wie is de man die daar bij de tentoonstelling staat?	Who is the man standing over there by the exhibition?
+s	26	8dbab0f3ebff4466	Het museum dat ik het mooiste vind, is het Stedelijk.	The museum I find the most beautiful is the Stedelijk.
+s	26	09d6b4b2e754388f	De boeken die deze drukkerij maakt, zijn prachtig.	The books this printing house makes are beautiful.
+s	26	7cea1f571596810d	Een goed ontwerp is eenvoudig en valt toch op.	A good design is simple and still stands out.
+d	26	e1b4f6fa9959bf39	Welk lettertype is dat op je poster?	Which typeface is that on your poster?
+d	26	c19f55163a91c629	Dat is een lettertype dat ik zelf heb ontworpen.	That's a typeface I designed myself.
+d	26	e6a0338716038f31	Echt? Het lijkt een beetje op het werk van Crouwel.	Really? It looks a bit like Crouwel's work.
+d	26	358a8fffe9921c4b	Klopt, hij is de ontwerper die mij het meest inspireert.	Right, he's the designer who inspires me most.
+d	26	d8d380212fc41b31	De letters die je gebruikt, zijn heel strak.	The letters you use are very clean.
+d	26	bb2d219cc7619d74	Ja, alles staat op een raster van vijf bij vijf.	Yes, everything sits on a five-by-five grid.
+d	26	09076842cf7eaffe	Is het ook goed leesbaar?	Is it legible too?
+d	26	dbca8ed4ecc8f760	Niet altijd, maar het valt wel op!	Not always, but it does stand out!
+w	27	a311e18cf6bfd40d	blij	happy, glad
+w	27	38550ac5c8cdd4df	verdrietig	sad
+w	27	61c978b3736b1e38	boos	angry
+w	27	d20ea4d784784d65	bang	afraid
+w	27	25240561308bddf7	zenuwachtig	nervous
+w	27	105f07941a9651f0	trots	proud
+w	27	17acb7e9279d7d25	jaloers	jealous
+w	27	1fc9ee9bd484a269	teleurgesteld	disappointed
+w	27	488b86302785ff56	eenzaam	lonely
+w	27	6bf6f3e6a3c61047	rustig	calm, quiet
+w	27	fe0ec14b46eba865	enthousiast	enthusiastic, excited
+w	27	f8fe191ea426305f	zich zorgen maken	to worry
+w	27	dc84f91868316de3	houden van	to love, to like
+w	27	b5adbcabe3697d1b	denken aan	to think of/about
+w	27	2d0326cd83b75b66	praten over	to talk about
+s	27	00997f984a481028	Ik ben een beetje zenuwachtig voor mijn eerste optreden.	I'm a bit nervous about my first gig.
+s	27	cf2b2827345aaa8e	Maak je geen zorgen, het komt wel goed.	Don't worry, it'll be fine.
+s	27	cab27fb7dd4318df	Ik ben er heel trots op.	I'm very proud of it.
+s	27	dce067183ea1668e	Ik denk er vaak aan.	I often think about it.
+s	27	323384985a0cd917	Wil je erover praten?	Do you want to talk about it?
+s	27	74fbc2f3b1175f6c	Ik werk er elke dag mee.	I work with it every day.
+s	27	3a4dc0c6f8d25138	Waar ben je bang voor?	What are you afraid of?
+s	27	604855e19b28e427	Waar denk je aan?	What are you thinking about?
+s	27	5bedeca27b140e13	Hij is boos omdat zijn synthesizer kapot is.	He's angry because his synthesizer is broken.
+s	27	6f5aaa84ae29daf0	Zij houdt van minimal, maar ik houd meer van microhouse.	She loves minimal, but I prefer microhouse.
+d	27	dc93c8f7921f14af	Je kijkt zo verdrietig. Wat is er?	You look so sad. What's wrong?
+d	27	0195a74b79250f45	Mijn laptop is gecrasht en mijn project is weg.	My laptop crashed and my project is gone.
+d	27	986bd8385a0b6ec8	O nee! Wil je erover praten?	Oh no! Do you want to talk about it?
+d	27	84934c4fd4c57fef	Ik ben vooral boos op mezelf. Ik had geen back-up.	I'm mostly angry at myself. I had no backup.
+d	27	f84fea6fcd895874	Dat gevoel ken ik. Maak je geen zorgen, we zoeken het samen uit.	I know that feeling. Don't worry, we'll figure it out together.
+d	27	79f10383c1b74e4e	Dank je. Ik ben er echt kapot van.	Thanks. I'm really devastated by it.
+d	27	f2d9978efd8ad5d4	Kom, we drinken eerst een kop thee.	Come on, let's have a cup of tea first.
+d	27	ebac3ffb2af076cc	Goed idee. Daar word ik altijd rustig van.	Good idea. That always calms me down.
+w	28	93b002d5a3f11c31	het water	water
+w	28	9212623534c80cf0	de zee	sea
+w	28	9e2c6900d36634f8	de dijk	dike
+w	28	440ed97fffa48e0f	de polder	polder (reclaimed land)
+w	28	eb9871f85c73046e	de molen	windmill, mill
+w	28	0e0cb6d42424fa0a	het gemaal	pumping station
+w	28	8dafce15bb9bfdaf	de storm	storm
+w	28	94d87b1b8f6933f0	de rivier	river
+w	28	6956dba4eafa807a	de sluis	(canal) lock
+w	28	7a3673a662ec3606	het zeeniveau	sea level
+w	28	4f15cb0f412ac533	overstromen	to flood
+w	28	58b4a5242f4a62b8	droog	dry
+w	28	e5826ef4d2e93659	bouwen	to build
+w	28	8870ac478eaa741c	beschermen	to protect
+w	28	8769ecde7bbb59b1	worden	to become; passive helper
+s	28	ef767c220480e352	Een groot deel van Nederland ligt onder het zeeniveau.	A large part of the Netherlands lies below sea level.
+s	28	23e5e14aceaeca98	De dijken worden elk jaar gecontroleerd.	The dikes are inspected every year.
+s	28	8aa72233b547b6f0	Het land wordt door dijken tegen de zee beschermd.	The land is protected against the sea by dikes.
+s	28	961d9cd1bf223da7	Vroeger werd het water met molens weggepompt.	In the past the water was pumped away with windmills.
+s	28	515888483a546aba	Deze polder werd in de zeventiende eeuw drooggelegd.	This polder was drained in the seventeenth century.
+s	28	22b4359fe3c83c6f	Die molen is in 1740 gebouwd.	That windmill was built in 1740.
+s	28	f5f6ad0465367f65	De sluis wordt om acht uur geopend.	The lock is opened at eight o'clock.
+s	28	9fbabefccb292220	Er wordt hier veel gefietst, ook bij harde wind.	People cycle a lot here, even in strong wind.
+s	28	e7c192632606c94d	Er wordt gezegd dat de wind altijd van voren komt.	It's said that the wind always comes from the front.
+d	28	38c9e9217c61b686	Wat is dat grote gebouw bij het water?	What's that big building by the water?
+d	28	8fc241e22dfb8130	Dat is een gemaal. Daar wordt het water uit de polder gepompt.	That's a pumping station. The water is pumped out of the polder there.
+d	28	b3abd29a69845e27	Gebeurt dat automatisch?	Does that happen automatically?
+d	28	819f2dab18c3b954	Ja, tegenwoordig wordt alles met computers geregeld.	Yes, nowadays everything is controlled by computers.
+d	28	ca7968610f110667	En vroeger?	And in the past?
+d	28	980e86ba6157113d	Vroeger werd het werk door windmolens gedaan.	In the past the work was done by windmills.
+d	28	37f252f3448c5f21	Dus zonder pompen zou dit hele land onder water staan?	So without pumps this whole country would be under water?
+d	28	0b1b75cec16818f8	Precies. Wij wonen eigenlijk op de bodem van de zee.	Exactly. We actually live on the bottom of the sea.
+w	29	c2e4f866858eb92f	de telefoon	phone
+w	29	a936b872a1d91463	het bericht	message
+w	29	769d15f52c40ca17	appen	to message (WhatsApp)
+w	29	618b7ba873317d4a	sturen	to send
+w	29	2e1cf11696f0ab2b	de link	link
+w	29	79091a87bc0a5964	delen	to share
+w	29	a289d3142934f04f	volgen	to follow
+w	29	2b312c3ea39df128	downloaden	to download
+w	29	b69bf391dce671f6	het wachtwoord	password
+w	29	7618a1a3fd55c4e2	de oplader	charger
+w	29	26a7758d85413c80	opladen	to charge
+w	29	78e3eda5f849e194	leeg	empty, dead (battery)
+w	29	51e683a875e41b19	het scherm	screen
+w	29	fb0ebbb8cfa1f554	het nieuws	the news
+w	29	a6b3b36b357d3053	de podcast	podcast
+w	29	0f0e959cf203b836	online	online
+s	29	2fadc160bb885783	Er staat een nieuwe video van Dekmantel online.	There's a new Dekmantel video online.
+s	29	8cff3d0f0fe0da25	Ik app je straks de link.	I'll message you the link in a bit.
+s	29	27e9bff5f9418133	Ik heb geen oplader. Heb jij er een?	I don't have a charger. Do you have one?
+s	29	c73966e38fa9d86f	Ik heb er vandaag al twintig gekregen.	I've already received twenty of them today.
+s	29	66685f39d04b40ba	Ik woon er al twee jaar.	I've lived there for two years.
+s	29	1c376e6f7a4f7c75	Er zijn veel podcasts over muziekproductie.	There are lots of podcasts about music production.
+s	29	8d4089cc4a92ca04	Mijn scherm is kapot, dus ik kan er niets mee.	My screen is broken, so I can't do anything with it.
+s	29	774f08f095e2db45	Er wordt online veel over haar nieuwe mix gepraat.	People are talking a lot about her new mix online.
+s	29	f68c0e70e9b885ec	Mag ik deze foto delen?	May I share this photo?
+d	29	459c31197e7a75b1	Heb je mijn bericht gezien?	Did you see my message?
+d	29	aef5956c4e2779f4	Nee, mijn telefoon is leeg. Heb jij een oplader?	No, my phone is dead. Do you have a charger?
+d	29	0e443174a109f129	Ja, ik heb er twee. Hier.	Yes, I have two. Here.
+d	29	acda592ac6f5fce5	Dank je. O, er staan wel tien berichten van jou!	Thanks. Oh, there are like ten messages from you!
+d	29	33c4895a1c5924d8	Ja, ik wilde je de link van die nieuwe podcast sturen.	Yes, I wanted to send you the link to that new podcast.
+d	29	3cf1a4f9c476200b	Over modulaire synths? Daar heb ik al over gehoord.	About modular synths? I've heard about that already.
+d	29	98d672537c4c506e	Er zit een interview in met iemand van STEIM.	There's an interview in it with someone from STEIM.
+d	29	431f1fa0e8ae4742	Gaaf, ik luister er vanavond naar.	Cool, I'll listen to it tonight.
+w	30	081851c8b9dc7bbf	de mening	opinion
+w	30	6ce9124a389dc544	vinden	to think (opinion), to find
+w	30	5feb84d2b300bc8e	volgens mij	in my opinion, I think
+w	30	478c65ac09223dec	het eens zijn	to agree
+w	30	986ea7e966fe0897	het oneens zijn	to disagree
+w	30	5639cc4eedda4360	gelijk hebben	to be right
+w	30	508c018e0223cc01	eigenlijk	actually
+w	30	19a19bc0db92fd76	hoewel	although
+w	30	b1264d3cc905aeef	terwijl	while, whereas
+w	30	1eb3047d7b472bbb	daarom	that's why, therefore
+w	30	aebfafee5111d64f	juist	precisely, actually (contrary)
+w	30	09a382e20da57763	overdreven	exaggerated, over the top
+w	30	692177b8af4a7c5b	eerlijk gezegd	honestly, to be honest
+w	30	84983422e2f52876	het argument	argument (reason)
+w	30	83a870379d90fe1c	de discussie	discussion, debate
+w	30	451d47375cca2838	overtuigen	to convince
+s	30	27b735f9d4d81cdb	Ik vind dat techno in Rotterdam harder klinkt dan in Amsterdam.	I think techno in Rotterdam sounds harder than in Amsterdam.
+s	30	5f8f5407827b5344	Volgens mij heb je gelijk.	I think you're right.
+s	30	4630610517895943	Ik ben het helemaal met je eens.	I completely agree with you.
+s	30	5a12138cf3d89160	Ik ben het niet met je eens, want het is veel te duur.	I don't agree with you, because it's far too expensive.
+s	30	d1783e82beffe386	Hoewel het regent, gaan we toch naar het festival.	Although it's raining, we're still going to the festival.
+s	30	d1d328edb36cfece	Hij maakt muziek terwijl hij naar het nieuws luistert.	He makes music while he listens to the news.
+s	30	70059f6404ddabba	Terwijl jij de mix maakt, ontwerp ik de hoes.	While you make the mix, I'll design the cover.
+s	30	130e33962c018b98	Eerlijk gezegd vind ik die plug-in een beetje overdreven.	Honestly, I find that plug-in a bit over the top.
+s	30	2e32de55053af053	Je hebt me overtuigd, daarom doen we het zo.	You've convinced me, that's why we'll do it this way.
+s	30	a02e51bdfd14c7db	Wat vind jij van die nieuwe plaat?	What do you think of that new record?
+d	30	b2e1be6304cfec13	Wat vind jij van vinyl? Is het beter dan digitaal?	What do you think of vinyl? Is it better than digital?
+d	30	398588f2b9a23120	Eerlijk gezegd vind ik dat een beetje overdreven.	Honestly I find that a bit exaggerated.
+d	30	48cef8f47ccb2167	Echt? Volgens mij klinkt vinyl veel warmer.	Really? I think vinyl sounds much warmer.
+d	30	db105bea0e6efbda	Hoewel ik dat snap, hoor ik in een club geen verschil.	Although I get that, I don't hear any difference in a club.
+d	30	916b6fbeb376bc32	Daar ben ik het niet mee eens. Je voelt het juist in een club!	I don't agree with that. It's exactly in a club that you feel it!
+d	30	ffdb1e96e62b73c9	Misschien. Maar terwijl jij platen sjouwt, neem ik gewoon een USB-stick mee.	Maybe. But while you're lugging records, I just bring a USB stick.
+d	30	02c1b561ef3c1148	Haha, daar heb je wel gelijk in.	Haha, you've got a point there.
+d	30	dbf9fcae0adcd20f	Laten we afspreken dat we het oneens zijn.	Let's agree to disagree.
+w	31	a6868a4e49dde4de	de geschiedenis	history
+w	31	b7a69e22acb95229	het laboratorium	laboratory
+w	31	2ec0fd84899159e4	de uitvinding	invention
+w	31	43e9b3251073cd61	uitvinden	to invent
+w	31	0aaa9ad9377d7005	ontdekken	to discover
+w	31	4bb68bd4b30d274b	experimenteren	to experiment
+w	31	15192d649adf5ef1	de componist	composer
+w	31	36f9fe71b7c54aed	de magneetband	magnetic tape
+w	31	820da9a88ce612f1	elektronisch	electronic
+w	31	7b1dd2dac8b75de3	het instrument	instrument
+w	31	6ec1c8842116792f	de cassette	cassette
+w	31	12a9282ae9e783b9	beroemd	famous
+w	31	98efee15330d9f9f	de eeuw	century
+w	31	1152c89b76f57081	toen	then; when (one past moment)
+w	31	05a82db6b6d01f57	nadat	after (conjunction)
+w	31	facbf261a342c485	voordat	before (conjunction)
+s	31	5499a8758fe6296d	Raaijmakers werkte in de jaren vijftig in het Natlab van Philips.	Raaijmakers worked at the Philips Natlab in the fifties.
+s	31	f0fd5c8995e57b82	In 1963 presenteerde Philips de eerste cassette.	In 1963 Philips presented the first cassette.
+s	31	c2c44f02652fe51b	Toen ik aankwam, was het concert al begonnen.	When I arrived, the concert had already started.
+s	31	d03fdc5cbba678d2	Nadat ze de synthesizer had gebouwd, nam ze haar eerste plaat op.	After she had built the synthesizer, she recorded her first record.
+s	31	1ac568c5f1635d5a	Ik had nog nooit zo'n vreemd instrument gezien.	I had never seen such a strange instrument.
+s	31	e76f9b26134733ed	Hadden jullie al eens van STEIM gehoord?	Had you ever heard of STEIM before?
+s	31	46b166147437be92	Voordat de computer bestond, werd muziek op band geknipt en geplakt.	Before the computer existed, music was cut and spliced on tape.
+s	31	5298597d1d06d249	Het Instituut voor Sonologie zat eerst in Utrecht en later in Den Haag.	The Institute of Sonology was first in Utrecht and later in The Hague.
+s	31	3c1cd8452cf22230	We waren net vertrokken toen het begon te regenen.	We had just left when it started to rain.
+d	31	daf6ed2db725ee74	Wist je dat Philips in de jaren vijftig al elektronische muziek maakte?	Did you know Philips was already making electronic music in the fifties?
+d	31	f89593c54a159fe2	Nee, dat had ik nooit geweten!	No, I'd never known that!
+d	31	3a0fffbf8ba52ac7	In het Natlab in Eindhoven. Tom Dissevelt en Dick Raaijmakers werkten daar.	At the Natlab in Eindhoven. Tom Dissevelt and Dick Raaijmakers worked there.
+d	31	5fa1f71a39a2d6af	Hoe maakten ze die geluiden toen?	How did they make those sounds back then?
+d	31	978eeaefd634daf8	Met oscillatoren en magneetband. Ze knipten de band en plakten hem weer aan elkaar.	With oscillators and magnetic tape. They cut the tape and stuck it back together.
+d	31	c5410cdf36880460	Wauw. En wat gebeurde er daarna?	Wow. And what happened after that?
+d	31	3b0726d8b7fcbf5b	Nadat de studio was gesloten, ging veel apparatuur naar Utrecht.	After the studio had closed, a lot of the equipment went to Utrecht.
+d	31	7b3b291e25718133	Ik had geen idee dat Nederland zo'n rijke geschiedenis had.	I had no idea the Netherlands had such a rich history.
+w	32	55b25580023bfaaa	zich voorstellen	to imagine
+w	32	faf4b78e69d0accd	zou / zouden	would
+w	32	879c2c0349136639	als	if, when
+w	32	64debd6a3269c863	stel dat	suppose that
+w	32	81642862df706271	de wens	wish
+w	32	af23cddafcb44238	wensen	to wish
+w	32	81b646263474e204	rijk	rich
+w	32	6de5d9fb7c335856	winnen	to win
+w	32	66eb191597a3aadd	de loterij	lottery
+w	32	d75798d413beaec2	reizen	to travel
+w	32	8f79f11f407b3107	het geluk	luck, happiness
+w	32	9985b12dcb1ac14d	liever	rather, preferably
+w	32	1659239ce7382677	anders	otherwise; different
+w	32	8dbe76eb4063af8d	het eiland	island
+w	32	6344acbb8ac3b755	waarschijnlijk	probably
+s	32	692aa27334780cfa	Als ik rijk was, zou ik een oud Buchla-systeem kopen.	If I were rich, I would buy an old Buchla system.
+s	32	139683df06442497	Wat zou jij doen als je de loterij won?	What would you do if you won the lottery?
+s	32	50ec8cc17e6494d5	Ik zou graag een jaar in Amsterdam willen wonen.	I would like to live in Amsterdam for a year.
+s	32	b41ecb355563f424	Stel je voor dat je een eigen festival hebt.	Imagine that you have your own festival.
+s	32	a6dfdc3d1ebbab0d	Zou je me even kunnen helpen?	Could you help me for a moment?
+s	32	a85f29becdffc09c	Als het morgen mooi weer is, gaan we naar het strand.	If the weather is nice tomorrow, we'll go to the beach.
+s	32	36f041b985842bee	Ik zou liever thuis blijven, want ik ben moe.	I'd rather stay home, because I'm tired.
+s	32	ca49629669540097	Stel dat de stroom uitvalt, wat doen we dan?	Suppose the power goes out, what do we do then?
+s	32	6232978598216351	Als ik jou was, zou ik eerst slapen.	If I were you, I'd sleep first.
+s	32	6e0c90215fbd3a18	Hij zou om acht uur komen, maar hij is er nog niet.	He was supposed to come at eight, but he isn't here yet.
+d	32	d7114e0816c9f88e	Stel je voor: je mag één instrument kiezen. Welk instrument zou je nemen?	Imagine: you can choose one instrument. Which one would you take?
+d	32	5fed6f4b44d16ab4	Moeilijk! Ik zou waarschijnlijk een grote modulaire synth nemen.	Tough! I'd probably take a big modular synth.
+d	32	2673f8c31e6f6c1e	En als je maar één module mocht hebben?	And if you could only have one module?
+d	32	fbda2dae86cda08d	Dan zou ik een goede oscillator kiezen. En jij?	Then I'd choose a good oscillator. And you?
+d	32	d9d2ba34b11cc10d	Ik zou liever een sampler hebben. Daarmee kun je alles maken.	I'd rather have a sampler. You can make anything with it.
+d	32	8a80a91db5ee2b24	Als ik jou was, zou ik er ook een goede koptelefoon bij vragen.	If I were you, I'd ask for good headphones with it too.
+d	32	6b20515542d7c8e2	Haha, dat zijn twee dingen!	Haha, that's two things!
+d	32	56cbfc4f9b1667c0	Zou het niet mooi zijn als alles gratis was?	Wouldn't it be nice if everything were free?
+w	33	51a2e375cc89741e	de regel	rule
+w	33	9bf8177068f8fc1d	het advies	advice
+w	33	10a8f9d2c45d2dac	verboden	forbidden
+w	33	df54ed75544396e5	toegestaan	allowed
+w	33	309bb80331c5988a	mogen	to be allowed to, may
+w	33	8b1c570936c766d3	hoeven	to need to
+w	33	3c5f74d921786b1c	opletten	to pay attention
+w	33	9cff8a5037690032	vergeten	to forget
+w	33	93dd5d490fbe2a6c	het fietspad	bike lane
+w	33	c93f50fd4bc456aa	de stoep	pavement, sidewalk
+w	33	ede9910694fd02f5	het licht	light
+w	33	5dbbc96aec4e48c0	zachtjes	quietly, softly
+w	33	28d45268114966e8	voorzichtig	careful
+w	33	0275149dd3e34467	de buren	neighbours
+w	33	4c685c056d2af1bd	even	just, for a moment (softener)
+s	33	dca7c0fdfea5d7a3	Let op! Hier mag je niet fietsen.	Watch out! You're not allowed to cycle here.
+s	33	16d4bb872e503c7a	Doe je licht aan, het is al donker.	Turn your light on, it's already dark.
+s	33	e09a87569e4bfbfa	Je hoeft niet te betalen, het concert is gratis.	You don't have to pay, the concert is free.
+s	33	66c17c9c08f5c6da	Je hoeft geen kaartje te kopen.	You don't need to buy a ticket.
+s	33	30dd41e4b83caf15	Vergeet je oordopjes niet!	Don't forget your earplugs!
+s	33	8def3a85aada8d95	Zet de muziek na tien uur wat zachter, anders klagen de buren.	Turn the music down a bit after ten, otherwise the neighbours complain.
+s	33	50b30c8e22e4e1fb	Kom even binnen.	Come on in for a moment.
+s	33	592e277d37e50346	Fietsen op de stoep is verboden.	Cycling on the pavement is forbidden.
+s	33	98e9bf33e1e2629a	Wees voorzichtig met die kabels.	Be careful with those cables.
+s	33	1e703a7695d8f268	Moet ik me aanmelden? Nee, dat hoeft niet.	Do I have to sign up? No, that's not necessary.
+d	33	275947dd2fc01292	Welkom in de studio. Ik vertel je even de regels.	Welcome to the studio. Let me quickly tell you the rules.
+d	33	aee2af1d1a25ba19	Prima. Wat moet ik weten?	Fine. What do I need to know?
+d	33	51046968522ae6a0	Zet altijd eerst de mixer aan en pas daarna de speakers.	Always switch on the mixer first and only then the speakers.
+d	33	01c3bdabef05d225	Waarom?	Why?
+d	33	47b3886b7974bc98	Anders hoor je een harde knal. Dat is slecht voor de speakers.	Otherwise you hear a loud pop. That's bad for the speakers.
+d	33	7981e9f8cd35d24d	Mag ik hier eten?	Can I eat here?
+d	33	1c89c149a8816731	Liever niet. Drinken mag, maar zet je glas niet op de synth!	Rather not. Drinking is fine, but don't put your glass on the synth!
+d	33	007647ffbc866483	Moet ik betalen voor de kabels?	Do I have to pay for the cables?
+d	33	8c832cb0b3b9f0c3	Nee, dat hoeft niet. Neem maar wat je nodig hebt.	No, no need. Just take what you need.
+w	34	891720d7b3724f29	appeltje-eitje	piece of cake (easy)
+w	34	6be3184292c4a3e5	nu komt de aap uit de mouw	now the truth comes out
+w	34	d2a80cb2120524c4	met de deur in huis vallen	to get straight to the point
+w	34	7ce911c129338d2f	het regent pijpenstelen	it's raining cats and dogs
+w	34	54b7a74440b4b235	de kat uit de boom kijken	to wait and see
+w	34	a20fc2dbc114b28b	tot in de puntjes	down to the last detail
+w	34	7bb5041a64868beb	door de mand vallen	to be found out
+w	34	a03745bc1b9a0e5a	uit je dak gaan	to go wild (party)
+w	34	65e785c17d13a901	iemand een oor aannaaien	to fool someone
+w	34	1d4563f0482726a9	lekker	nice, tasty, pleasant (all-purpose)
+w	34	bd2f52e6ee8d0a06	de moeite waard	worth it
+w	34	370c7a6d7f93a1e5	om ... te	in order to
+w	34	d2329fc04d89543f	proberen te	to try to
+w	34	58a7ebe5e256f2e9	beloven te	to promise to
+w	34	326b79ca11078bd0	zin hebben om te	to feel like (doing)
+w	34	9b8a0cca680dd35a	bijkomen	to recover, catch your breath
+s	34	f104666628bdf0c4	Die nieuwe patch maken? Appeltje-eitje!	Making that new patch? Piece of cake!
+s	34	160c9fb0d2f27346	Ik ga naar Den Haag om sonologie te studeren.	I'm going to The Hague to study sonology.
+s	34	121d9c14c71f3ddc	Ik heb geen zin om vandaag te werken.	I don't feel like working today.
+s	34	7c64761efce598c5	Het regent pijpenstelen, dus we blijven binnen.	It's pouring, so we're staying inside.
+s	34	4ddfaaa687374939	Op het feest ging iedereen helemaal uit zijn dak.	At the party everyone went completely wild.
+s	34	97eccdb9fe5f8063	Ik probeer elke dag Nederlands te spreken.	I try to speak Dutch every day.
+s	34	6e5c685e4d1a758b	Hij heeft zijn set tot in de puntjes voorbereid.	He prepared his set down to the last detail.
+s	34	9e34541dcff857f5	Ik val maar met de deur in huis: ik heb je hulp nodig.	I'll get straight to the point: I need your help.
+s	34	0ced9c38e1f5889c	Ze is vergeten haar platen mee te nemen.	She forgot to bring her records.
+s	34	13f1bf0c6877dbb9	Het is de moeite waard om naar dat museum te gaan.	It's worth going to that museum.
+d	34	3ba223b65ade615e	Hoe was het feest gisteren?	How was the party yesterday?
+d	34	0f538f5e87b55487	Geweldig! Iedereen ging uit zijn dak.	Amazing! Everyone went wild.
+d	34	17ffb305630e36e7	En jouw set? Was het moeilijk?	And your set? Was it hard?
+d	34	57bdb795ae640f31	Appeltje-eitje. Ik had alles tot in de puntjes voorbereid.	Piece of cake. I'd prepared everything down to the last detail.
+d	34	fe7cb78256c2ceef	Zeker weten? Je klonk vanochtend heel moe.	Are you sure? You sounded very tired this morning.
+d	34	82b597f2d718b342	Nou, nu komt de aap uit de mouw: ik ben om zes uur naar huis gegaan.	Well, the truth comes out: I went home at six.
+d	34	a3f5bafd197ace6b	Haha! Dan heb je vandaag zeker geen zin om te werken.	Haha! Then you surely don't feel like working today.
+d	34	219aa3c184f817a5	Klopt. Ik ga lekker op de bank liggen om bij te komen.	Right. I'm going to lie on the couch to recover.
+w	35	5664c1cf76914f5f	Vlaanderen	Flanders
+w	35	c6e63df84489c764	Vlaams	Flemish
+w	35	6a0a94834690ae64	de Vlaming	Flemish person
+w	35	b3e78ee9174c2729	het accent	accent
+w	35	160099d465bb18e9	het dialect	dialect
+w	35	c7267cab168994fc	de streek	region, area
+w	35	6722984147c0aeb6	de uitspraak	pronunciation
+w	35	c747f88bb20eb878	de zachte g	the soft g (south, Flanders)
+w	35	47a24f540d6ac6ae	het verschil	difference
+w	35	70a50fe736e59e7a	gezellig	cosy, sociable, fun together
+w	35	8eb6f9394380446d	vertellen	to tell
+w	35	299e97b40bdbaef1	vragen of	to ask whether
+w	35	94c5826fd57c846b	beweren	to claim
+w	35	7e102471854a68db	schijnen	to seem
+w	35	da36a683d69eb1e1	verstaan	to hear/catch (words)
+s	35	e1c55ba6b8919032	In Vlaanderen spreken ze ook Nederlands, maar met een ander accent.	In Flanders they also speak Dutch, but with a different accent.
+s	35	ee6fbe4eea674d38	Hij zegt dat hij uit Antwerpen komt.	He says he comes from Antwerp.
+s	35	645e1ab2d979d76b	Ze vroeg of ik ook naar het festival kwam.	She asked whether I was coming to the festival too.
+s	35	62dd4cdd340cf55b	Mijn buurman vertelde dat hij vroeger in een band speelde.	My neighbour told me he used to play in a band.
+s	35	abdaa492c087baa3	Het schijnt dat ze in Limburg een zachte g hebben.	Apparently they have a soft g in Limburg.
+s	35	c53252dc36417a8c	Ze vroeg me waar ik Nederlands had geleerd.	She asked me where I had learned Dutch.
+s	35	4eddbd3d97324b9a	Vlamingen zeggen goesting als ze ergens zin in hebben.	Flemish people say goesting when they feel like something.
+s	35	118492f877d65306	Hij beweert dat Belgische frieten de beste zijn.	He claims Belgian fries are the best.
+s	35	5ea0ec960898027f	Ik versta niet altijd wat mijn Vlaamse vrienden zeggen.	I don't always catch what my Flemish friends say.
+d	35	e6a990a5c9031381	Waar kom jij vandaan? Je hebt zo'n leuk accent.	Where are you from? You have such a nice accent.
+d	35	63a968050176c9bd	Ik kom uit Gent, in Vlaanderen.	I'm from Ghent, in Flanders.
+d	35	dcb797bfb838ff6f	Wat zei je net? Ik verstond je niet helemaal.	What did you just say? I didn't quite catch you.
+d	35	d26f15b9157ada72	Ik zei dat ik goesting heb in een smoske.	I said I feel like a sandwich.
+d	35	eb2d65fd631f75b8	Een smoske? Wat is dat?	A smoske? What's that?
+d	35	41c10f19be3fbfca	Een broodje! Amai, jullie Nederlanders kennen ook niks.	A sandwich! Wow, you Dutch don't know anything.
+d	35	7dc7ac7540f7a145	Mijn vriendin vroeg of jullie echt elke dag frieten eten.	My friend asked whether you really eat fries every day.
+d	35	42f1d2380b944050	Zeg maar tegen haar dat dat helemaal waar is!	Just tell her that's completely true!
+w	36	bc807b0d532bc6b3	het verhaal	story
+w	36	6fdedb355b6bf0d3	de ervaring	experience
+w	36	d4580a3e924116c5	eerst	first
+w	36	3afe9704f7504300	daarna	after that
+w	36	1a8b840cf0cba556	vervolgens	then, subsequently
+w	36	43d96956d84f4e07	uiteindelijk	eventually, in the end
+w	36	a7db6acb7589e33e	ten slotte	finally, lastly
+w	36	ade84531a2a508fa	bovendien	moreover, besides
+w	36	b8ae065427470e80	toch	still, nevertheless
+w	36	eacea62e7f80b2db	namelijk	you see, namely
+w	36	6c1bb702b36da496	daardoor	because of that
+w	36	aa8908ad1517bcce	ondanks	despite
+w	36	82bbbc0f634029cc	sindsdien	since then
+w	36	9539eed75e910eaf	zodat	so that
+w	36	6c55ac0aa0b9b831	kortom	in short
+w	36	e6b8f4d6116d274a	terugkijken	to look back
+s	36	a7a3cad6fcbdc26c	Eerst studeerde ik grafisch ontwerp, daarna begon ik muziek te maken.	First I studied graphic design, then I started making music.
+s	36	fb0d28fa13c4a910	Ik kwam naar Nederland omdat ik op Sonology wilde studeren.	I came to the Netherlands because I wanted to study at Sonology.
+s	36	27a252110060e9d1	Uiteindelijk heb ik een kamer in Den Haag gevonden.	Eventually I found a room in The Hague.
+s	36	840ea6bfb7143cbd	Ik spreek nu goed Nederlands, ik oefen namelijk elke dag.	I speak good Dutch now, you see, I practise every day.
+s	36	d56d19931d77c322	Ondanks de regen fiets ik overal naartoe.	Despite the rain I cycle everywhere.
+s	36	1aaf38d045d9b2ff	Bovendien heb ik veel nieuwe vrienden gemaakt.	Besides, I've made lots of new friends.
+s	36	9869458e755cc20d	Sindsdien draai ik elke maand in een kleine club.	Since then I've been DJing in a small club every month.
+s	36	6ef6bc84708912b2	Ik schrijf mijn dromen op, zodat ik ze niet vergeet.	I write down my dreams so that I don't forget them.
+s	36	87c0c88987840814	Kortom, het was een lange weg, maar het was de moeite waard.	In short, it was a long road, but it was worth it.
+s	36	1c036b1dba857071	Als ik terugkijk, ben ik trots op wat ik heb geleerd.	When I look back, I'm proud of what I've learned.
+d	36	dfc7d254d82d5fb9	Welkom bij de radio! Vertel eens, hoe ben je in Nederland terechtgekomen?	Welcome to the radio! Tell us, how did you end up in the Netherlands?
+d	36	58a01861cacab45a	Eerst kwam ik hier voor een festival, en ik werd meteen verliefd op de stad.	First I came here for a festival, and I fell in love with the city right away.
+d	36	ce450c8fda8ecd8e	En daarna?	And after that?
+d	36	c1fa66556e8013bb	Daarna ben ik teruggekomen om hier te studeren.	After that I came back to study here.
+d	36	1f1e328330ab2b83	Was het moeilijk om Nederlands te leren?	Was it hard to learn Dutch?
+d	36	ac665327970f1b8e	In het begin wel. De g is namelijk best lastig! Maar ik heb elke dag geoefend.	At first, yes. The g is pretty tricky, you see! But I practised every day.
+d	36	5f9702606f6d3354	Je spreekt het nu heel goed. Wat is je volgende plan?	You speak it very well now. What's your next plan?
+d	36	77961817b6491968	Ik ga een album maken over mijn dromen. Kortom, genoeg te doen!	I'm going to make an album about my dreams. In short, plenty to do!
+d	36	da8af54168c82338	Heel veel succes, en bedankt voor het gesprek!	Best of luck, and thanks for the conversation!
+d	36	ed103b00ae112d8c	Graag gedaan, het was heel gezellig.	My pleasure, it was really nice.
+w0	0	22b6b84dc7e1aa2c	man	man
+w0	0	13f07c4dc03c6e24	kat	cat
+w0	0	4e0ca54de06ef2e3	bal	ball
+w0	0	de3d902aa48919cd	maan	moon
+w0	0	e44195357887d93f	naam	name
+w0	0	1e3d971da6d4c658	kaas	cheese
+w0	0	4dff9d4de0645aef	bed	bed
+w0	0	b309a54d88e4530b	pen	pen
+w0	0	f063d84dabd8bfb4	wet	law
+w0	0	edafea544a83c656	been	leg
+w0	0	1f7c6ee2609bf6d3	twee	two
+w0	0	7fced44d6c15a0f4	zee	sea
+w0	0	e88cae4da7a31cbe	vis	fish
+w0	0	13d5684dc0258470	kip	chicken
+w0	0	6054e34deb0fd609	dit	this
+w0	0	28c0f4359f199a98	niet	not
+w0	0	f9a9ea65fbc198ec	drie	three
+w0	0	c93c2a54355bba36	bier	beer
+w0	0	b2f4ab4d88d20133	pot	pot
+w0	0	4ddd8a4de0475440	bos	forest
+w0	0	7fe3af4d6c27be1f	zon	sun
+w0	0	972536541984a8e0	boot	boat
+w0	0	ec3845d12a28bd40	rood	red
+w0	0	779d2f8ec7847766	zoon	son
+w0	0	4e358a4de091ca16	bus	bus
+w0	0	5ff5f94deabf66e7	dun	thin
+w0	0	1434734dc0762ba5	kus	kiss
+w0	0	4731602ae0441409	muur	wall
+w0	0	bc316df4631c4e6e	vuur	fire
+w0	0	de007c4da120e1dc	uur	hour
+w0	0	de2fc5d6fbd4fec3	de	the
+w0	0	f30e33363e4fe89c	lopen	to walk
+w0	0	d4f1ff7563c7d604	maken	to make
+w0	0	01dc294db5c873e8	ijs	ice cream
+w0	0	2e90a1faecaa2f24	wijn	wine
+w0	0	4d33274a94e53411	klein	small
+w0	0	e29419c1fada46be	trein	train
+w0	0	66bd2b00c39589e3	huis	house
+w0	0	de5f8a4da1718e2a	uit	out
+w0	0	0d5d45e2561e3c70	tuin	garden
+w0	0	349f004dd23056cc	oud	old
+w0	0	0be8281d9c290593	koud	cold
+w0	0	5e6575ed17024525	blauw	blue
+w0	0	07e93f358d025999	neus	nose
+w0	0	5760ba6630640e90	deur	door
+w0	0	82574324b912ec53	leuk	fun, nice
+w0	0	97112d541973f08b	boek	book
+w0	0	c682587dd0ce1ce7	goed	good
+w0	0	2287af4dc7ba2a1f	moe	tired
+w0	0	1d2dec7e01e83763	gaan	to go
+w0	0	a326fa4e68e699bc	acht	eight
+w0	0	10367f327b85b9bf	lachen	to laugh
+w0	0	70304388e73345e4	school	school
+w0	0	42a0dd8b5c29c898	schrijven	to write
+w0	0	7dee6cdff2624a7b	schip	ship
+w0	0	f070c84dabe32ee0	wat	what
+w0	0	245fd7a156aba097	water	water
+w0	0	f055d84dabcc8258	wit	white
+w0	0	ca47e7f3da44809d	vijf	five
+w0	0	28a01a9d8b057904	vader	father
+w0	0	de0dcdd6fbb825f5	ja	yes
+w0	0	09b6434dba003185	jij	you
+w0	0	391e1a12e4f785ca	jaar	year
+w0	0	4b93f7bdde55f0cd	groot	big
+w0	0	de3d742aa488ea39	maar	but
+w0	0	49a37801449472a7	hond	dog
+w0	0	f063c64dabd8a11e	web	web
+w0	0	ccf6f3714349957e	eten	to eat

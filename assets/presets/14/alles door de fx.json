@@ -1,0 +1,19 @@
+{
+ "name": "alles door de fx",
+ "params": {
+  "loop_on": 1,
+  "cloud_on": 1,
+  "cloud_density": 6,
+  "spraak_on": 1,
+  "trig": 1,
+  "loop_echo": 1,
+  "fx_src": 1,
+  "bits": 9,
+  "down": 3,
+  "dlymix": 0.3,
+  "dlyfb": 0.5,
+  "width": 0.7,
+  "revmix": 0.2,
+  "space": 0.1
+ }
+}

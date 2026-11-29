@@ -1,0 +1,10 @@
+{
+ "name": "zachte g",
+ "params": {
+  "g_on": 1,
+  "g_soft": 0.9,
+  "g_voice": 0.7,
+  "keys": 2,
+  "spraak_on": 0
+ }
+}

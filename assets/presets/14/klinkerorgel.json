@@ -1,0 +1,12 @@
+{
+ "name": "klinkerorgel",
+ "params": {
+  "spraak_on": 0,
+  "vowel_on": 1,
+  "vowel_src": 0,
+  "vowel_glide": 1,
+  "vowel_rate": 0.25,
+  "keys": 1,
+  "space": 0.4
+ }
+}
