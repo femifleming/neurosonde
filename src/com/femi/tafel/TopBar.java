@@ -88,18 +88,19 @@ public class TopBar extends TView {
         // left group: home, code + title, presets (shrinks to fit), → fx
         float x = Theme.px(10);
         if (onHome != null) {
-            rHome.set(x, top, x + Theme.px(56), bot);
-            chip(c, rHome, "‹ home", false);
+            rHome.set(x, top, x + Theme.px(44), bot);
+            chip(c, rHome, "‹", false);
             x = rHome.right + Theme.px(14);
         } else rHome.setEmpty();
         float tw = Math.max(tTitle.measureText(title), tCode.measureText(code));
         float fxW = onFx != null ? Theme.px(62) : 0;
         float room = rightEdge - x - fxW - Theme.px(20);
         String tt = title;
-        float titleRoom = onPreset != null ? Math.max(room - Theme.px(96), room * 0.62f) : room;
+        // the presets chip always shows (min 96 dp): the title gives way first
+        float titleRoom = onPreset != null ? room - Theme.px(104) : room;
         // shrink the title type before cutting it (24 -> 15 sp), then truncate as a last resort
         tTitle.setTextSize(Theme.px(24));
-        while (tTitle.measureText(title) > titleRoom && tTitle.getTextSize() > Theme.px(15)) tTitle.setTextSize(tTitle.getTextSize() - Theme.px(1));
+        while (tTitle.measureText(title) > titleRoom && tTitle.getTextSize() > Theme.px(13)) tTitle.setTextSize(tTitle.getTextSize() - Theme.px(1));
         tw = Math.max(tTitle.measureText(title), tCode.measureText(code));
         if (tw > titleRoom) { tt = fit(title, tTitle, titleRoom); tw = Math.max(tTitle.measureText(tt), tCode.measureText(code)); }
         c.drawText(code, x, Theme.px(18), tCode);
@@ -108,8 +109,8 @@ public class TopBar extends TView {
         if (onPreset != null) {
             String p = (preset.length() == 0 ? "presets" : lc(preset)) + " ▾";
             float avail = rightEdge - x - fxW - Theme.px(10);
-            float pw = Math.min(Math.max(tChip.measureText(p) + Theme.px(30), Theme.px(110)), avail);
-            if (pw > Theme.px(60)) {
+            float pw = Math.min(Math.max(tChip.measureText(p) + Theme.px(30), Theme.px(110)), Math.max(avail, Theme.px(96)));
+            if (pw > Theme.px(40)) {
                 rPreset.set(x, top, x + pw, bot);
                 chip(c, rPreset, fit(p, tChip, pw - Theme.px(14)), false);
                 x = rPreset.right + Theme.px(8);
