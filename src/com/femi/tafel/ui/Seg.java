@@ -57,7 +57,8 @@ public class Seg extends TView {
             if (vertical) { l = 0; r = w; t = top + (h - top) * i / n + 2; b = top + (h - top) * (i + 1) / n - 2; }
             else { t = top + 2; b = h - 3; l = w * i / n + 2; r = w * (i + 1) / n - 2; }
             if (i == sel) skewFill(c, l, t, r, b, Math.min(0.35f, (r - l) / (b - t) * 0.1f), accent);
-            pValue.setColor(f.ink);
+            // the selected tab's text sits on the fill: pick its ink (the fill becomes ink on some fields)
+            pValue.setColor(i == sel ? Theme.inkFor(accent) : f.ink);
             centerText(c, fit(lc(items[i]), pValue, r - l - 6), (l + r) / 2, (t + b) / 2, pValue);
         }
     }

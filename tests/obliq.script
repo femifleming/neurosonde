@@ -1,0 +1,54 @@
+# play: keys, xy pad
+tap 150 720
+tap 420 720
+swipe 60 200 380 450 900
+swipe 200 700 800 700 1200
+shot host/out/shots/oq0.png
+# source
+tap 192 109
+sleep 1
+tap 450 760
+shot host/out/shots/oq1.png
+# polygon
+tap 320 109
+sleep 1
+swipe 600 220 900 220 600
+tap 450 760
+shot host/out/shots/oq2.png
+# odessa
+tap 448 109
+sleep 1
+tap 640 400
+tap 450 760
+shot host/out/shots/oq3.png
+# lester
+tap 576 109
+sleep 1
+tap 450 760
+shot host/out/shots/oq4.png
+# sampler: pick birds
+tap 704 109
+sleep 1
+tap 320 200
+tap 450 760
+shot host/out/shots/oq5.png
+# lfo
+tap 832 109
+sleep 1
+shot host/out/shots/oq6.png
+# matrix: lfo 1 -> resonance, drag up
+tap 960 109
+sleep 1
+swipe 178 182 178 120 500
+tap 450 760
+shot host/out/shots/oq7.png
+# swarm
+tap 1088 109
+sleep 2
+tap 450 760
+shot host/out/shots/oq8.png
+# fx
+tap 1216 109
+sleep 1
+tap 450 760
+shot host/out/shots/oq9.png

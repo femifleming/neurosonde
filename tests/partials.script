@@ -1,0 +1,27 @@
+# play page: notes, a glide swipe
+tap 150 720
+tap 400 720
+swipe 200 700 900 700 1500
+shot host/out/shots/pa0.png
+# timbre page: paint a, choose shape b = bell
+tap 224 109
+sleep 1
+swipe 50 200 700 330 800
+tap 830 590
+swipe 300 650 300 650 1200
+shot host/out/shots/pa1.png
+# filter page
+tap 373 109
+sleep 1
+tap 420 180
+swipe 300 740 800 740 900
+shot host/out/shots/pa2.png
+# resynth page
+tap 522 109
+sleep 1
+shot host/out/shots/pa3.png
+# env page
+tap 672 109
+sleep 1
+swipe 400 720 700 720 600
+shot host/out/shots/pa4.png

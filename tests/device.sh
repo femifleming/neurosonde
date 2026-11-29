@@ -22,11 +22,11 @@ if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
     case "$cmd" in
       \#*) ;;
       sleep) sleep "$a" ;;
-      tap) adb shell input tap "$a" "$b" ;;
-      swipe) adb shell input swipe "$a" "$b" "$c" "$d" "${e:-300}" ;;
-      text) adb shell input text "$a" ;;
-      key) adb shell input keyevent "$a" ;;
-      shot) adb shell screencap -p /sdcard/t.png; adb pull /sdcard/t.png "$a" >/dev/null 2>&1; sips -r 90 "$a" >/dev/null 2>&1 ;;
+      tap) adb shell input tap "$a" "$b" < /dev/null ;;
+      swipe) adb shell input swipe "$a" "$b" "$c" "$d" "${e:-300}" < /dev/null ;;
+      text) adb shell input text "$a" < /dev/null ;;
+      key) adb shell input keyevent "$a" < /dev/null ;;
+      shot) adb shell screencap -p /sdcard/t.png < /dev/null; adb pull /sdcard/t.png "$a" >/dev/null 2>&1; sips -r 90 "$a" >/dev/null 2>&1 ;;
     esac
   done 3< "$SCRIPT"
 fi
