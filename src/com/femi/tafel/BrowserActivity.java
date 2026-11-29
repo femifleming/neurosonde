@@ -90,6 +90,7 @@ public class BrowserActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "tafel");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap fav) { android.util.Log.i("tafel", "page started " + url); }
             @Override public void onPageFinished(WebView v, String url) { android.util.Log.i("tafel", "page finished " + url); urlBar.setText(url); scan(); }
             @Override public void onReceivedError(WebView v, int code, String desc, String url) { android.util.Log.w("tafel", "page error " + code + " " + desc + " " + url); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, String url) {
@@ -117,6 +118,7 @@ public class BrowserActivity extends Activity {
         web.requestFocus();
         String start = TafelApp.prefs.getString("browserHome", "https://somafm.com/");
         if (start == null || !start.startsWith("http")) start = "https://somafm.com/";
+        if (getIntent() != null && getIntent().getStringExtra("url") != null) start = getIntent().getStringExtra("url");
         go(start);
     }
 
@@ -181,6 +183,7 @@ public class BrowserActivity extends Activity {
         urlBar.setText(url);
         new Thread(new Runnable() { public void run() {
             String finalUrl = url, html = null, mime = "text/html", enc = "UTF-8";
+            android.util.Log.i("tafel", "loadPage start " + url);
             try {
                 for (int hop = 0; hop < 6; hop++) {
                     java.net.HttpURLConnection c = Net.open(finalUrl);
@@ -189,6 +192,7 @@ public class BrowserActivity extends Activity {
                     if (ck != null) c.setRequestProperty("Cookie", ck);
                     if (uaString != null) c.setRequestProperty("User-Agent", uaString);
                     int code = c.getResponseCode();
+                    android.util.Log.i("tafel", "loadPage " + code + " " + finalUrl);
                     java.util.List<String> set = c.getHeaderFields().get("Set-Cookie");
                     if (set != null) for (String sc : set) android.webkit.CookieManager.getInstance().setCookie(finalUrl, sc);
                     if (code >= 300 && code < 400 && c.getHeaderField("Location") != null) { finalUrl = new java.net.URL(new java.net.URL(finalUrl), c.getHeaderField("Location")).toString(); continue; }
@@ -212,10 +216,11 @@ public class BrowserActivity extends Activity {
                     html = bo.toString(enc);
                     break;
                 }
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 android.util.Log.w("tafel", "page fetch failed " + url + ": " + e);
                 html = "<html><body style='font-family:monospace;padding:2em'>could not open " + url + "<br>" + e + "</body></html>";
             }
+            android.util.Log.i("tafel", "loadPage got " + (html == null ? -1 : html.length()) + " chars " + mime);
             final String fu = finalUrl, fh = html, fm = mime, fe = enc;
             runOnUiThread(new Runnable() { public void run() {
                 if (push && current != null) history.add(current);

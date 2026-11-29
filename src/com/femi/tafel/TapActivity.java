@@ -41,6 +41,11 @@ public class TapActivity extends BaseActivity {
         if (u != null) playUrl(u, u.substring(u.lastIndexOf('/') + 1));
         if (i.getBooleanExtra("listen", false)) Tap.listen();
         if (i.getBooleanExtra("link", false)) Tap.useLink();
+        final String fu = i.getStringExtra("fetch");
+        if (fu != null) new Thread(new Runnable() { public void run() {
+            try { android.util.Log.i("tafel", "fetch ok " + fu + " " + Net.get(fu).length() + " chars"); }
+            catch (Exception e) { android.util.Log.w("tafel", "fetch FAILED " + fu, e); }
+        } }).start();
     }
 
     @Override public void build(Grid g) {
