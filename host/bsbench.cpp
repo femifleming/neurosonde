@@ -18,9 +18,9 @@ int main()
     auto run = [&](const char* label) {
         // warm up then time 400 blocks
         for (int b = 0; b < 200; ++b) { for (int i = 0; i < 512; ++i) inL[i] = inR[i] = 0.2f * r.bi(); m->process(inL, inR, oL, oR, 512); }
-        auto t0 = std::chrono::steady_clock::now();
+        std::clock_t c0 = std::clock();
         for (int b = 0; b < 400; ++b) { for (int i = 0; i < 512; ++i) inL[i] = inR[i] = 0.2f * r.bi(); m->process(inL, inR, oL, oR, 512); }
-        double us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count() / 400.0;
+        double us = (double)(std::clock() - c0) * 1e6 / CLOCKS_PER_SEC / 400.0;
         printf("%-28s %7.1f us/blk\n", label, us);
     };
     const char* mixes[] = { "sgmix", "psmix", "grmix", "rvmix" };

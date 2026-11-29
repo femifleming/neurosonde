@@ -1,0 +1,39 @@
+play http://ice1.somafm.com/groovesalad-128-mp3
+sleep 6
+shot tests/out/bs3-shop.png
+swipe 69 722 69 722 6000
+swipe 1209 722 1209 722 3000
+swipe 577 245 577 245 2000
+sleep 1
+shot tests/out/bs3-shop2.png
+tap 1044 123
+sleep 2
+shot tests/out/bs3-store.png
+tap 53 143
+sleep 1
+tap 890 730
+sleep 2
+shot tests/out/bs3-order.png
+tap 53 143
+sleep 1
+swipe 440 135 440 135 900
+sleep 2
+shot tests/out/bs3-sky.png
+tap 53 143
+sleep 1
+tap 666 722
+sleep 2
+swipe 120 450 500 300 600
+shot tests/out/bs3-chalk.png
+tap 53 143
+sleep 1
+tap 1044 166
+sleep 2
+shot tests/out/bs3-gum.png
+tap 53 143
+sleep 1
+tap 1218 261
+sleep 2
+shot tests/out/bs3-library.png
+tap 53 143
+sleep 6

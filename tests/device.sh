@@ -31,6 +31,10 @@ if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
       swipe) adb shell input swipe "$a" "$b" "$c" "$d" "${e:-300}" < /dev/null ;;
       text) adb shell input text "$a" < /dev/null ;;
       key) adb shell input keyevent "$a" < /dev/null ;;
+      # play <url>: start that stream in the Tap, then come back to the screen under test (with --ez solo true,
+      # which screens may use to switch the other apps off so their own cost can be read)
+      play) adb shell am start -n com.femi.tafel/com.femi.tafel.TapActivity --es play "$a" < /dev/null >/dev/null; sleep 6
+            adb shell am start -n "com.femi.tafel/com.femi.tafel.$ACT" --ez solo true < /dev/null >/dev/null; sleep 2 ;;
       shell) adb shell "$a $b $c $d $e" < /dev/null ;;
       start) adb shell am start --activity-clear-top -n "com.femi.tafel/com.femi.tafel.$a" < /dev/null >/dev/null ;;
       shot) adb shell screencap -p /sdcard/t.png < /dev/null; adb pull /sdcard/t.png "$a" >/dev/null 2>&1; sips -r 90 "$a" >/dev/null 2>&1 ;;

@@ -207,7 +207,7 @@ public:
     void process(const float* m, float* L, float* R, int n, bool hailOn, bool auroraOn)
     {
         const float aT = auroraOn ? 1.0f : 0.0f;
-        if (!hailOn && !auroraOn && aurora == 0 && rbLeft <= 0 && hailCount() == 0) { for (int i = 0; i < n; ++i) hist.push(m[i]); return; }
+        if (!hailOn && !auroraOn && aurora == 0 && rbLeft <= 0 && hailCount() == 0) return; // clear sky: nothing to add
         const float ac = (float)(1.0 - std::exp(-1.0 / (1.2 * SR)));
         for (int i = 0; i < n; ++i)
         {
