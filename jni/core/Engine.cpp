@@ -2,6 +2,12 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <sys/resource.h>
+#include <unistd.h>
+#include <sched.h>
+#ifdef __ANDROID__
+#include <sys/syscall.h>
+#endif
 #ifdef __ANDROID__
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
@@ -18,6 +24,7 @@ namespace tf
 Clock& EngineApi::clock() { return Engine::get().clock; }
 float EngineApi::follow() { return Engine::get().follow.load(std::memory_order_relaxed); }
 float EngineApi::followOnset() { return Engine::get().followOnset.load(std::memory_order_relaxed); }
+float EngineApi::quality() { return Engine::get().quality.load(std::memory_order_relaxed); }
 void EngineApi::sendNote(int to, int type, int tag, float pitch, float vel, float z) { Engine::get().sendNoteNow(to, type, tag, pitch, vel, z); }
 const float* EngineApi::tapHistory(int& size, int& writePos)
 {
@@ -53,6 +60,8 @@ static const float kMasterDefaults[MP_COUNT] = {
     1.0f,   // tap gain
     1.0f,   // tap monitor
     1.0f,   // tap auto monitor
+    2.0f,   // audio threads (1 or 2 cores)
+    1.0f,   // overload guard on
 };
 
 Engine::Engine()
@@ -68,6 +77,11 @@ Engine::Engine()
     for (auto& t : pending) t.store(nullptr);
     std::memset(outL, 0, sizeof(outL));
     std::memset(outR, 0, sizeof(outR));
+    std::memset(prevL, 0, sizeof(prevL));
+    std::memset(prevR, 0, sizeof(prevR));
+    sem_init(&workSem, 0, 0);
+    workRun.store(true);
+    worker = std::thread([this]() { workerLoop(); });
     histL.assign(kHist, 0.0f);
     histR.assign(kHist, 0.0f);
     tapRing.init(44100 * 2);
@@ -364,6 +378,107 @@ void Engine::recStop()
 }
 
 // ------------------------------------------------------------------------------------------------
+// one module: gather its input (Tap + other modules' previous block), process, guard, measure
+void Engine::runModule(int id, int n, float* iL, float* iR)
+{
+    Module* m = mods[id];
+    const auto t0 = std::chrono::steady_clock::now();
+    std::memset(iL, 0, sizeof(float) * n);
+    std::memset(iR, 0, sizeof(float) * n);
+    if (m->takesInput())
+    {
+        const float gt = route[M_TAP][id].load(std::memory_order_relaxed);
+        if (gt > 0.0001f)
+            for (int i = 0; i < n; ++i) { iL[i] += tapL[i] * gt; iR[i] += tapR[i] * gt; }
+        for (int s = 1; s < kMaxModules; ++s)
+        {
+            if (s == id || !mods[s] || !on[s].load(std::memory_order_relaxed)) continue;
+            const float g = route[s][id].load(std::memory_order_relaxed);
+            if (g <= 0.0001f) continue;
+            for (int i = 0; i < n; ++i) { iL[i] += prevL[s][i] * g; iR[i] += prevR[s][i] * g; }
+        }
+    }
+    m->process(iL, iR, outL[id], outR[id], n);
+    float pk = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        // guard: a module must never poison the bus (NaN/inf -> silence, runaway -> clamp)
+        float& a = outL[id][i];
+        float& b = outR[id][i];
+        if (!std::isfinite(a) || !std::isfinite(b)) { a = 0; b = 0; }
+        a = clampf(a, -8.0f, 8.0f);
+        b = clampf(b, -8.0f, 8.0f);
+        pk = std::max(pk, std::max(std::fabs(a), std::fabs(b)));
+    }
+    mst[MS_MOD_PEAK + id].store(std::max(pk, mst[MS_MOD_PEAK + id].load(std::memory_order_relaxed) * 0.95f));
+    const float us = (float)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+    cost[id] += (us - cost[id]) * 0.05f;
+    mst[MS_MOD_CPU + id].store(cost[id] / ((float)n / 44100.0f * 1e6f));
+}
+
+void Engine::workerLoop()
+{
+#ifdef __ANDROID__
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -19); // urgent audio, as the platform's own audio threads
+#endif
+    while (true)
+    {
+        sem_wait(&workSem);
+        if (!workRun.load()) break;
+        denormalsOff();
+        for (int i = 0; i < wN; ++i) runModule(wList[i], curN, winL, winR);
+        workDone.store(1, std::memory_order_release);
+    }
+}
+
+// overload guard: keep audio unbroken whatever is running. Sustained load lowers quality (modules
+// read EngineApi::quality()), and if that isn't enough the most expensive app that is not on screen
+// is stopped. Recovers quality slowly when there's room again.
+void Engine::guard(float load)
+{
+    const int perSec = 46;
+    if (load > loadPeak) loadPeak = load;
+    if (++peakWin >= perSec) { mst[MS_CPU_PEAK].store(loadPeak); loadPeak = 0; peakWin = 0; }
+    if (mprm[MP_GUARD].load() < 0.5f) { quality.store(1.0f); mst[MS_QUALITY].store(1.0f); return; }
+    float q = quality.load();
+    if (cpuAvg > 0.85f) { ++overCount; underCount = 0; } else if (cpuAvg < 0.55f) { ++underCount; overCount = 0; } else { overCount = 0; underCount = 0; }
+    if (overCount > perSec && q > 0.5f)
+    {
+        q = std::max(0.5f, q - 0.25f);
+        overCount = 0;
+        mst[MS_GUARD_WHAT].store(1);
+        mst[MS_GUARD_SEQ].store(mst[MS_GUARD_SEQ].load() + 1);
+    }
+    else if (underCount > perSec * 10 && q < 1.0f)
+    {
+        q = std::min(1.0f, q + 0.25f);
+        underCount = 0;
+        mst[MS_GUARD_WHAT].store(2);
+        mst[MS_GUARD_SEQ].store(mst[MS_GUARD_SEQ].load() + 1);
+    }
+    quality.store(q);
+    mst[MS_QUALITY].store(q);
+    // hard limit: over budget for 3 s even at reduced quality -> stop the hungriest app not on screen
+    if (cpuAvg > 0.97f && q <= 0.5f) ++hardCount; else hardCount = std::max(0, hardCount - 2);
+    if (hardCount > perSec * 3)
+    {
+        hardCount = 0;
+        int worst = -1;
+        float wc = 0;
+        const int focus = focusMod.load();
+        for (int s = 1; s < kMaxModules; ++s)
+            if (mods[s] && on[s].load() && s != focus && cost[s] > wc) { wc = cost[s]; worst = s; }
+        if (worst < 0 && focus > 0 && on[focus].load()) worst = focus;
+        if (worst > 0)
+        {
+            on[worst].store(false);
+            mst[MS_GUARD_WHAT].store((float)(100 + worst));
+            mst[MS_GUARD_SEQ].store(mst[MS_GUARD_SEQ].load() + 1);
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
 // Render
 void Engine::render(float* out, int frames)
 {
@@ -386,6 +501,7 @@ void Engine::render(float* out, int frames)
     const float load = us / avail;
     cpuAvg += (load - cpuAvg) * 0.05f;
     mst[MS_CPU].store(cpuAvg);
+    guard(load);
 }
 
 void Engine::processBlock(float* L, float* R, int n)
@@ -416,59 +532,69 @@ void Engine::processBlock(float* L, float* R, int n)
     mst[MS_TAP_FILL].store((float)tapRing.fill());
     mst[MS_TAP_RATE].store(tapRatio * 44100.0f);
 
-    // modules
-    bool done[kMaxModules] = {};
+    // modules ---------------------------------------------------------------------------------
+    // Stage 1 (this thread): the sequencer, which sends notes to the others.
+    // Stage 2: everything else, split across two cores by measured cost. Every module reads the
+    // others' outputs from the PREVIOUS block (prev*), so the two cores never touch the same data.
     bool tapConsumed = false;
+    curN = n;
+    int list[kMaxModules], nl = 0;
     for (int k = 0; k < nOrder; ++k)
     {
         const int id = order[k];
         Module* m = mods[id];
         if (!m) continue;
-        const bool pw = on[id].load(std::memory_order_relaxed);
-        if (!pw)
+        if (!on[id].load(std::memory_order_relaxed))
         {
             if (wasOn[id])
             {
                 m->reset();
                 std::memset(outL[id], 0, sizeof(outL[id]));
                 std::memset(outR[id], 0, sizeof(outR[id]));
+                std::memset(prevL[id], 0, sizeof(prevL[id]));
+                std::memset(prevR[id], 0, sizeof(prevR[id]));
                 wasOn[id] = false;
             }
             mst[MS_MOD_PEAK + id].store(0);
+            mst[MS_MOD_CPU + id].store(0);
             continue;
         }
         wasOn[id] = true;
-        // gather input
-        std::memset(inL, 0, sizeof(float) * n);
-        std::memset(inR, 0, sizeof(float) * n);
-        if (m->takesInput())
-        {
-            const float gt = route[M_TAP][id].load(std::memory_order_relaxed);
-            if (gt > 0.0001f)
-            {
-                tapConsumed = true;
-                for (int i = 0; i < n; ++i) { inL[i] += tapL[i] * gt; inR[i] += tapR[i] * gt; }
-            }
-            for (int s = 1; s < kMaxModules; ++s)
-            {
-                if (s == id || !mods[s] || !on[s].load(std::memory_order_relaxed)) continue;
-                const float g = route[s][id].load(std::memory_order_relaxed);
-                if (g <= 0.0001f) continue;
-                // sources processed earlier this block are current; later ones arrive one block late
-                for (int i = 0; i < n; ++i) { inL[i] += outL[s][i] * g; inR[i] += outR[s][i] * g; }
-            }
-        }
-        m->process(inL, inR, outL[id], outR[id], n);
-        float pk = 0;
-        for (int i = 0; i < n; ++i)
-        {
-            // guard: a module must never poison the bus
-            if (!std::isfinite(outL[id][i]) || !std::isfinite(outR[id][i])) { outL[id][i] = 0; outR[id][i] = 0; }
-            pk = std::max(pk, std::max(std::fabs(outL[id][i]), std::fabs(outR[id][i])));
-        }
-        mst[MS_MOD_PEAK + id].store(std::max(pk, mst[MS_MOD_PEAK + id].load(std::memory_order_relaxed) * 0.95f));
-        done[id] = true;
+        if (m->takesInput() && route[M_TAP][id].load(std::memory_order_relaxed) > 0.0001f) tapConsumed = true;
+        if (id == M_SEAFLAKE) runModule(id, n, inL, inR);
+        else list[nl++] = id;
     }
+    const bool two = mprm[MP_THREADS].load() > 1.5f && nl > 1;
+    mst[MS_THREADS].store(two ? 2.0f : 1.0f);
+    if (two)
+    {
+        // longest-processing-time-first split; this thread also carries the master chain
+        int idx[kMaxModules];
+        for (int i = 0; i < nl; ++i) idx[i] = list[i];
+        std::sort(idx, idx + nl, [this](int x, int y) { return cost[x] > cost[y]; });
+        float ta = masterCost, tb = 0;
+        int aList[kMaxModules], aN = 0;
+        wN = 0;
+        for (int i = 0; i < nl; ++i)
+        {
+            const int id = idx[i];
+            const float cst = std::max(cost[id], 1.0f);
+            if (tb < ta) { wList[wN++] = id; tb += cst; }
+            else { aList[aN++] = id; ta += cst; }
+        }
+        workDone.store(0, std::memory_order_release);
+        sem_post(&workSem);
+        for (int i = 0; i < aN; ++i) runModule(aList[i], n, inL, inR);
+        int spins = 0;
+        while (!workDone.load(std::memory_order_acquire))
+        {
+            if (++spins > 64) sched_yield();
+        }
+    }
+    else
+        for (int i = 0; i < nl; ++i) runModule(list[i], n, inL, inR);
+    bool done[kMaxModules] = {};
+    for (int s = 1; s < kMaxModules; ++s) done[s] = mods[s] && on[s].load(std::memory_order_relaxed);
 
     // master bus
     float mon = mprm[MP_TAP_MONITOR].load();
@@ -491,8 +617,10 @@ void Engine::processBlock(float* L, float* R, int n)
     master.quell.maxCut = mprm[MP_QUELL_MAXCUT].load();
     master.glue.amount = mprm[MP_GLUE].load();
     master.lim.ceiling = mprm[MP_CEILING].load();
+    const auto mt0 = std::chrono::steady_clock::now();
     master.process(L, R, n, mprm[MP_VOLUME].load(), mprm[MP_QUELL_ON].load() > 0.5f, mprm[MP_TILT].load(),
                    mprm[MP_GLUE_ON].load() > 0.5f, mprm[MP_LIMIT_ON].load() > 0.5f);
+    masterCost += ((float)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - mt0).count() - masterCost) * 0.05f;
     mst[MS_QUELL_RED].store(master.quell.meter);
     for (int b = 0; b < 16; ++b) mst[MS_QUELL_BANDS + b].store(master.quell.meterBand[b]);
     mst[MS_GLUE_GR].store(master.glue.grDb);
@@ -512,6 +640,10 @@ void Engine::processBlock(float* L, float* R, int n)
         recRing.write(tmp, n);
         mst[MS_REC_SECONDS].store((float)recFrames.load() / 44100.0f);
     }
+
+    // this block's outputs become what the modules read next block
+    for (int s = 1; s < kMaxModules; ++s)
+        if (done[s]) { std::memcpy(prevL[s], outL[s], sizeof(float) * n); std::memcpy(prevR[s], outR[s], sizeof(float) * n); }
 
     // advance clock after the block
     if (clock.running) clock.beat += clock.beatsPerSample * n;

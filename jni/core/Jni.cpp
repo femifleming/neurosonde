@@ -24,6 +24,7 @@ FN(void, stop)(JNIEnv*, jclass) { Engine::get().stop(); }
 FN(void, power)(JNIEnv*, jclass, jint mod, jboolean on) { Engine::get().setPower(mod, on); }
 FN(jboolean, isOn)(JNIEnv*, jclass, jint mod) { return Engine::get().power(mod) ? JNI_TRUE : JNI_FALSE; }
 FN(jboolean, exists)(JNIEnv*, jclass, jint mod) { return modOf(mod) ? JNI_TRUE : JNI_FALSE; }
+FN(jboolean, takesInput)(JNIEnv*, jclass, jint mod) { Module* m = modOf(mod); return m && m->takesInput() ? JNI_TRUE : JNI_FALSE; }
 
 FN(jint, paramCount)(JNIEnv*, jclass, jint mod)
 {
@@ -244,6 +245,7 @@ FN(void, setFollow)(JNIEnv*, jclass, jfloat v, jfloat onset)
     if (onset > Engine::get().followOnset.load()) Engine::get().followOnset.store(onset);
 }
 FN(void, gc)(JNIEnv*, jclass) { Engine::get().collectGarbage(); }
+FN(void, setFocus)(JNIEnv*, jclass, jint mod) { Engine::get().focusMod.store(mod); }
 FN(void, clockReset)(JNIEnv*, jclass) { Engine::get().clock.beat = 0; }
 FN(void, clockRun)(JNIEnv*, jclass, jboolean run) { Engine::get().clock.running = run; }
 

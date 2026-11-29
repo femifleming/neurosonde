@@ -34,6 +34,14 @@ public class HomeActivity extends BaseActivity {
         { Native.SPREEK, "Spreekbuis", "a voice you play", "com.femi.tafel.apps.SpreekActivity" },
     };
 
+    /** lowercase app name for a module id */
+    public static String nameOf(int id) {
+        if (id == Native.TAP) return "the tap";
+        if (id == Native.MASTER) return "master";
+        for (Object[] a : APPS) if ((Integer) a[0] == id) return ((String) a[1]).toLowerCase(java.util.Locale.US);
+        return "app " + id;
+    }
+
     @Override public int mod() { return Native.MASTER; }
     @Override public int fieldIndex() { return Theme.F_HOME; }
     @Override public String title() { return "tafel"; }

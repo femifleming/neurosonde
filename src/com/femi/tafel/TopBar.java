@@ -18,10 +18,11 @@ import com.femi.tafel.ui.Theme;
 public class TopBar extends TView {
     public String title = "", preset = "", code = "";
     public final int mod;
-    public Runnable onHome, onPreset, onTap, onHelp;
+    public Runnable onHome, onPreset, onTap, onHelp, onFx, onSys;
     final float[] ms = new float[Native.MS_COUNT];
     final Paint tTitle, tCode, tChip, tSmall;
-    final RectF rHome = new RectF(), rPreset = new RectF(), rTap = new RectF(), rBpm = new RectF(), rRec = new RectF(), rHelp = new RectF();
+    final RectF rHome = new RectF(), rPreset = new RectF(), rTap = new RectF(), rBpm = new RectF(), rRec = new RectF(), rHelp = new RectF(), rFx = new RectF(), rSys = new RectF();
+    int guardSeq = -1;
     float bpmDragX, bpmStart;
     boolean bpmDragging;
     long[] taps = new long[4];
@@ -56,55 +57,95 @@ public class TopBar extends TView {
         pFill.setColor(f.rule25);
         c.drawRect(Theme.px(10), h - 1, w - Theme.px(10), h, pFill);
         float top = Theme.px(12), bot = h - Theme.px(12);
-        float x = Theme.px(10);
-        if (onHome != null) {
-            rHome.set(x, top, x + Theme.px(74), bot);
-            chip(c, rHome, "‹ home", false);
-            x = rHome.right + Theme.px(16);
-        } else rHome.setEmpty();
-        c.drawText(code, x, Theme.px(18), tCode);
-        c.drawText(title, x, h - Theme.px(10), tTitle);
-        x += Math.max(tTitle.measureText(title), tCode.measureText(code)) + Theme.px(18);
-        if (onPreset != null) {
-            String p = (preset.length() == 0 ? "presets" : lc(preset)) + " ▾";
-            float pw = Math.max(tChip.measureText(p) + Theme.px(34), Theme.px(120));
-            rPreset.set(x, top, x + pw, bot);
-            chip(c, rPreset, p, false);
-        } else rPreset.setEmpty();
-
-        // right side, right to left: polyhedron, ?, cpu, rec, bpm, tap
+        // right group first (fixed), right to left: level square, ?, meters, rec, bpm, tap
         float r = w - Theme.px(8);
         float playing = Math.max(ms[Native.MS_PEAK_L], ms[Native.MS_PEAK_R]);
-        long now = System.currentTimeMillis();
-        if (playing > 0.003f && lastFrame > 0) spin += (now - lastFrame) * 0.0012f;
-        lastFrame = now;
         levelSquare(c, r - h * 0.42f, h / 2, h * 0.3f, playing);
         r -= h * 0.95f;
         rHelp.set(r - Theme.px(40), top, r, bot);
         chip(c, rHelp, "?", false);
         r = rHelp.left - Theme.px(10);
-        float cpu = ms[Native.MS_CPU];
-        String cs = "cpu " + Math.round(cpu * 100) + "%";
-        tSmall.setColor(cpu > 0.8f ? Theme.WARN : f.dim);
-        float cw = tSmall.measureText("cpu 100%");
-        leftText(c, cs, r - cw, h / 2, tSmall);
-        tSmall.setColor(f.dim);
-        r -= cw + Theme.px(12);
+        rSys.set(r - Theme.px(150), top, r, bot);
+        meters(c, rSys);
+        r = rSys.left - Theme.px(10);
         boolean rec = Recorder.active();
-        rRec.set(r - Theme.px(96), top, r, bot);
+        rRec.set(r - Theme.px(86), top, r, bot);
         chip(c, rRec, rec ? "● " + Recorder.timeText(ms[Native.MS_REC_SECONDS]) : "● rec", rec);
         r = rRec.left - Theme.px(8);
         float bpm = Native.getParam(Native.MASTER, Native.MP_BPM);
-        rBpm.set(r - Theme.px(104), top, r, bot);
+        rBpm.set(r - Theme.px(96), top, r, bot);
         chip(c, rBpm, Math.round(bpm) + " bpm", bpmDragging);
         float beat = ms[Native.MS_BEAT], frac = beat - (float) Math.floor(beat);
-        if (frac < 0.15f) { pFill.setColor(f.edge); c.drawRect(rBpm.left + Theme.px(12), rBpm.bottom - Theme.px(4), rBpm.left + Theme.px(24), rBpm.bottom - Theme.px(2), pFill); }
+        if (frac < 0.15f) { pFill.setColor(f.edge); c.drawRect(rBpm.left + Theme.px(10), rBpm.bottom - Theme.px(4), rBpm.left + Theme.px(22), rBpm.bottom - Theme.px(2), pFill); }
         r = rBpm.left - Theme.px(8);
         String ts = "tap · " + lc(Tap.shortStatus());
-        rTap.set(r - Theme.px(130), top, r, bot);
+        rTap.set(r - Theme.px(120), top, r, bot);
         chip(c, rTap, ts, false);
         float lvl = Math.min(1f, ms[Native.MS_TAP_PEAK]);
-        if (lvl > 0.001f) skewFill(c, rTap.left + Theme.px(10), rTap.bottom - Theme.px(5), rTap.left + Theme.px(10) + (rTap.width() - Theme.px(24)) * lvl, rTap.bottom - Theme.px(2), 0.5f, f.ink);
+        if (lvl > 0.001f) skewFill(c, rTap.left + Theme.px(10), rTap.bottom - Theme.px(5), rTap.left + Theme.px(10) + (rTap.width() - Theme.px(24)) * lvl, rTap.bottom - Theme.px(2), 0, f.ink);
+        float rightEdge = rTap.left - Theme.px(10);
+
+        // left group: home, code + title, presets (shrinks to fit), → fx
+        float x = Theme.px(10);
+        if (onHome != null) {
+            rHome.set(x, top, x + Theme.px(74), bot);
+            chip(c, rHome, "‹ home", false);
+            x = rHome.right + Theme.px(14);
+        } else rHome.setEmpty();
+        float tw = Math.max(tTitle.measureText(title), tCode.measureText(code));
+        float fxW = onFx != null ? Theme.px(70) : 0;
+        float room = rightEdge - x - fxW - Theme.px(20);
+        String tt = title;
+        float titleRoom = onPreset != null ? Math.max(room - Theme.px(110), room * 0.6f) : room;
+        if (tw > titleRoom) { tt = fit(title, tTitle, titleRoom); tw = Math.max(tTitle.measureText(tt), tCode.measureText(code)); }
+        c.drawText(code, x, Theme.px(18), tCode);
+        c.drawText(tt, x, h - Theme.px(10), tTitle);
+        x += tw + Theme.px(16);
+        if (onPreset != null) {
+            String p = (preset.length() == 0 ? "presets" : lc(preset)) + " ▾";
+            float avail = rightEdge - x - fxW - Theme.px(10);
+            float pw = Math.min(Math.max(tChip.measureText(p) + Theme.px(30), Theme.px(110)), avail);
+            if (pw > Theme.px(60)) {
+                rPreset.set(x, top, x + pw, bot);
+                chip(c, rPreset, fit(p, tChip, pw - Theme.px(14)), false);
+                x = rPreset.right + Theme.px(8);
+            } else rPreset.setEmpty();
+        } else rPreset.setEmpty();
+        if (onFx != null) {
+            rFx.set(x, top, x + fxW, bot);
+            chip(c, rFx, "→ fx", false);
+        } else rFx.setEmpty();
+
+        // overload guard notices
+        int seq = (int) ms[Native.MS_GUARD_SEQ];
+        if (guardSeq < 0) guardSeq = seq;
+        else if (seq != guardSeq) {
+            guardSeq = seq;
+            int what = (int) ms[Native.MS_GUARD_WHAT];
+            String msg = what == 1 ? "cpu is busy: quality lowered to keep the sound smooth"
+                       : what == 2 ? "quality back up"
+                       : what >= 100 ? "stopped " + HomeActivity.nameOf(what - 100) + " to keep the sound smooth" : null;
+            if (msg != null) android.widget.Toast.makeText(getContext(), msg, android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** dsp / cpu / gpu / mem as four small bars with mono labels; tap for the system page */
+    final Paint tMeter = Theme.mono(0, 10, false);
+    void meters(Canvas c, RectF r) {
+        float[] v = { SysMon.dsp, SysMon.cpu, SysMon.gpu, SysMon.mem };
+        String[] l = { "dsp", "cpu", "gpu", "mem" };
+        float cw = r.width() / 4f;
+        tMeter.setColor(f.dim);
+        for (int i = 0; i < 4; i++) {
+            float x0 = r.left + i * cw + Theme.px(2), x1 = x0 + cw - Theme.px(6);
+            float y1 = r.bottom - Theme.px(2), y0 = r.top + Theme.px(12);
+            pFill.setColor(f.rule25);
+            c.drawRect(x0, y0, x1, y1, pFill);
+            float n = Math.max(0, Math.min(1, v[i]));
+            pFill.setColor(n > 0.85f ? Theme.WARN : f.ink);
+            c.drawRect(x0, y1 - (y1 - y0) * n, x1, y1, pFill);
+            c.drawText(l[i], x0, r.top + Theme.px(9), tMeter);
+        }
     }
 
     /** a square outline that fills from the bottom with the output level (replaces the spinning polyhedron: nothing slanted) */
@@ -163,6 +204,8 @@ public class TopBar extends TView {
                 else if (rPreset.contains(x, y) && onPreset != null) onPreset.run();
                 else if (rTap.contains(x, y) && onTap != null) onTap.run();
                 else if (rRec.contains(x, y)) Recorder.toggle(getContext());
+                else if (rFx.contains(x, y) && onFx != null) onFx.run();
+                else if (rSys.contains(x, y) && onSys != null) onSys.run();
                 else if (rHelp.contains(x, y) && onHelp != null) onHelp.run();
                 invalidate();
                 return true;

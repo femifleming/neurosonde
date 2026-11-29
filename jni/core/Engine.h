@@ -7,6 +7,7 @@
 #include <mutex>
 #include <thread>
 #include <string>
+#include <semaphore.h>
 
 namespace tf
 {
@@ -15,14 +16,20 @@ enum MasterParam
 {
     MP_VOLUME = 0, MP_QUELL_ON, MP_QUELL_DEPTH, MP_QUELL_DETAIL, MP_QUELL_ATTACK, MP_QUELL_RELEASE, MP_QUELL_MIX,
     MP_QUELL_MAXCUT, MP_GLUE_ON, MP_GLUE, MP_TILT, MP_LIMIT_ON, MP_CEILING, MP_BPM, MP_SWING, MP_TAP_GAIN,
-    MP_TAP_MONITOR, MP_TAP_AUTO, MP_COUNT
+    MP_TAP_MONITOR, MP_TAP_AUTO, MP_THREADS, MP_GUARD, MP_COUNT
 };
 
 // master state ids (Engine::mst) read by the UI
 enum MasterState
 {
     MS_CPU = 0, MS_PEAK_L, MS_PEAK_R, MS_QUELL_RED, MS_GLUE_GR, MS_LIMIT_GR, MS_TAP_FILL, MS_TAP_PEAK, MS_UNDERRUNS,
-    MS_REC_SECONDS, MS_BEAT, MS_TAP_RATE, MS_FOLLOW, MS_CLIPS, MS_XRUN_MS, MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_COUNT = 96
+    MS_REC_SECONDS, MS_BEAT, MS_TAP_RATE, MS_FOLLOW, MS_CLIPS, MS_XRUN_MS,
+    MS_QUALITY = 15,   // overload guard: 1 = full quality, down to 0.5 under pressure
+    MS_GUARD_SEQ = 16, // increments on every guard action
+    MS_GUARD_WHAT = 17,// last action: 1 = quality lowered, 2 = quality restored, 100+id = module stopped
+    MS_THREADS = 18,   // 1 or 2 audio threads in use
+    MS_CPU_PEAK = 19,  // worst callback load in the last second
+    MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_COUNT = 96
 };
 
 class SpscFloat // single producer / single consumer stereo ring (interleaved), used for the Tap and the recorder
@@ -104,6 +111,8 @@ public:
     std::atomic<float> mprm[MP_COUNT];
     std::atomic<float> mst[MS_COUNT];
     std::atomic<float> follow { 0 }, followOnset { 0 };
+    std::atomic<float> quality { 1.0f };  // overload guard scale, modules may read EngineApi::quality()
+    std::atomic<int> focusMod { -1 };    // the app on screen (never stopped by the guard)
 
     Clock clock;
     // tap history: last 30 s of the Tap bus (after tap gain), for grab/capture by modules and the UI
@@ -130,6 +139,9 @@ public:
 private:
     Engine();
     void processBlock(float* L, float* R, int n);
+    void runModule(int id, int n, float* inLb, float* inRb);
+    void workerLoop();
+    void guard(float load);
     void handleEvents();
     void tapRead(float* l, float* r, int n);
 
@@ -143,8 +155,21 @@ private:
     std::atomic<int> evR { 0 }, evW { 0 };
     std::mutex evLock;
 
-    // buffers
+    // buffers: out = this block, prev = last block (what other modules read: lets two cores run modules at once)
     float outL[kMaxModules][kMaxBlock], outR[kMaxModules][kMaxBlock];
+    float prevL[kMaxModules][kMaxBlock], prevR[kMaxModules][kMaxBlock];
+    float winL[kMaxBlock], winR[kMaxBlock];
+    float cost[kMaxModules] = {};   // smoothed microseconds per block, per module
+    // second core
+    std::thread worker;
+    sem_t workSem;
+    std::atomic<int> workDone { 1 };
+    std::atomic<bool> workRun { false };
+    int wList[kMaxModules], wN = 0, curN = 0;
+    float masterCost = 0;
+    // guard
+    int overCount = 0, underCount = 0, hardCount = 0, peakWin = 0;
+    float loadPeak = 0;
     float inL[kMaxBlock], inR[kMaxBlock], tapL[kMaxBlock], tapR[kMaxBlock], busL[kMaxBlock], busR[kMaxBlock];
 
     // tap

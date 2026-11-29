@@ -121,6 +121,8 @@ public final class Param {
             new Param(M, Native.MP_TAP_GAIN, "tapgain", "Tap gain", 0, 4, 1, LIN, "x"),
             new Param(M, Native.MP_TAP_MONITOR, "tapmon", "Hear Tap dry", 0, 1, 1, LIN, "%"),
             new Param(M, Native.MP_TAP_AUTO, "tapauto", "Auto-mute dry", 0, 1, 1, BOOL, ""),
+            new Param(M, Native.MP_THREADS, "threads", "Audio cores", 1, 2, 2, INT, ""),
+            new Param(M, Native.MP_GUARD, "guard", "Overload guard", 0, 1, 1, BOOL, ""),
         };
     }
 }

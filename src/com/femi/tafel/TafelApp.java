@@ -13,6 +13,13 @@ public class TafelApp extends Application {
     public static File root, sounds, recordings, presets, irs;
     public static SharedPreferences prefs;
 
+    /** the tablet is short of memory: free what can be freed (sample buffers waiting to be released) */
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        Native.gc();
+        System.gc();
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         app = this;
@@ -28,5 +35,6 @@ public class TafelApp extends Application {
         Native.start(frames);
         Session.restore();
         startService(new Intent(this, AudioService.class));
+        SysMon.start(this);
     }
 }

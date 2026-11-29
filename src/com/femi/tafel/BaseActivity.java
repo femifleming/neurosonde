@@ -82,6 +82,8 @@ public abstract class BaseActivity extends Activity {
         if (!(this instanceof HomeActivity)) bar.onHome = new Runnable() { public void run() { goHome(); } };
         bar.onTap = new Runnable() { public void run() { if (!(BaseActivity.this instanceof TapActivity)) startActivity(new Intent(BaseActivity.this, TapActivity.class)); } };
         bar.onHelp = new Runnable() { public void run() { toggleHelp(); } };
+        bar.onSys = new Runnable() { public void run() { if (!(BaseActivity.this instanceof SystemActivity)) startActivity(new Intent(BaseActivity.this, SystemActivity.class)); } };
+        if (m > 0 && m < 15 && Native.exists(m)) bar.onFx = new Runnable() { public void run() { toggleFx(); } };
         if (hasPresets()) bar.onPreset = new Runnable() { public void run() { presetMenu(); } };
         bar.preset = TafelApp.prefs.getString("preset" + m, "");
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) Theme.px(58)));
@@ -141,6 +143,9 @@ public abstract class BaseActivity extends Activity {
         int m = mod();
         Theme.cur = Theme.FIELD[fieldIndex()];
         if (m > 0 && m < 15 && Native.exists(m)) Native.power(m, true);
+        Native.setFocus(m > 0 && m < 15 ? m : -1);
+        SysMon.start(getApplicationContext());
+        SysMon.frames(true);
         running = true;
         h.post(ticker);
         h.postDelayed(autosave, 10000);
@@ -148,6 +153,7 @@ public abstract class BaseActivity extends Activity {
 
     @Override protected void onPause() {
         running = false;
+        SysMon.frames(false);
         h.removeCallbacks(ticker);
         h.removeCallbacks(autosave);
         Session.save();
@@ -163,7 +169,16 @@ public abstract class BaseActivity extends Activity {
         if (!(this instanceof HomeActivity)) finish();
     }
 
+    protected View fxView;
+    void toggleFx() {
+        if (fxView != null) { content.removeView(fxView); widgets.remove(fxView); fxView = null; return; }
+        fxView = new FxPanel(this, mod(), new Runnable() { public void run() { toggleFx(); } });
+        content.addView(fxView);
+        widgets.add((TView) fxView);
+    }
+
     @Override public void onBackPressed() {
+        if (fxView != null) { toggleFx(); return; }
         if (helpView != null) { toggleHelp(); return; }
         goHome();
     }

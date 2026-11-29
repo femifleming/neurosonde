@@ -15,17 +15,20 @@ public final class Native {
     // master params (tf::MasterParam)
     public static final int MP_VOLUME = 0, MP_QUELL_ON = 1, MP_QUELL_DEPTH = 2, MP_QUELL_DETAIL = 3, MP_QUELL_ATTACK = 4,
             MP_QUELL_RELEASE = 5, MP_QUELL_MIX = 6, MP_QUELL_MAXCUT = 7, MP_GLUE_ON = 8, MP_GLUE = 9, MP_TILT = 10,
-            MP_LIMIT_ON = 11, MP_CEILING = 12, MP_BPM = 13, MP_SWING = 14, MP_TAP_GAIN = 15, MP_TAP_MONITOR = 16, MP_TAP_AUTO = 17;
+            MP_LIMIT_ON = 11, MP_CEILING = 12, MP_BPM = 13, MP_SWING = 14, MP_TAP_GAIN = 15, MP_TAP_MONITOR = 16, MP_TAP_AUTO = 17, MP_THREADS = 18, MP_GUARD = 19;
     // master state (tf::MasterState)
     public static final int MS_CPU = 0, MS_PEAK_L = 1, MS_PEAK_R = 2, MS_QUELL_RED = 3, MS_GLUE_GR = 4, MS_LIMIT_GR = 5,
             MS_TAP_FILL = 6, MS_TAP_PEAK = 7, MS_UNDERRUNS = 8, MS_REC_SECONDS = 9, MS_BEAT = 10, MS_TAP_RATE = 11,
-            MS_FOLLOW = 12, MS_CLIPS = 13, MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_COUNT = 96;
+            MS_FOLLOW = 12, MS_CLIPS = 13, MS_QUALITY = 15, MS_GUARD_SEQ = 16, MS_GUARD_WHAT = 17, MS_THREADS = 18, MS_CPU_PEAK = 19,
+            MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_COUNT = 96;
 
     public static native boolean start(int frames);
     public static native void stop();
     public static native void power(int mod, boolean on);
     public static native boolean isOn(int mod);
     public static native boolean exists(int mod);
+    /** effects / processors: modules that hear routed audio (the Tap or other apps) */
+    public static native boolean takesInput(int mod);
     public static native int paramCount(int mod);
     public static native String paramInfo(int mod, int i);
     public static native void setParam(int mod, int i, float v);
@@ -52,6 +55,8 @@ public final class Native {
     public static native void recStop();
     public static native void setFollow(float v, float onset);
     public static native void gc();
+    /** the app on screen (the overload guard never stops it) */
+    public static native void setFocus(int mod);
     public static native void clockReset();
     public static native void clockRun(boolean run);
 
