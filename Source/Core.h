@@ -6,7 +6,10 @@
 #include "dsp/Stereo.h"
 #include "dsp/Spatial.h"
 #include "dsp/Limiter.h"
+#include "dsp/Room.h"
+#include "dsp/NeuralConv.h"
 #include <mutex>
+#include <functional>
 
 namespace ns
 {
@@ -30,12 +33,20 @@ struct Params
     float attack = 0.02f, release = 0.6f, glide = 0.05f;
     float grainSize = 120, spray = 0.3f, focus = 6; int space = 0, playback = 2; float ringSize = 6, pitchFollow = 0.5f;
     float imprint = 0.0f, tilt = 0.0f, notesInfluence = 0.6f;
+    // the ear tones' pitch tracking of the input
+    int earTrack = 1, earInterval = 0; bool earHold = true; float earGlide = 40, earConf = 0.35f;
     float width = 0.7f, spin = 0.0f, nebula = 0.25f, decay = 0.6f;
+    // the neural convolution reverb (its impulse response written live by the network)
+    float convMix = 0.0f, convLength = 2.0f, convRate = 2.0f, convPreDelay = 10.0f; bool convFreeze = false;
     float learnedWidth = 0.0f;      // stereo build: lets the spatial network's predicted width open the stereo field
-    // spatial build (Neurosonde Space)
+    // spatial build (Neurogrande)
     bool spatial = false; int order = 3; int format = 1;   // OutFormat
     float follow = 0.7f, span = 0.75f, elevSpan = 0.5f, orbit = 0.0f, distance = 2.0f, layerSpread = 0.35f;
     float room = 1.0f, early = 0.35f, late = 0.3f, roomDecay = 0.6f, yaw = 0.0f, sceneTilt = 0.0f;
+    float roomLearn = 0.7f;   // how much the room follows the input's measured / the network's predicted room (0 = the knobs)
+    float wander = 0.3f;      // the least the sources move in space, driven by the latent's own motion: never quite still
+    // live weather as a spatial tool (Neurogrande): how much, and the weather now (0..1 each; wind direction 0..1 round the compass)
+    float wxSpace = 0.0f, wxWindDir = 0, wxWind = 0, wxGust = 0, wxCloud = 0, wxRain = 0, wxVis = 1, wxPressTrend = 0.5f;
 };
 
 /** what the UI reads (copied under a tiny lock, once per hop) */
@@ -50,6 +61,10 @@ struct Telemetry
     struct Src { float az = 0, el = 0, width = 0, dist = 1, weight = 0; };
     std::array<Src, 5> sources {}; std::array<std::pair<float, float>, 6> reflections {}; int nRefl = 0;
     float fieldAz = 0, fieldEl = 0, fieldDiffuse = 1;
+    // the room: measured from the input, predicted by the room network, and what the renderer is using
+    float roomIn[kRoom] {}, roomPred[kRoom] {}, roomSd[kRoom] {}; bool roomValid = false; uint64_t roomSteps = 0;
+    float wxYawNow = 0;   // how far live weather has turned the scene (radians)
+    float roomSizeNow = 1, roomRt60Now = 0.6f, roomHfNow = 0.8f, roomEarlyNow = 0.35f, roomLateNow = 0.3f, roomPreDelayMs = 0, wanderNow = 0;
     std::array<float, 256> scopeL {}, scopeR {};
     float weights[Synth::kLayers] {};
     // gain staging (the gain page): peaks in dBFS since the last hop, loudness, the limiter's gain reduction
@@ -149,6 +164,9 @@ public:
         synth.phantom.carrier = carrierWin.data();
         nebula.prepare (sr); gate.sr = sr;
         stereo.prepare (sampleRate); spatNow.fill (0);
+        roomAna.prepare (sampleRate); roomNow = RoomAnalyser::defaults(); roomPredNow = roomNow; roomSdNow.fill (0); roomValid = false;
+        nconv.prepare ((float) sampleRate, 4.0f);
+        convMono.assign ((size_t) std::max (maxBlock, 4096), 0.0f); for (auto& c : convOut) c.assign ((size_t) std::max (maxBlock, 4096), 0.0f);
         scene.prepare (sr, std::max (maxBlock, 2048));
         for (auto& b : layL) b.assign ((size_t) std::max (maxBlock, 2048), 0.0f);
         for (auto& b : layR) b.assign ((size_t) std::max (maxBlock, 2048), 0.0f);
@@ -161,6 +179,10 @@ public:
         synth.setControl (ctl);
     }
 
+    /** the shortwave engine's source for the next process() call (n samples, may be null) */
+    void setExternalSource (const float* L, const float* R, int n) { synth.shortwave.setSource (L, R, n); }
+    /** called on the audio thread every hop with the control the engines get (must not block or allocate) */
+    std::function<void (const Control&)> controlTap;
     /** patch notes → conditioning vector, lexicon axes, words for star names */
     void setNotes (const std::string& text)
     {
@@ -182,7 +204,7 @@ public:
     void setRoute (const std::vector<int>& stars) { std::lock_guard<std::mutex> l (routeLock); pendingRoute = stars; routeChanged = true; }
 
     Params params;
-    /** Neurosonde Space: where process() writes the spatial output (nOut channels); nullptr = stereo */
+    /** Neurogrande: where process() writes the spatial output (nOut channels); nullptr = stereo */
     void setSpatialOutput (float* const* outs, int nOut) { spatialOut = outs; spatialN = nOut; }
 
     /** anaL/anaR: an optional separate signal to listen to (a sidechain); the dry mix always uses inL/inR */
@@ -226,6 +248,7 @@ public:
             // a stereo image to learn from: two different channels (a bit-identical pair is a mono source duplicated)
             stereoIn = aL != aR && ! std::equal (aL + i, aL + i + seg, aR + i);
             stereo.push (aL + i, aR + i, seg, [this] (const std::array<float, kSpatial>& f) { spatNow = f; });
+            if (params.spatial) roomAna.push (aL + i, aR + i, seg, [this] (const std::array<float, kRoomF>& f, bool v) { roomNow = f; roomValid = v; });
             for (int k = 0; k < seg; k += 4) { scope[(size_t) scopePos].first = aL[i + k]; scope[(size_t) scopePos].second = aR[i + k]; scopePos = (scopePos + 1) % 256; }
             analyser.push (mono.data(), seg, [this] (const RawFrame& f) { hop (f); });
             sinceHop = (sinceHop + seg) % analyser.hopSize();
@@ -242,6 +265,14 @@ public:
             const float learnedW = params.learnedWidth * juce_clamp01 (spatPredNow[16] * 2.5f);
             stargate.process (wetL.data(), wetR.data(), seg, params.width * (1 + 0.5f * axis (TextEmbed::Wide)) * (1 + learnedW), params.spin);
             nebula.process (wetL.data(), wetR.data(), seg, std::clamp (params.nebula + 0.4f * std::max (0.0f, axis (TextEmbed::Wet)), 0.0f, 1.0f), params.decay);
+            // next to the nebula: the neural convolution, on the whole synthesis
+            if (convSettings (2))
+            {
+                for (int k = 0; k < seg; ++k) convMono[(size_t) k] = 0.5f * (wetL[(size_t) k] + wetR[(size_t) k]);
+                float* co[2] = { convOut[0].data(), convOut[1].data() };
+                nconv.process (convMono.data(), co, 2, seg);
+                for (int k = 0; k < seg; ++k) { wetL[(size_t) k] += params.convMix * co[0][k]; wetR[(size_t) k] += params.convMix * co[1][k]; }
+            }
             // ---- gain staging: auto gain, output gain, the mix, then the limiter at the ceiling
             autoGainStep (inL + i, inR + i, wetL.data(), wetR.data(), seg);
             const float og = dbToGain (params.outDb + autoGainDb), mx = params.mix;
@@ -298,12 +329,31 @@ private:
         const float sdAz = std::clamp (spatSdNow[19], 0.0f, 1.0f);
         orbitPhase += (params.orbit / 60.0f + f * predMotion * 0.15f) * dt * 2 * (float) M_PI;
         const float baseAz = (0.5f - mapU) * 2 * (float) M_PI * params.span + f * predAz * (float) M_PI * 0.5f + orbitPhase;
-        const float baseEl = (0.5f - mapV) * (float) M_PI * 0.5f * params.elevSpan;
+        const float baseEl = (0.5f - mapV) * (float) M_PI * 0.5f * params.elevSpan + std::clamp (params.wxSpace, 0.0f, 1.0f) * (params.wxPressTrend - 0.5f) * 0.9f;
+        // the wander: each layer drifts on a smooth random walk (a damped spring driven by noise) whose strength follows
+        // how fast the latent moves, with a floor — after a snapshot recall, or with a static input, it never stands still
+        wanderLevel = std::max (0.04f, std::clamp (params.wander, 0.0f, 1.0f)) * (0.25f + std::min (1.0f, zSpeed * 6.0f));   // (a floor: never still)
+        // live weather: gusts stir the sources, the wind turns the scene so the sound comes from where the wind comes from,
+        // and its speed spins it; a rising glass lifts it, a falling one lowers it
+        const float ws = std::clamp (params.wxSpace, 0.0f, 1.0f);
+        wanderLevel += ws * params.wxGust * 0.6f;
+        { float d = std::remainder (-params.wxWindDir * 2 * (float) M_PI - wxYaw, 2 * (float) M_PI); wxYaw += std::min (1.0f, dt * 0.5f) * d; }   // (slowly: a wind shift turns the scene over seconds)
+        orbitPhase += ws * params.wxWind * 0.1f * dt * 2 * (float) M_PI;
+        for (int k = 0; k < Synth::kLayers; ++k)
+        {
+            auto nrand = [this] { wSeed ^= wSeed << 13; wSeed ^= wSeed >> 17; wSeed ^= wSeed << 5; return ((float) (wSeed & 0xffffff) / 8388608.0f) - 1.0f; };
+            const float drive = wanderLevel * 2.2f * std::sqrt (std::max (1e-4f, dt));
+            wAzV[(size_t) k] += -1.2f * wAz[(size_t) k] * dt - 0.8f * wAzV[(size_t) k] * dt + drive * nrand();
+            wElV[(size_t) k] += -1.2f * wEl[(size_t) k] * dt - 0.8f * wElV[(size_t) k] * dt + drive * 0.5f * nrand();
+            wAz[(size_t) k] = std::clamp (wAz[(size_t) k] + wAzV[(size_t) k] * dt, -2.0f, 2.0f);
+            wEl[(size_t) k] = std::clamp (wEl[(size_t) k] + wElV[(size_t) k] * dt, -0.8f, 0.8f);
+        }
         for (int k = 0; k < Synth::kLayers; ++k)
         {
             auto& c = srcCtl[(size_t) k];
-            float az = baseAz + (k - 1.5f) * params.layerSpread * (float) M_PI * 0.5f + 0.25f * zNow[std::min (kZ - 1, 5 + k)] * params.layerSpread;
-            float el = std::clamp (baseEl + 0.12f * zNow[std::min (kZ - 1, 9 + k)] * params.elevSpan, -1.4f, 1.4f);
+            float az = baseAz + (k - 1.5f) * params.layerSpread * (float) M_PI * 0.5f + 0.25f * zNow[std::min (kZ - 1, 5 + k)] * params.layerSpread + wAz[(size_t) k];
+            float el = std::clamp (baseEl + 0.12f * zNow[std::min (kZ - 1, 9 + k)] * params.elevSpan + wEl[(size_t) k] * std::max (0.2f, params.elevSpan), -1.4f, 1.4f);
+            az += std::clamp (params.wxSpace, 0.0f, 1.0f) * wxYaw;
             rotateDir (az, el);
             const float tAz = az, tEl = el;
             // smooth toward the target (no zipper), the uncertain the slower
@@ -312,17 +362,56 @@ private:
             c.az += k1 * d; c.el += k1 * (tEl - c.el);
             c.width = std::clamp (0.25f + f * predW * 2.6f + (1 - f) * 0.5f, 0.0f, (float) M_PI);
             c.diffuse = std::clamp (f * predDiff * 0.7f, 0.0f, 0.9f);
-            c.dist = params.distance * (1 + f * predDiff * 1.5f);
+            c.dist = params.distance * (1 + f * predDiff * 1.5f) * (1 + std::clamp (params.wxSpace, 0.0f, 1.0f) * (0.8f * params.wxCloud + 1.2f * (1 - params.wxVis)));
+            c.diffuse = std::clamp (c.diffuse + std::clamp (params.wxSpace, 0.0f, 1.0f) * 0.4f * params.wxCloud, 0.0f, 0.9f);
             c.send = 0.2f + 0.6f * (f * predDiff + (1 - f) * 0.4f);
         }
         auto& dry = srcCtl[4]; dry.az = 0; dry.el = 0; dry.width = (float) M_PI / 3; dry.dist = 1.5f; dry.diffuse = 0; dry.send = 0.15f;
         rotateDir (dry.az, dry.el);
     }
 
+    /** the convolution's settings for this block; false when it is off (mix 0) */
+    bool convSettings (int channels)
+    {
+        nconv.channels.store (channels); nconv.lengthSec.store (params.convLength); nconv.rateSec.store (params.convRate);
+        nconv.preDelayMs.store (params.convPreDelay); nconv.frozen.store (params.convFreeze);
+        return params.convMix > 0.0005f;
+    }
+public:
+    dsp::NeuralConvolver& convolution() { return nconv; }
+private:
+    /** the room: the knobs, moved toward the input's room (measured, or as the room network predicts it for the
+        current latent) by roomLearn — size, reverb time, its high-frequency part, early reflections, the late field */
+    void applyRoom (float dt)
+    {
+        const float k = std::clamp (params.roomLearn, 0.0f, 1.0f);
+        const auto& q = roomPredNow;   // (= measured until the room network has learned)
+        // the knobs in physical units: room 0.3..3 (x a 9 x 7 x 3.5 m box), decay 0..1 -> 0.2..8 s
+        const float knobRt = 0.2f * std::pow (40.0f, std::clamp (params.roomDecay, 0.0f, 1.0f));
+        const float learnedSize = std::clamp (q[11] / 6.0f, 0.3f, 3.0f);                       // estimated size (m) over the 6 m box scale
+        const float learnedRt = std::clamp (q[0], 0.1f, 8.0f);
+        const float learnedHf = std::clamp (q[2] / std::max (0.05f, q[1]), 0.15f, 1.3f);       // RT60 high / low
+        const float learnedEarly = std::clamp (0.15f + 1.2f * q[7], 0.0f, 1.0f);              // reflection strength
+        const float lateFrac = 1.0f / (1.0f + std::pow (10.0f, std::clamp (q[5], -15.0f, 30.0f) / 10.0f));   // from C50
+        const float learnedLate = std::clamp (0.1f + 1.4f * lateFrac, 0.0f, 1.0f);
+        const float learnedPre = std::clamp (q[6], 0.0f, 60.0f);
+        const float tSize = params.room + (learnedSize - params.room) * k;
+        const float tRt = std::exp (std::log (knobRt) + (std::log (learnedRt) - std::log (knobRt)) * k);
+        const float tHf = 0.8f + (learnedHf - 0.8f) * k;
+        const float tEarly = params.early + (learnedEarly - params.early) * k, tLate = params.late + (learnedLate - params.late) * k;
+        const float tPre = 8 * (1 - k) + learnedPre * k;
+        // rain: wet surfaces, a longer and louder late field
+        const float rainK = std::clamp (params.wxSpace, 0.0f, 1.0f) * params.wxRain;
+        const float a = 1 - std::exp (-dt / 0.6f);   // ~0.6 s glide: the room breathes, it does not jump
+        rSize += (tSize - rSize) * a; rRt += (tRt * (1 + 0.8f * rainK) - rRt) * a; rHf += (tHf - rHf) * a; rEarly += (tEarly - rEarly) * a; rLate += (std::clamp (tLate + 0.4f * rainK, 0.0f, 1.0f) - rLate) * a; rPre += (tPre - rPre) * a;
+        scene.roomSize = rSize; scene.rt60 = rRt; scene.hfRatio = rHf; scene.early = rEarly; scene.late = rLate; scene.preDelayMs = rPre;
+        scene.decay = params.roomDecay;
+    }
+
     void renderSpatial (const float* inL, const float* inR, int offset, int seg)
     {
         scene.setOrder (params.order, (OutFormat) std::clamp (params.format, 0, 5));
-        scene.roomSize = params.room; scene.early = params.early; scene.late = params.late; scene.decay = params.roomDecay;
+        applyRoom ((float) seg / sr);
         placeSources ((float) seg / sr);
         float* Ls[4]; float* Rs[4]; for (int k = 0; k < 4; ++k) { Ls[k] = layL[(size_t) k].data(); Rs[k] = layR[(size_t) k].data(); }
         synth.renderLayers (Ls, Rs, seg, (Combine) std::clamp (params.combine, 0, 3), morphNow);
@@ -331,6 +420,16 @@ private:
             autoGainStep (inL, inR, wetL.data(), wetR.data(), seg);
         }
         const float og = dbToGain (params.outDb + autoGainDb) * params.mix;
+        // the neural convolution in first-order ambisonics (W Y Z X): a diffuse field written by the network
+        scene.extFoaGain = 0;
+        if (convSettings (4))
+        {
+            for (int s2 = 0; s2 < seg; ++s2) convMono[(size_t) s2] = 0.5f * (wetL[(size_t) s2] + wetR[(size_t) s2]) * og;
+            float* co[4] = { convOut[0].data(), convOut[1].data(), convOut[2].data(), convOut[3].data() };
+            nconv.process (convMono.data(), co, 4, seg);
+            for (int c = 0; c < 4; ++c) scene.extFoa[(size_t) c] = co[c];
+            scene.extFoaGain = params.convMix;
+        }
         for (int k = 0; k < 4; ++k) for (int s2 = 0; s2 < seg; ++s2) { Ls[k][s2] *= og; Rs[k][s2] *= og; if (params.keysOnly) { const float g = gate.next(); Ls[k][s2] *= g; Rs[k][s2] *= g; } }
         for (int k = 0; k < 4; ++k) for (int s2 = 0; s2 < seg; ++s2) meters.wetPeak = std::max (meters.wetPeak, std::max (std::abs (Ls[k][s2]), std::abs (Rs[k][s2])));
         for (int s2 = 0; s2 < seg; ++s2) { dryL[(size_t) s2] = inL[s2] * (1 - params.mix); dryR[(size_t) s2] = inR[s2] * (1 - params.mix); }
@@ -417,6 +516,8 @@ private:
         it.learn = params.learn && present && params.listen;
         it.hasSpat = stereoIn && present;
         std::copy (spatNow.begin(), spatNow.end(), it.spat);
+        it.hasRoom = params.spatial && roomValid && present;
+        std::copy (roomNow.begin(), roomNow.end(), it.room);
         if (params.listen || present) ring->push (it);
         // carrier for imprinting
         analyser.window (carrierWin.data());
@@ -489,7 +590,31 @@ private:
             float u = 0, v = 0, ws = 0;
             for (int k = 0; k < 3; ++k) { const float w = std::exp (-(best[k] - best[0]) * 2); u += w * ((bi[k] % kSom) + 0.5f) / kSom; v += w * ((bi[k] / kSom) + 0.5f) / kSom; ws += w; }
             mapU = u / ws; mapV = v / ws;
+            // latent speed (for the wander): how far z moved since the last hop
+            float dz = 0; for (int j = 0; j < kZ; ++j) { const float e = z[j] - zNow[j]; dz += e * e; }
+            zSpeed = 0.9f * zSpeed + 0.1f * std::sqrt (dz);
             std::copy (z, z + kZ, zNow);
+        }
+        // the room network: what room goes with this latent (until it has learned: the input's measured room)
+        if (params.spatial)
+        {
+            roomTrained = S.roomSteps > 100 && S.roomN.var.size() == (size_t) kRoom;
+            if (roomTrained)
+            {
+                float m[kRoom], lv[kRoom];
+                S.room.infer (z, cond.data(), m, lv);
+                for (int j = 0; j < kRoom; ++j)
+                {
+                    const float sd = std::sqrt (S.roomN.var[(size_t) j] + 1e-4f);
+                    roomPredNow[(size_t) j] = m[j] * sd + S.roomN.mean[(size_t) j];
+                    roomSdNow[(size_t) j] = std::exp (0.5f * lv[j]) * sd;
+                }
+                // physical ranges (a regression can step outside them)
+                static const float lo[kRoom] = { 0.08f, 0.08f, 0.08f, 0.05f, -20, -15, 0, 0, 0, 0, 0, 1 };
+                static const float hi[kRoom] = { 12, 12, 12, 12, 30, 30, 60, 1, 1, 1, 12, 60 };
+                for (int j = 0; j < kRoom; ++j) roomPredNow[(size_t) j] = std::clamp (roomPredNow[(size_t) j], lo[j], hi[j]);
+            }
+            else { roomPredNow = roomNow; roomSdNow.fill (0); }
         }
         const bool trained = S.steps > 200;
 
@@ -522,10 +647,35 @@ private:
         labNetF0 = netF0; labTrained = trained; labSteps = S.steps;
         labPitchFrom = ! held.empty() ? 2 : (params.pitchSource == 0 && raw.f0 > 0 && present) ? 1 : 0;
         c.onset = raw.onset;
+        // the ear tones track the input's own pitch: YIN per hop, gated by its confidence, octave errors folded back
+        // towards the held pitch, a 5-frame median, held through silence (or released)
+        {
+            float tracked = 0;
+            if (present && raw.f0 > 0 && raw.voicing >= params.earConf)
+            {
+                float fNew = raw.f0;
+                if (earHeld > 0)
+                    for (float k : { 2.0f, 0.5f, 3.0f, 1.0f / 3.0f })   // an octave (or twelfth) off the held pitch: fold it back
+                        if (std::abs (std::log2 (fNew / k / earHeld)) < 0.04f && std::abs (std::log2 (fNew / earHeld)) > 0.5f) { fNew /= k; break; }
+                earRing[(size_t) (earRingPos++ % 5)] = fNew; earRingN = std::min (5, earRingN + 1);
+                std::array<float, 5> tmp = earRing; std::sort (tmp.begin(), tmp.begin() + earRingN);
+                tracked = earHeld = tmp[(size_t) (earRingN / 2)];
+            }
+            else
+            {
+                earRingN = 0;
+                tracked = params.earHold ? earHeld : 0.0f;
+            }
+            c.earF0 = tracked > 0 ? tracked * std::pow (2.0f, params.transpose / 12.0f) : 0.0f;
+            c.earMode = params.earTrack; c.earInterval = params.earInterval; c.earGlideMs = params.earGlide;
+            earTracked.store (c.earF0);
+        }
         std::copy (z, z + kZ, c.z);
         c.gate = 1;
         ctl = c;
         synth.setControl (c);
+        if (controlTap) controlTap (c);
+        nconv.setSeed (c);   // the convolution's impulse response is written from what the network decodes   // (the shortwave match: the network's decoded spectrum is what the radios search for)
         synth.grains.density *= std::max (0.2f, 1 + axis (TextEmbed::Dense));
 
         // morph source
@@ -595,6 +745,10 @@ private:
             const auto& rd = scene.reflectionDirs(); tel.nRefl = (int) std::min<size_t> (6, rd.size());
             for (int k = 0; k < tel.nRefl; ++k) tel.reflections[(size_t) k] = rd[(size_t) k];
             tel.fieldAz = scene.fieldAz; tel.fieldEl = scene.fieldEl; tel.fieldDiffuse = scene.fieldDiffuse;
+            std::copy (roomNow.begin(), roomNow.end(), tel.roomIn); std::copy (roomPredNow.begin(), roomPredNow.end(), tel.roomPred);
+            std::copy (roomSdNow.begin(), roomSdNow.end(), tel.roomSd); tel.roomValid = roomValid; tel.roomSteps = S.roomSteps;
+            tel.roomSizeNow = scene.roomSize; tel.roomRt60Now = scene.rt60; tel.roomHfNow = scene.hfRatio; tel.roomEarlyNow = scene.early;
+            tel.roomLateNow = scene.late; tel.roomPreDelayMs = scene.preDelayMs; tel.wanderNow = wanderLevel; tel.wxYawNow = std::clamp (params.wxSpace, 0.0f, 1.0f) * wxYaw;
             for (int k = 0; k < 256; ++k) { tel.scopeL[(size_t) k] = scope[(size_t) ((scopePos + k) % 256)].first; tel.scopeR[(size_t) k] = scope[(size_t) ((scopePos + k) % 256)].second; }
         }
         brain->release();
@@ -605,6 +759,10 @@ private:
     Analyser analyser; Corpus corpus; Synth synth; Stargate stargate; Nebula nebula;
     Limiter limiter; GainMeters meters; float autoGainDb = 0, inPowSlow = 0, wetPowSlow = 0;
     std::vector<float> wetL, wetR, mono; std::array<float, 2048> carrierWin {};
+    float earHeld = 0; std::array<float, 5> earRing {}; int earRingPos = 0, earRingN = 0;
+public:
+    std::atomic<float> earTracked { 0 };   // the ear tones' tracked input pitch (Hz), for the display
+private:
     std::array<float, kCond> cond {}, pendingCond {}; std::atomic<bool> notesChanged { false }; std::mutex notesLock; std::vector<std::string> noteWords;
     std::vector<int> route, pendingRoute; std::atomic<bool> routeChanged { false }; std::mutex routeLock; float routePos = 0;
     float gruH[kGruH] {}; std::vector<float> esnS; float zPrev[kZ] {}, driftV[kZ] {};
@@ -616,6 +774,11 @@ private:
     float labPull[kZ] {}, labDrift[kZ] {}, labLucid = 0, labGrav = 0, labDriftMix = 0, labNetF0 = 0; bool labHavePull = false, labTrained = false; int labPitchFrom = 0; uint64_t labSteps = 0;
     SpscRing<Chunk*, 64> inbox, done;
     StereoAnalyser stereo; std::array<float, kSpatial> spatNow {}, spatPredNow {}, spatSdNow {}; bool stereoIn = false, spatTrained = false;
+    dsp::NeuralConvolver nconv; std::vector<float> convMono; std::array<std::vector<float>, 4> convOut;
+    RoomAnalyser roomAna; std::array<float, kRoomF> roomNow {}, roomPredNow {}, roomSdNow {}; bool roomValid = false, roomTrained = false;
+    float zSpeed = 0, wanderLevel = 0, wxYaw = 0; std::array<float, Synth::kLayers> wAz {}, wEl {}, wAzV {}, wElV {}; uint32_t wSeed = 0x9e3779b9u;
+    // the room the renderer uses, smoothed (a room changes slowly, never in steps)
+    float rSize = 1, rRt = 0.6f, rHf = 0.8f, rEarly = 0.35f, rLate = 0.3f, rPre = 10;
     std::array<std::pair<float, float>, 256> scope {}; int scopePos = 0;
     SpatialScene scene; std::array<SourceCtl, SpatialScene::kSources> srcCtl {};
     std::array<std::vector<float>, 4> layL, layR; std::vector<float> dryL, dryR;

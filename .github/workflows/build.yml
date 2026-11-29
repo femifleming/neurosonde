@@ -37,7 +37,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev libegl-dev \
-            libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev ninja-build xvfb fonts-dejavu-core
+            libgl1-mesa-dev libglu1-mesa-dev mesa-common-dev ninja-build xvfb fonts-dejavu-core libcurl4-openssl-dev
 
       - name: Configure
         shell: bash
@@ -52,7 +52,7 @@ jobs:
           fi
 
       - name: Build
-        run: cmake --build build --config Release --parallel 4 --target Neurosonde_All NeurosondeSpace_All NeuroTest NeuroSpaceTest AnalysisCheck BrainCheck CoreCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck
+        run: cmake --build build --config Release --parallel 4 --target Neurosonde_All Neurogrande_All NeuroTest NeurograndeTest AnalysisCheck BrainCheck CoreCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck RadioDspCheck RadioTest WeatherCheck WeatherTest
 
       - name: Component checks
         working-directory: build
@@ -64,7 +64,7 @@ jobs:
           find_exe() { find build -type f \( -name "$1" -o -name "$1.exe" \) -path "*_artefacts*" | head -n 1; }
           RUN=""
           if [ "$RUNNER_OS" = "Linux" ]; then RUN="xvfb-run -a"; fi
-          for t in NeuroTest NeuroSpaceTest; do
+          for t in NeuroTest NeurograndeTest; do
             exe="$(find_exe $t)"; echo "== $t ($exe)"
             $RUN "$exe" --shots "build/shots-$t"
           done

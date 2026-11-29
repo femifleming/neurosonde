@@ -4,3 +4,4 @@ reference/
 shots/
 shots-space/
 build-config.log
+__pycache__/

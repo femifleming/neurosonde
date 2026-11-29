@@ -1,0 +1,180 @@
+# More everyday story vocabulary (so a story written in the patch notes rarely hits an unknown word).
+
+# ---- kitchen, food, objects
+food: cinnamon spice herb garlic onion tomato potato rice cheese milk egg stew vinegar jam cookie biscuit pastry berry grape pear plum melon mango nut flour cereal porridge pudding pancake sausage bacon ham salad dessert supper picnic crumb loaf
+sweet: caramel toffee vanilla sugarcane
+spicy: mustard cayenne
+drink: cup mug wineglass teapot teacup lemonade soda milkshake espresso latte champagne rum gin sake
+heat: stove oven furnace radiator heater fireplace
+steam: kettle teakettle
+metal: spoon fork ladle pot pan can lid tray key coin chain hinge nail bolt wire needle pin scissors
+glass: bowl vase goblet glasses spectacles
+box: basket bucket barrel sack bag pouch purse wallet suitcase drawer locker parcel package crate coffin
+furniture: table chair stool bench sofa armchair wardrobe dresser shelf bookcase cupboard rug mat lamp clock
+fabric: cloak cape robe gown skirt trousers jeans pocket collar sleeve apron uniform costume hat bonnet sandal slipper boot veil ribbon thread yarn rope
+hide: mask disguise cloak veil camouflage
+
+# ---- people & roles
+person: fisherman fisher sailor soldier knight guard pilot farmer baker vendor merchant shopkeeper butcher tailor carpenter blacksmith miner nurse doctor lawyer judge priest nun clerk servant maid waiter cook chef driver traveller traveler wanderer pilgrim prisoner hermit beggar thief stranger visitor guest host neighbour villager townsfolk passenger customer worker boss captain sheriff detective spy hero heroine villain
+family: grandson granddaughter nephew niece twin bride groom widow orphan ancestor descendant
+child: boy girl youngster schoolboy schoolgirl
+crowd: army troop choir audience congregation tribe clan gang
+magic: wizard witch sorcerer fairy elf dwarf giant troll goblin dragon unicorn mermaid oracle prophet shaman
+sacred: priestess angelic saint monk cathedral pope
+creature: devil demon vampire werewolf ogre beast spectre skeleton mummy
+
+# ---- landscape
+desert: mirage oasis steppe tundra prairie savanna plateau badland
+mountain: peak summit slope ridge crag volcano glacier boulder
+sea: island bay harbour harbor pier wharf lighthouse cape peninsula archipelago tide surf
+forest: thicket glade clearing woodland copse
+garden: meadow orchard vineyard field pasture hedge
+valley: canyon gorge ravine gully
+city: village hamlet town capital suburb slum skyscraper tower market plaza square avenue
+street: lane alley path trail track road highway sidewalk crossing
+architecture: lighthouse castle palace fortress tower ruin ruins temple pyramid statue monument column arch dome spire
+home: shelter refuge hut tent cottage farmhouse mansion manor palace attic porch balcony garden yard kitchen bedroom parlour parlor
+hall: ballroom theatre cinema library courtroom
+underground: cave cavern grotto mine dungeon cellar crypt tomb sewer burrow pit well
+
+# ---- weather & light
+sky: horizon heavens zenith skyline
+star: meteor meteorite asteroid moonlit starlit starlight
+light: lantern candlelight firelight lamplight beacon twinkle flicker flare sunbeam glare
+dark: dusk nightfall darkened shadowy murky gloom blackness
+fog: mist haze drizzle
+storm: gale squall downpour hail hailstorm cyclone whirlwind
+snow: snowflake snowfall frost blizzard sleet
+ice: icicle hoarfrost
+sparkle: glitter glittering glint glisten
+
+# ---- materials & textures
+stone: marble granite flint quartz pebble cobble cobblestone slate
+wood: oak pine cedar elm ash birch willow maple ebony driftwood timber bark carving
+fabric: wool cotton linen leather lace velvet satin felt canvas burlap
+dust: crumble crumb ash cinder powder rubble debris
+rough: crumbling jagged gnarled rugged ragged coarse grainy scaly bumpy knotted
+smooth: polished glossy sleek silky velvety
+sticky: gummy tacky syrupy
+soft: fluffy downy feathery spongy squishy pillowy
+heavy: leaden weighty bulky hefty massive
+fragile: brittle frail delicate flimsy crumbly
+
+# ---- verbs of action
+walk: stroll amble stride trudge plod tiptoe pace march hike roam wander saunter limp stumble stagger shuffle
+run: sprint dash gallop jog scurry scamper bolt flee charge
+climb: clamber scramble ascend scale mount
+fall: tumble topple plunge plummet collapse slump slip trip descend
+fly: soar glide hover flutter swoop flap
+float: bob drift hover waft
+swim: paddle dive wade splash
+hold: clutch grip grasp clasp cling cradle embrace hug squeeze
+push: shove thrust press nudge prod
+pull: tug yank drag haul heave
+hit: punch slap smack kick stab strike knock pound hammer bash thump whack
+cut: slice chop carve snip slash hack trim shear saw
+break: snap crack shatter splinter crumble smash crush tear rip
+shake: tremble quiver shiver shudder quake wobble rattle jolt
+spin: twirl whirl swirl twist turn rotate revolve wind spiral
+hide: crouch lurk sneak skulk creep conceal cover bury
+search: seek hunt explore scour forage rummage probe
+see: gaze glance glimpse peer peek stare watch spot notice observe witness behold
+listen: hear overhear eavesdrop heed
+speech: say tell ask answer reply explain describe announce declare mention murmur mutter stammer stutter
+scream: shout yell holler bellow cry wail howl shriek screech roar growl snarl
+whisper: murmur hiss sigh breathe mumble
+sing: hum chant croon warble whistle yodel serenade
+fun: laugh giggle chuckle grin smile joke tease
+sad: weep sob cry mourn frown sulk
+anger: curse scold rage fume snarl glare
+fear: tremble cower flinch panic dread startle
+breath: gasp pant wheeze yawn sneeze cough sniff snore
+eat: chew bite swallow gulp nibble munch devour sip slurp taste
+sleep: doze nap snooze slumber drowse dream
+wake: rise awaken stir
+come: arrive approach enter reach return
+leave: depart exit vanish disappear escape flee abandon
+connect: gather collect join unite meet assemble
+separate: scatter disperse split divide part spread
+build: carve sculpt forge weld assemble erect construct sew knit weave stitch
+burn: scorch singe sear smoulder smolder blaze kindle ignite
+wash: scrub rinse soak bathe splash
+change: shift alter turn become grow transform mutate fade
+end: finish stop cease halt complete conclude
+begin: start commence launch open
+give: offer hand pass lend donate share
+take: grab snatch seize steal borrow fetch
+help: rescue save protect guard shelter heal
+fight: battle struggle wrestle duel clash brawl
+kill: murder slay slaughter strangle poison
+die: perish expire drown starve
+live: survive thrive dwell inhabit
+wait: linger pause hesitate loiter
+throw: toss hurl fling pitch lob cast
+draw: sketch paint scribble doodle trace
+write: scribble scrawl jot type
+read: browse scan study
+
+# ---- adjectives
+strange: odd curious peculiar uncanny bizarre eerie mysterious unknown alien foreign
+calm: peaceful serene tranquil placid still mild gentle tame
+quiet: hushed muffled muted silent soundless
+loud: noisy raucous rowdy booming thunderous deafening shrill piercing
+bright: vivid brilliant radiant dazzling luminous gleaming shining
+light: bright
+cold: icy frosty freezing chilly frigid wintry bleak raw
+heat: hot warm scorching sweltering baking blazing steamy muggy humid
+wet: soggy drenched soaked sodden dripping moist
+dry: parched arid dusty withered brittle
+old: ancient aged elderly antique withered faded rotten stale musty
+new: fresh young modern brand recent
+big: huge enormous giant gigantic immense vast massive colossal towering mighty
+small: tiny little miniature petite minute wee
+fast: swift rapid quick speedy brisk hasty fleet
+slow: sluggish leisurely languid lazy unhurried creeping
+fear: afraid scared frightened terrified anxious nervous uneasy worried tense restless jittery
+sad: sorrowful unhappy miserable gloomy glum mournful weary forlorn heartbroken desolate
+joy: happy glad cheerful merry jolly delighted joyful elated content grateful
+anger: angry furious irate cross bitter resentful sullen
+calm: relaxed relieved contented
+sleep: tired exhausted weary drowsy sleepy fatigued
+desire: hungry thirsty greedy eager
+excite: thrilled eager keen lively energetic restless
+strange: confused puzzled bewildered baffled
+wonder: amazed astonished astounded awed
+shame: guilty ashamed embarrassed sheepish
+lonely: isolated abandoned forsaken
+crazy: wild frantic feral savage fierce ferocious
+bad: wicked evil cruel vile nasty ugly wretched grim harsh
+good: kind gentle lovely sweet fine fair noble brave
+weird: odd quirky
+sharp: keen pointed spiky thorny
+hollow: empty vacant hollowed
+thin: slender skinny slim lean narrow
+thick: dense stout plump fat chunky
+tall: lofty towering high soaring
+deep: bottomless profound sunken
+narrow: cramped tight confined
+open: wide spacious airy roomy
+broken: cracked shattered smashed ruined damaged torn
+clean: spotless tidy neat pristine
+dirt: dirty filthy grimy muddy dusty stained
+smell: fragrant smelly stinky musky perfumed
+taste: sour bitter salty savory tangy bland
+
+# ---- abstract & time
+time: century decade year month week weekday weekend hour minute instant era epoch age season spring summer autumn fall winter
+morning: dawn daybreak sunrise
+evening: dusk twilight sunset nightfall
+night: midnight
+many: thousand hundred million billion dozens scores countless myriad numerous
+few: handful couple pair
+measure: inch foot yard mile metre meter kilometre kilometer pound ounce gram kilo litre liter gallon degree percent
+money: coin gold silver penny dollar pound price wage debt treasure fortune jewel
+story: tale legend myth fable rumour rumor secret
+word: letter note message sign signal symbol rune
+book: page chapter diary journal map scroll
+idea: plan scheme thought notion dream hope wish
+know: truth fact answer reason secret
+think: wonder ponder imagine remember recall believe suppose guess
+half=small/middle quarter=small/piece whole=full

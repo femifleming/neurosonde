@@ -1,4 +1,6 @@
 #include "../Source/dsp/Spatial.h"
+#include "../Source/dsp/Room.h"
+#include <random>
 #include <cstdio>
 using namespace ns::dsp;
 static int fails = 0;
@@ -58,6 +60,78 @@ int main()
     // room: reflections and tail add energy after the direct sound stops
     auto dry = render (OutFormat::Binaural, 3, 0, 0, 2, 0, 0), wet = render (OutFormat::Binaural, 3, 0, 0, 2, 0.6f, 0.6f);
     CHECK (rms (wet.ch[0]) > rms (dry.ch[0]) * 1.12, "early reflections + late tail (send 0.5) add energy (%.1f dB)", db (rms (wet.ch[0])) - db (rms (dry.ch[0])));
+    // ---- the late field: the decay it is asked for (RT60 measured on an impulse, Schroeder backwards integration)
+    auto measureRt = [] (float rt60, float size, float hf, bool highs) -> double
+    {
+        SpatialScene sc; sc.setOrder (1, OutFormat::Ambix, true); sc.prepare (48000, 256); sc.setOrder (1, OutFormat::Ambix, true);
+        sc.early = 0; sc.late = 1; sc.rt60 = rt60; sc.roomSize = size; sc.hfRatio = hf; sc.preDelayMs = 0;
+        std::array<SourceCtl, SpatialScene::kSources> ctl {}; ctl[0].dist = 1; ctl[0].send = 1;
+        std::vector<float> L (256, 0.0f), W; std::vector<std::vector<float>> blk (4, std::vector<float> (256)); std::vector<float*> ptr; for (auto& q : blk) ptr.push_back (q.data());
+        // settle the line lengths at this size first (silence), then the impulse
+        for (int b = 0; b < 400; ++b) { std::array<const float*, SpatialScene::kSources> l { L.data() }, r { L.data() }; sc.process (l, r, ctl, ptr.data(), 4, 256); }
+        std::mt19937 rng (7); std::normal_distribution<float> nd;
+        for (int b = 0; b < (int) (48000 * 3.0 * std::max (1.0f, rt60) / 256); ++b)
+        {
+            for (int i = 0; i < 256; ++i) L[(size_t) i] = (b < 4) ? 0.5f * nd (rng) : 0.0f;   // a 21 ms noise burst
+            std::array<const float*, SpatialScene::kSources> l { L.data() }, r { L.data() };
+            sc.process (l, r, ctl, ptr.data(), 4, 256);
+            W.insert (W.end(), blk[0].begin(), blk[0].end());
+        }
+        if (highs) for (int pass = 0; pass < 3; ++pass) { float prev = 0; for (auto& v : W) { const float y = v - prev; prev = v; v = y; } }   // three differences: +18 dB / octave towards the top
+        std::vector<double> sch (W.size()); double acc = 0; for (size_t i = W.size(); i-- > 0;) { acc += (double) W[i] * W[i]; sch[i] = acc; }
+        auto dbAt = [&] (size_t i) { return 10 * std::log10 (sch[i] / sch[0] + 1e-30); };
+        size_t i5 = 0, i25 = 0; for (size_t i = 0; i < sch.size(); ++i) { if (! i5 && dbAt (i) < -5) i5 = i; if (! i25 && dbAt (i) < -25) { i25 = i; break; } }
+        return i25 > i5 ? 3.0 * (double) (i25 - i5) / 48000.0 : -1;   // T20 x 3
+    };
+    for (float rt : { 0.4f, 1.0f, 2.5f })
+    {
+        const double m = measureRt (rt, 1.0f, 1.0f, false);
+        CHECK (m > 0 && std::abs (m - rt) / rt < 0.2, "late field: asked for rt60 %.1f s, measured %.2f s (T20)", rt, m);
+    }
+    {
+        const double small = measureRt (1.0f, 0.4f, 1.0f, false), big = measureRt (1.0f, 2.5f, 1.0f, false);
+        CHECK (std::abs (small - 1.0) < 0.25 && std::abs (big - 1.0) < 0.25, "the reverb time holds at any room size (x0.4: %.2f s, x2.5: %.2f s)", small, big);
+        const double hiFull = measureRt (1.5f, 1.0f, 1.0f, true), hiDamped = measureRt (1.5f, 1.0f, 0.4f, true);
+        CHECK (hiDamped < hiFull * 0.75, "highs decay sooner with hf ratio 0.4: %.2f s against %.2f s", hiDamped, hiFull);
+    }
+    // ---- the room analyser: a synthetic room (noise bursts through an exponential decay, decorrelated L/R, an echo)
+    auto analyse = [] (float rt60, float echoMs) -> std::array<float, kRoomF>
+    {
+        RoomAnalyser ra; ra.prepare (48000);
+        std::mt19937 rng (11); std::normal_distribution<float> nd;
+        const int len = (int) (48000 * std::max (1.5f, rt60 * 1.5f));
+        std::vector<float> irL ((size_t) len), irR ((size_t) len);
+        const float k = std::log (1000.0f) / (rt60 * 48000);   // amplitude -60 dB at rt60
+        for (int i = 0; i < len; ++i) { const float e = std::exp (-k * i); irL[(size_t) i] = nd (rng) * e * 0.3f; irR[(size_t) i] = nd (rng) * e * 0.3f; }
+        irL[0] = irR[0] = 1.0f;   // direct sound
+        const int ed = (int) (echoMs * 48); if (ed > 0 && ed < len) { irL[(size_t) ed] += 0.7f; irR[(size_t) ed] += 0.7f; }
+        std::array<float, kRoomF> out {};
+        std::vector<float> L (480), R (480);
+        int64_t t = 0; const int period = (int) (48000 * std::max (1.2f, rt60 * 1.4f));
+        for (int b = 0; b < 48000 * 30 / 480; ++b)
+        {
+            for (int i = 0; i < 480; ++i)
+            {
+                const int64_t ph = (t + i) % period;
+                // a click every period, through the impulse response (a short noise burst excites it)
+                L[(size_t) i] = ph < len ? irL[(size_t) ph] : 0.0f; R[(size_t) i] = ph < len ? irR[(size_t) ph] : 0.0f;
+            }
+            t += 480;
+            ra.push (L.data(), R.data(), 480, [&] (const std::array<float, kRoomF>& f, bool) { out = f; });
+        }
+        return out;
+    };
+    for (float rt : { 0.5f, 1.5f })
+    {
+        const auto f = analyse (rt, 0);
+        CHECK (std::abs (f[0] - rt) / rt < 0.3, "room analyser: a room of rt60 %.1f s measures %.2f s (edt %.2f s)", rt, f[0], f[3]);
+    }
+    {
+        const auto f = analyse (0.8f, 12.0f);
+        CHECK (std::abs (f[6] - 12.0f) < 1.5f && f[7] > 0.15f, "room analyser: an echo at 12 ms is found at %.1f ms (strength %.2f)", f[6], f[7]);
+        CHECK (f[9] > 0.5f, "room analyser: decorrelated tails read as diffuse (%.2f)", f[9]);
+        CHECK (f[5] > -15 && f[5] < 30 && f[11] >= 1 && f[11] <= 60, "room analyser: clarity %.1f dB, size %.1f m (in range)", f[5], f[11]);
+    }
     std::printf (fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails;
 }

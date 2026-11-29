@@ -1,4 +1,4 @@
-// Neurosonde Space — the spatial renderer.
+// Neurogrande — the spatial renderer.
 //   encoding   each source is a stereo pair (two points ± width/2 around its direction) in Ambisonics (ACN / SN3D,
 //              up to 7th order, Ambi.h), with distance gain (1/r beyond 1 m), air absorption (a one-pole whose cut
 //              falls with distance) and a near-field spread (higher orders faded as a source gets close / diffuse)
@@ -93,7 +93,9 @@ public:
         for (auto& l : air) l = 0; for (auto& l : airR) l = 0;
         // late tail: 8 lines, encoded from the cube's corners
         const int base[8] = { 1103, 1307, 1499, 1693, 1873, 2087, 2297, 2539 };
-        for (int k = 0; k < 8; ++k) { fdn[(size_t) k].prepare ((int) (base[k] * sr / 48000.0f * 2.2f) + 8); fdnLen[(size_t) k] = (float) (base[k] * sr / 48000.0f * 2.2f); fdnLp[(size_t) k] = 0; }
+        // (room up to 3x: the lines are allocated for it; their lengths follow roomSize smoothly)
+        for (int k = 0; k < 8; ++k) { fdnBase[(size_t) k] = (float) (base[k] * sr / 48000.0f * 2.2f); fdn[(size_t) k].prepare ((int) (fdnBase[(size_t) k] * 3.2f) + 16); fdnLen[(size_t) k] = fdnBase[(size_t) k]; fdnLp[(size_t) k] = 0; }
+        preDelay.prepare ((int) (sr * 0.08f) + 8);
         for (int k = 0; k < 8; ++k)
         {
             const float x = (k & 1) ? 1.f : -1.f, y = (k & 2) ? 1.f : -1.f, z = (k & 4) ? 1.f : -1.f;
@@ -190,8 +192,13 @@ public:
     const std::vector<std::pair<float, float>>& reflectionDirs() const { return reflDirs; }
 
     // room
-    float roomSize = 1.0f;   // scales a 9 x 7 x 3.5 m shoebox
+    float roomSize = 1.0f;   // scales a 9 x 7 x 3.5 m shoebox (and the late field's line lengths)
     float early = 0.4f, late = 0.3f, decay = 0.6f;
+    float rt60 = -1;         // > 0: the late field decays by 60 dB in this many seconds (each line's feedback from its length)
+    float hfRatio = 0.8f;    // RT60 of the highs / of the lows (air and absorption: the highs die sooner)
+    float preDelayMs = 8;    // the late field starts after the first reflection
+    // an outside first-order field added before decoding (the neural convolution: W Y Z X, ACN 0..3), and its gain
+    std::array<const float*, 4> extFoa {}; float extFoaGain = 0;
 
     /** in: per-source stereo buffers. out: nOut channels (AmbiX = nCh channels; others = speakers / 2). */
     void process (const std::array<const float*, kSources>& L, const std::array<const float*, kSources>& R, const std::array<SourceCtl, kSources>& ctl,
@@ -254,16 +261,45 @@ public:
         // late tail: an 8-line FDN fed by the sources' mono mix, lines encoded from the cube's corners
         if (late > 0.001f)
         {
-            const float g = 0.6f + 0.38f * std::clamp (decay, 0.0f, 1.0f);
+            const float gOld = 0.6f + 0.38f * std::clamp (decay, 0.0f, 1.0f);
+            // per line: the feedback that gives rt60 for its length (Jot), and a one-pole lowpass whose loss at high
+            // frequencies makes them decay at rt60 x hfRatio
+            float gk[8], lpk[8];
+            const float size = std::clamp (roomSize, 0.3f, 3.0f), rt = std::clamp (rt60, 0.05f, 12.0f), hf = std::clamp (hfRatio, 0.1f, 1.5f);
+            for (int k = 0; k < 8; ++k)
+            {
+                const float target = fdnBase[(size_t) k] * size;
+                fdnLen[(size_t) k] += (target - fdnLen[(size_t) k]) * (1 - std::exp (-(float) n / (0.4f * sr)));   // a slow glide (no clicks)
+                fdnLen[(size_t) k] = std::clamp (fdnLen[(size_t) k], 16.0f, (float) fdn[(size_t) k].capacity() - 8);
+                if (rt60 > 0)
+                {
+                    const float secs = fdnLen[(size_t) k] / sr;
+                    gk[k] = std::pow (10.0f, -3.0f * secs / rt);
+                    // highs: g_hi = 10^(-3 secs / (rt hf)); a one-pole with DC gain 1 whose Nyquist gain is g_hi / g
+                    const float ghi = std::pow (10.0f, -3.0f * secs / (rt * hf)), r = std::clamp (ghi / std::max (1e-6f, gk[k]), 0.05f, 1.0f);
+                    // a one-pole y += (1 - b)(x - y) whose gain at 6 kHz is r: (r² - 1) b² + (2 - 2 r² cos w) b + (r² - 1) = 0
+                    if (r >= 0.999f) lpk[k] = 1.0f;
+                    else
+                    {
+                        const float c = std::cos (2 * (float) M_PI * std::min (6000.0f, 0.45f * sr) / sr), A = r * r - 1, B = 2 - 2 * r * r * c;
+                        const float disc = std::max (0.0f, B * B - 4 * A * A), bb = (-B + std::sqrt (disc)) / (2 * A);
+                        lpk[k] = std::clamp (1 - bb, 0.02f, 1.0f);
+                    }
+                }
+                else { gk[k] = gOld; lpk[k] = 0.4f; }
+            }
+            const float preSamples = std::clamp (preDelayMs, 0.0f, 75.0f) * 0.001f * sr;
             for (int i = 0; i < n; ++i)
             {
-                float in = 0; for (int s = 0; s < kSources; ++s) if (L[(size_t) s]) in += 0.5f * (L[(size_t) s][i] + R[(size_t) s][i]) * ctl[(size_t) s].send;
+                float in0 = 0; for (int s = 0; s < kSources; ++s) if (L[(size_t) s]) in0 += 0.5f * (L[(size_t) s][i] + R[(size_t) s][i]) * ctl[(size_t) s].send;
+                preDelay.push (in0);
+                const float in = preSamples >= 1 ? preDelay.read (preSamples) : in0;
                 float o[8]; float sum = 0;
-                for (int k = 0; k < 8; ++k) { const float v = fdn[(size_t) k].read (fdnLen[(size_t) k]); fdnLp[(size_t) k] += 0.4f * (v - fdnLp[(size_t) k]); o[k] = fdnLp[(size_t) k]; sum += o[k]; }
+                for (int k = 0; k < 8; ++k) { const float v = fdn[(size_t) k].read (fdnLen[(size_t) k]); fdnLp[(size_t) k] += lpk[k] * (v - fdnLp[(size_t) k]); o[k] = fdnLp[(size_t) k]; sum += o[k]; }
                 const float h = sum * 0.25f;
                 // irregular injection gains (they must not sum to zero, or the lines cancel in the low orders)
                 static const float inj[8] = { 1.0f, 0.8f, -0.6f, 0.9f, 0.7f, -0.5f, 0.75f, 0.85f };
-                for (int k = 0; k < 8; ++k) fdn[(size_t) k].push ((o[k] - h) * g + in * 0.7f * inj[k]);
+                for (int k = 0; k < 8; ++k) fdn[(size_t) k].push ((o[k] - h) * gk[k] + in * 0.7f * inj[k]);
                 for (int k = 0; k < 8; ++k)
                 {
                     const float x = o[k] * late * 1.6f;
@@ -271,6 +307,8 @@ public:
                 }
             }
         }
+        if (extFoaGain > 0 && nCh >= 4)
+            for (int c = 0; c < 4; ++c) if (extFoa[(size_t) c]) for (int i = 0; i < n; ++i) hoa[(size_t) c][(size_t) i] += extFoaGain * extFoa[(size_t) c][i];
         // DirAC-style analysis of the output field (first order): intensity vector I = W·(X, Y, Z), diffuseness
         if (nCh >= 4)
         {
@@ -326,7 +364,7 @@ private:
     float sr = 48000; int block = 512, order = 3, nCh = 16; OutFormat format = OutFormat::Binaural;
     std::array<std::vector<float>, ambi::kCh> hoa;
     std::array<Delay, kSources> srcDelay; std::array<float, kSources> air {}, airR {};
-    std::array<Delay, 8> fdn; std::array<float, 8> fdnLen {}, fdnLp {}; std::array<ambi::Coefs, 8> cornerSh {};
+    std::array<Delay, 8> fdn; std::array<float, 8> fdnLen {}, fdnLp {}, fdnBase {}; std::array<ambi::Coefs, 8> cornerSh {}; Delay preDelay;
     std::vector<Dir> speakers; std::vector<std::vector<float>> dec; std::vector<float> decFlat, spk, hoaFlat; std::vector<std::array<Ear, 2>> ears;
     std::array<Refl, 6> reflections; std::vector<std::pair<float, float>> reflDirs;
 };

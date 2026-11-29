@@ -1,0 +1,6 @@
+[
+ {"url":"http://websdr.example.net:8901/","desc":"Example SDR (synthetic fixture: the station objects the websdr.org page script reads)","qth":"JO32KF","users":"41","lat":52.23,"lon":6.85,"logourl":"","mobile":"1",
+  "bands":[{"l":0.0,"h":29.16,"a":"mini-whip","c":"m00"},{"l":144.0,"h":146.0,"a":"X-50","c":"m2"}]},
+ {"url":"http://sdr.example.org:8073/","desc":"Coastal receiver","qth":"IO91WM","users":"3","lat":51.52,"lon":-0.13,"logourl":"","mobile":"",
+  "bands":[{"l":3.5,"h":3.8,"a":"dipole","c":"m80"},{"l":7.0,"h":7.3,"a":"delta loop","c":"m40"}]}
+]

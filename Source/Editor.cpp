@@ -3,7 +3,7 @@
 namespace ns
 {
 using namespace ns::ui;
-static const char* kPageNames[] = { "constellation", "network", "synthesis", "patch notes", "corpus", "space", "lab", "gain" };
+static const char* kPageNames[] = { "constellation", "network", "synthesis", "notes", "corpus", "space", "lab", "gain", "timeline", "radio", "weather" };
 
 static juce::String noteName (float hz)
 {
@@ -435,35 +435,66 @@ struct Editor::GainView : juce::Component
     Processor& proc;
 };
 
-struct Editor::JournalList : juce::Component
+/** the neural convolution's impulse response, as the network wrote it: its decay (dB) over its length, per channel */
+struct ImpulseView : juce::Component
 {
-    explicit JournalList (Processor& p) : proc (p) { refresh(); }
-    void refresh() { lines = proc.journal(); repaint(); }
+    explicit ImpulseView (Processor& p) : proc (p) {}
+    void paint (juce::Graphics& g) override
+    {
+        auto& cv = proc.instance().convolution();
+        std::array<std::vector<float>, dsp::NeuralConvolver::kMaxCh> env; float secs = 0; int nCh = 0;
+        cv.view (env, secs, nCh);
+        auto r = getLocalBounds().toFloat();
+        auto head = r.removeFromTop (13);
+        const bool frozen = proc.apvts.getRawParameterValue ("cvfreeze")->load() > 0.5f;
+        g.setFont (mono (9)); g.setColour (C::text2);
+        g.drawText (juce::String ((juce::int64) cv.generationCount()) + " responses written   " + juce::String (secs, 2) + " s   " + juce::String (nCh) + (nCh == 4 ? " ch (w y z x)" : " ch")
+                    + (frozen ? "   FROZEN" : ""), head, juce::Justification::centredLeft, true);
+        g.setColour (juce::Colours::white.withAlpha (0.1f)); g.drawRect (r, 1.0f);
+        if (nCh == 0 || env[0].empty()) { g.setColour (C::muted); g.drawText ("the network has not written one yet", r, juce::Justification::centred); return; }
+        auto Y = [&] (float db) { return r.getBottom() - 2 - (r.getHeight() - 4) * juce::jlimit (0.0f, 1.0f, (db + 90) / 90); };
+        for (int c = nCh; --c >= 0;)
+        {
+            juce::Path p; const auto& e = env[(size_t) c];
+            for (size_t i = 0; i < e.size(); ++i) { const float x = r.getX() + r.getWidth() * (float) i / (float) (e.size() - 1); if (i == 0) p.startNewSubPath (x, Y (e[i])); else p.lineTo (x, Y (e[i])); }
+            g.setColour (juce::Colours::white.withAlpha (c == 0 ? 0.95f : 0.45f));
+            if (c == 0) g.strokePath (p, juce::PathStrokeType (1)); else { juce::Path d; const float da[] = { 2, 3 }; juce::PathStrokeType (1).createDashedStroke (d, p, da, 2); g.fillPath (d); }
+        }
+    }
+    Processor& proc;
+};
+
+/** the preset morph's two ends: click either to choose its preset */
+struct MorphEnds : juce::Component
+{
+    explicit MorphEnds (Processor& p) : proc (p) {}
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds();
-        if (lines.isEmpty()) { g.setColour (C::muted); g.setFont (font (12)); g.drawText ("the journal is empty: 'log entry' writes the notes here (shared by every instance and the app)", r, juce::Justification::topLeft, true); return; }
-        for (int i = scroll; i < lines.size() && r.getHeight() >= 36; ++i)
+        for (int k = 0; k < 2; ++k)
         {
-            auto row = r.removeFromTop (36);
-            auto parts = juce::StringArray::fromTokens (lines[i], "\t", "");
-            if (i == hover) { g.setColour (C::hover); g.fillRect (row); }
-            g.setFont (mono (10.5f)); g.setColour (C::muted);
-            g.drawText (parts[0] + "   " + parts[1] + " steps", row.removeFromTop (14).withTrimmedLeft (6), juce::Justification::centredLeft);
-            g.setFont (font (12.5f)); g.setColour (C::text2);
-            g.drawText (parts[2], row.withTrimmedLeft (6), juce::Justification::centredLeft, true);
+            auto c = (k == 0 ? r.removeFromLeft (r.getWidth() / 2 - 4) : r.withTrimmedLeft (4)).toFloat();
+            g.setColour (juce::Colours::white.withAlpha (isMouseOver() ? 0.4f : 0.25f)); g.drawRect (c, 1.0f);
+            g.setFont (mono (10)); g.setColour (C::muted); g.drawText (k == 0 ? "a" : "b", c.reduced (6, 0), juce::Justification::centredLeft);
+            const auto& n = k == 0 ? proc.morphA : proc.morphB;
+            g.setFont (font (12)); g.setColour (n.isEmpty() ? C::muted : C::text);
+            g.drawText (n.isEmpty() ? "choose a preset" : n, c.reduced (18, 0), juce::Justification::centredLeft, true);
         }
     }
-    void mouseMove (const juce::MouseEvent& e) override { hover = scroll + e.y / 36; repaint(); }
-    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
-    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { scroll = juce::jlimit (0, std::max (0, lines.size() - 3), scroll - (w.deltaY > 0 ? 1 : -1)); repaint(); }
     void mouseDown (const juce::MouseEvent& e) override
     {
-        const int i = scroll + e.y / 36;
-        if (i < lines.size() && onPick) onPick (juce::StringArray::fromTokens (lines[i], "\t", "")[2]);
+        const bool b = e.x > getWidth() / 2;
+        juce::PopupMenu m; const auto list = proc.presetList();
+        for (int i = 0; i < (int) list.size(); ++i) m.addItem (i + 1, list[(size_t) i].name + (list[(size_t) i].user ? "  (yours)" : ""));
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this, b, list] (int r)
+        {
+            if (r <= 0) return;
+            const auto n = list[(size_t) r - 1].name;
+            if (b) proc.setMorphEnds (proc.morphA, n); else proc.setMorphEnds (n, proc.morphB);
+            repaint();
+        });
     }
-    std::function<void (const juce::String&)> onPick;
-    Processor& proc; juce::StringArray lines; int scroll = 0, hover = -1;
+    Processor& proc;
 };
 
 /** offline training: train / validation loss per epoch, the best epoch, early stopping */
@@ -591,13 +622,36 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         for (auto* id : { "lucid", "temp", "drift", "gravity", "morphrate" }) make<ParamBar> (pg, P (id));
         make<ChoiceRow> (pg, P ("pitchsrc"), "pitch from");
         for (auto* id : { "transpose", "pitchfollow" }) make<ParamBar> (pg, P (id));
+        make<ChoiceRow> (pg, P ("ettrack"), "ear tones");
+        make<ChoiceMenu> (pg, P ("etint"), "ear interval");
+        make<ParamBar> (pg, P ("etglide"), "ear glide");
+        make<ParamBar> (pg, P ("etconf"), "tracking confidence");
+        make<ParamToggle> (pg, P ("ethold"), "hold in silence");
         for (auto* id : { "grainsize", "spray", "focus", "ring" }) make<ParamBar> (pg, P (id), juce::String(), C::star);
         make<ChoiceRow> (pg, P ("space"), "similarity");
         make<ChoiceRow> (pg, P ("playback"), "mosaic");
         for (auto* id : { "imprint", "tilt", "width", "spin", "nebula", "decay" }) make<ParamBar> (pg, P (id));
-        for (auto* id : { "ingain", "gate", "mix", "out", "notesinf" }) make<ParamBar> (pg, P (id));
+        // the neural convolution (on the master, next to the nebula): its response written live by the network
+        impulseView = make<ImpulseView> (pg, proc);
+        for (auto* id : { "cvmix", "cvlen", "cvrate", "cvpre" }) make<ParamBar> (pg, P (id));
+        make<ParamToggle> (pg, P ("cvfreeze"), "freeze");
+        auto* cvNow = make<CutButton> (pg, "write one now"); cvNow->onClick = [this] { proc.instance().convolution().regenerate(); };
+        auto* cvSave = make<CutButton> (pg, "save as wav");
+        cvSave->onClick = [this]
+        {
+            std::vector<std::vector<float>> ir; proc.instance().convolution().current (ir);
+            if (ir.empty() || ir[0].empty()) return;
+            proc.outputFolder().createDirectory();
+            auto f = proc.outputFolder().getNonexistentChildFile ("neural impulse " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H.%M.%S"), ".wav");
+            juce::AudioBuffer<float> b ((int) ir.size(), (int) ir[0].size());
+            for (int c = 0; c < (int) ir.size(); ++c) b.copyFrom (c, 0, ir[(size_t) c].data(), (int) ir[(size_t) c].size());
+            juce::WavAudioFormat wav;
+            if (auto os = std::unique_ptr<juce::OutputStream> (f.createOutputStream()))
+                if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), proc.getSampleRate() > 0 ? proc.getSampleRate() : 48000, (unsigned) b.getNumChannels(), 24, {}, 0)))
+                { os.release(); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); w.reset(); f.revealToUser(); }
+        };
     }
-    // ---- notes
+    // ---- notes: what the words do | the notes (a story, read whole or along) | the journal
     {
         auto& pg = pages[3];
         notesEd = make<juce::TextEditor> (pg);
@@ -607,13 +661,41 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         notesEd->setColour (juce::TextEditor::focusedOutlineColourId, C::topLine); notesEd->setColour (juce::CaretComponent::caretColourId, C::accent);
         notesEd->setColour (juce::TextEditor::highlightColourId, C::accent.withAlpha (0.3f));
         notesEd->setBorder ({ 14, 16, 14, 16 });
-        notesEd->setTextToShowWhenEmpty ("patch notes: write what you hear, what you want, a dream, a room. the words steer the network (and it learns what they sound like).", C::muted);
+        notesEd->setTextToShowWhenEmpty ("patch notes: write a story, a dream, a room. almost every word moves the sound (the panel on the left shows how); "
+                                         "read along walks through it word by word.", C::muted);
         notesEd->setText (proc.notes, false);
-        notesEd->onTextChange = [this] { proc.setNotes (notesEd->getText()); axes->repaint(); };
-        axes = make<AxesView> (pg, proc);
-        auto* log = make<CutButton> (pg, "log entry"); log->onClick = [this] { proc.logJournal(); journalList->refresh(); memories->refresh(); };
-        journalList = make<JournalList> (pg, proc);
-        journalList->onPick = [this] (const juce::String& t) { notesEd->setText (t, true); };
+        notesEd->onTextChange = [this] { proc.setNotes (notesEd->getText()); if (storyView) storyView->repaint(); };
+        storyView = make<ui::StoryView> (pg, proc);
+        make<ChoiceRow> (pg, P ("nrmode"), "reading");
+        make<ParamBar> (pg, P ("nrwpm"), "speed");
+        make<ParamBar> (pg, P ("nrwin"), "attention");
+        make<ParamToggle> (pg, P ("nrloop"), "loop");
+        auto* rs = make<CutButton> (pg, "from the start"); rs->onClick = [this] { proc.restartReading(); };
+        make<ParamBar> (pg, P ("notesinf"), "words steer");
+        journalList = make<ui::TextList> (pg);
+        journalList->rowH = 40;
+        journalList->emptyText = "the journal is empty: 'save' writes the notes and the sound here (shared by every instance and the app)";
+        journalList->source = [this]
+        {
+            journalCache = proc.journalEntries();
+            std::vector<ui::TextList::Row> v;
+            for (auto& j : journalCache) v.push_back ({ j.title.isNotEmpty() ? j.title : juce::String ("(blank page)"), j.time + "   " + juce::String (j.steps) + " steps" + (j.sound.isNotEmpty() ? "   + sound" : "") });
+            return v;
+        };
+        auto sel = [this]() -> juce::int64 { return juce::isPositiveAndBelow (journalList->selected, (int) journalCache.size()) ? journalCache[(size_t) journalList->selected].id : 0; };
+        journalList->onActivate = [this, sel] (int) { if (auto id = sel()) proc.journalRecall (id); };
+        auto* save = make<CutButton> (pg, "save"); save->onClick = [this] { proc.journalSave(); journalList->refresh(); journalList->select (0); memories->refresh(); };
+        auto* recall = make<CutButton> (pg, "recall"); recall->onClick = [this, sel] { if (auto id = sel()) proc.journalRecall (id); };
+        auto* over = make<CutButton> (pg, "overwrite"); over->onClick = [this, sel] { if (auto id = sel()) { proc.journalOverwrite (id); journalList->refresh(); } };
+        auto* del = make<CutButton> (pg, "delete", C::danger);
+        del->onClick = [this, sel]
+        {
+            const auto id = sel(); if (! id) return;
+            auto opts = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon).withTitle ("Delete this journal entry?")
+                          .withMessage (journalCache[(size_t) journalList->selected].title).withButton ("Delete", 1).withButton ("Cancel", 0);
+            juce::AlertWindow::showAsync (opts, [this, id] (int r) { if (r == 1) { proc.journalDelete (id); journalList->refresh(); } });
+        };
+        auto* init = make<CutButton> (pg, "init"); init->onClick = [this] { proc.journalInit(); journalList->select (-1); };
     }
     // ---- corpus
     {
@@ -652,9 +734,21 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         make<ParamBar> (pg, P ("follow"), "follow the network", C::accent);
         for (auto* id : { "span", "elev", "lspread", "orbit", "distance", "yaw", "stilt" }) make<ParamBar> (pg, P (id));
         for (auto* id : { "room", "early", "late", "rdecay" }) make<ParamBar> (pg, P (id), juce::String(), C::star);
+        make<ParamBar> (pg, P ("roomlearn"), "learn the room (input -> network)", C::accent);
+        make<ParamBar> (pg, P ("wander"), "wander (never still)", C::accent);
+        make<ParamBar> (pg, P ("wxspace"), "weather drives space (wind, cloud, rain)", C::accent);
         sphere = make<ui::SphereView> (pg, proc);
         gonio = make<ui::Goniometer> (pg, proc);
         spatFeat = make<ui::SpatialFeatures> (pg, proc);
+        roomView = make<ui::RoomView> (pg, proc);
+        spaceList = make<ui::TextList> (pg);
+        spaceList->rowH = 22;
+        spaceList->emptyText = "no spatial snapshots: 'capture' keeps the spatial controls; recall glides there and the network keeps it moving";
+        spaceList->source = [this] { std::vector<ui::TextList::Row> v; for (auto& sp : proc.spaceSnaps) v.push_back ({ sp.name }); return v; };
+        spaceList->onActivate = [this] (int i) { proc.recallSpaceSnapshot (i); };
+        auto* c1 = make<CutButton> (pg, "capture"); c1->onClick = [this] { proc.addSpaceSnapshot(); spaceList->refresh(); spaceList->select ((int) proc.spaceSnaps.size() - 1); };
+        auto* c2 = make<CutButton> (pg, "recall"); c2->onClick = [this] { proc.recallSpaceSnapshot (spaceList->selected); };
+        auto* c3 = make<CutButton> (pg, "delete", C::danger); c3->onClick = [this] { proc.deleteSpaceSnapshot (spaceList->selected); spaceList->selected = -1; spaceList->refresh(); };
     }
 #endif
     // ---- gain staging: input · layers | the meters | output · limiter
@@ -670,6 +764,88 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         make<ChoiceRow> (pg, P ("limiter"), "limiter");
         make<ParamToggle> (pg, P ("autogain"), "auto gain");
     }
+    // ---- timeline: presets + the preset morph | the timeline + snapshots | songs
+    {
+        auto& pg = pages[kTime];
+        presetList = make<ui::TextList> (pg);
+        presetList->rowH = 22;
+        presetList->source = [this]
+        {
+            std::vector<ui::TextList::Row> v;
+            for (auto& p : proc.presetList()) v.push_back ({ p.name, {}, p.name == proc.currentPresetName });
+            return v;
+        };
+        auto presetName = [this]() -> juce::String { const auto l = proc.presetList(); return juce::isPositiveAndBelow (presetList->selected, (int) l.size()) ? l[(size_t) presetList->selected].name : juce::String(); };
+        presetList->onActivate = [this, presetName] (int) { proc.recallPreset (presetName()); presetList->refresh(); };
+        auto* pRecall = make<CutButton> (pg, "recall"); pRecall->onClick = [this, presetName] { proc.recallPreset (presetName()); presetList->refresh(); };
+        auto* pSave = make<CutButton> (pg, "save as...");
+        pSave->onClick = [this] { ui::askName ("Save the knobs and the notes as a preset", proc.currentPresetName, [this] (const juce::String& n) { proc.saveUserPreset (n); presetList->refresh(); }); };
+        auto* pDel = make<CutButton> (pg, "delete", C::danger);
+        pDel->onClick = [this, presetName]
+        {
+            const auto n = presetName(); bool user = false;
+            for (auto& p : proc.presetList()) if (p.name == n) user = p.user;
+            if (! user) return;   // the factory's stay
+            auto opts = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon).withTitle ("Delete the preset \"" + n + "\"?").withButton ("Delete", 1).withButton ("Cancel", 0);
+            juce::AlertWindow::showAsync (opts, [this, n] (int r) { if (r == 1) { proc.deleteUserPreset (n); presetList->refresh(); } });
+        };
+        morphEnds = make<MorphEnds> (pg, proc);
+        make<ParamToggle> (pg, P ("pmon"), "morph a - b");
+        make<ParamBar> (pg, P ("pmorph"), "a  -  b");
+        make<ParamBar> (pg, P ("pmglide"), "recall glide");
+        // the timeline and its transport
+        timeline = make<ui::TimelineView> (pg, proc);
+        make<ParamToggle> (pg, P ("tlon"), "timeline");
+        make<ChoiceRow> (pg, P ("tlmode"), "between markers");
+        make<ChoiceRow> (pg, P ("tlsync"), "clock");
+        make<ParamToggle> (pg, P ("tlplay"), "play");
+        auto* rew = make<CutButton> (pg, "rewind"); rew->onClick = [this] { proc.rewindTimeline(); };
+        make<ParamBar> (pg, P ("tllen"), "length");
+        make<ParamBar> (pg, P ("tlbpm"), "tempo (free clock, no host tempo)");
+        // snapshots
+        snapStrip = make<ui::SnapshotStrip> (pg, proc);
+        timeline->selectedSnapshot = [this] { return snapStrip->selected; };
+        auto snapSel = [this] { return snapStrip->selected; };
+        auto* sCap = make<CutButton> (pg, "capture"); sCap->onClick = [this] { snapStrip->selected = proc.addSnapshot(); refreshScenes(); };
+        auto* sRec = make<CutButton> (pg, "recall"); sRec->onClick = [this, snapSel] { proc.recallSnapshot (snapSel()); };
+        auto* sUpd = make<CutButton> (pg, "update"); sUpd->onClick = [this, snapSel] { const int i = snapSel(); if (juce::isPositiveAndBelow (i, (int) proc.snapshots.size())) { proc.snapshots[(size_t) i].sound = proc.knobs(); proc.publishScenes(); } };
+        auto* sRen = make<CutButton> (pg, "rename");
+        sRen->onClick = [this, snapSel]
+        {
+            const int i = snapSel(); if (! juce::isPositiveAndBelow (i, (int) proc.snapshots.size())) return;
+            ui::askName ("Rename the snapshot", proc.snapshots[(size_t) i].name, [this, i] (const juce::String& n) { proc.renameSnapshot (i, n); refreshScenes(); });
+        };
+        auto* sDel = make<CutButton> (pg, "delete", C::danger); sDel->onClick = [this, snapSel] { proc.deleteSnapshot (snapSel()); snapStrip->selected = -1; refreshScenes(); };
+        // songs: the snapshots and the timeline, saved whole
+        songList = make<ui::TextList> (pg);
+        songList->rowH = 22;
+        songList->emptyText = "no songs yet: 'save as...' keeps every snapshot and the whole timeline as a song";
+        songList->source = [this] { std::vector<ui::TextList::Row> v; for (auto& n : proc.songList()) v.push_back ({ n, {}, n == proc.currentSong }); return v; };
+        auto songName = [this]() -> juce::String { const auto l = proc.songList(); return juce::isPositiveAndBelow (songList->selected, l.size()) ? l[songList->selected] : juce::String(); };
+        songList->onActivate = [this, songName] (int) { proc.recallSong (songName()); refreshScenes(); };
+        auto* gRec = make<CutButton> (pg, "recall"); gRec->onClick = [this, songName] { proc.recallSong (songName()); refreshScenes(); };
+        auto* gSave = make<CutButton> (pg, "save as...");
+        gSave->onClick = [this] { ui::askName ("Save the snapshots and the timeline as a song", proc.currentSong, [this] (const juce::String& n) { proc.saveSong (n); refreshScenes(); }); };
+        auto* gDel = make<CutButton> (pg, "delete", C::danger);
+        gDel->onClick = [this, songName]
+        {
+            const auto n = songName(); if (n.isEmpty()) return;
+            auto opts = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon).withTitle ("Delete the song \"" + n + "\"?").withButton ("Delete", 1).withButton ("Cancel", 0);
+            juce::AlertWindow::showAsync (opts, [this, n] (int r) { if (r == 1) { proc.deleteSong (n); refreshScenes(); } });
+        };
+        auto* gNew = make<CutButton> (pg, "new");
+        gNew->onClick = [this] { proc.snapshots.clear(); proc.setMarkers ({}); proc.currentSong = {}; snapStrip->selected = -1; refreshScenes(); };
+    }
+    // ---- radio (filled in below)
+    {
+        auto& pg = pages[kRadio];
+        radioView = make<ui::RadioView> (pg, proc);
+    }
+    // ---- weather (filled in below)
+    {
+        auto& pg = pages[kWeather];
+        weatherView = make<ui::WeatherView> (pg, proc);
+    }
     // ---- lab: the training, measured
     {
         auto& pg = pages[kLab];
@@ -679,12 +855,7 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
     // header buttons: presets, capture
     {
         auto pb = std::make_unique<CutButton> ("presets");
-        pb->onClick = [this]
-        {
-            juce::PopupMenu m;
-            for (int i = 0; i < proc.getNumPrograms(); ++i) m.addItem (i + 1, proc.getProgramName (i), true, i == proc.getCurrentProgram());
-            m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetButton.get()), [this] (int r) { if (r > 0) proc.setCurrentProgram (r - 1); });
-        };
+        pb->onClick = [this] { presetMenu (presetButton.get()); };
         presetButton = std::move (pb); addAndMakeVisible (*presetButton);
         auto cb = std::make_unique<CutButton> ("rec", C::danger);
         cb->setClickingTogglesState (false);
@@ -692,6 +863,58 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         cb->onClick = [this, raw] { proc.toggleCapture(); raw->setToggleState (proc.capturing(), juce::dontSendNotification); if (! proc.capturing() && proc.lastCapture.existsAsFile()) proc.lastCapture.revealToUser(); };
         captureButton = std::move (cb); addAndMakeVisible (*captureButton);
     }
+    // the ghost marks: every control bound to a parameter learns its index
+    for (int k = 0; k < kPages; ++k)
+        for (auto* c : pages[k])
+        {
+            juce::RangedAudioParameter* prm = nullptr; int kind = 0;
+            if (auto* b = dynamic_cast<ParamBar*> (c)) { prm = &b->parameter(); kind = 0; }
+            else if (auto* ch = dynamic_cast<ChoiceRow*> (c)) { prm = &ch->parameter(); kind = 1; }
+            else if (auto* t = dynamic_cast<ParamToggle*> (c)) { prm = &t->parameter(); kind = 2; }
+            else if (auto* cm = dynamic_cast<ChoiceMenu*> (c)) { prm = &cm->parameter(); kind = 3; }
+            if (prm) if (const int idx = proc.paramIndex (prm->getParameterID()); idx >= 0) ghosts.push_back ({ c, idx, kind });
+        }
+    for (auto* lr : layerRows) for (juce::Component* c : { (juce::Component*) &lr->on, (juce::Component*) &lr->level, (juce::Component*) &lr->character })
+    {
+        juce::RangedAudioParameter* prm = nullptr; int kind = 0;
+        if (auto* b = dynamic_cast<ParamBar*> (c)) prm = &b->parameter(); else if (auto* t = dynamic_cast<ParamToggle*> (c)) { prm = &t->parameter(); kind = 2; }
+        if (prm) if (const int idx = proc.paramIndex (prm->getParameterID()); idx >= 0) ghosts.push_back ({ c, idx, kind });
+    }
+    // right-click on any control: map a live weather source onto it
+    ui::paramContextMenu() = [] (juce::RangedAudioParameter& prm, juce::Component& c)
+    {
+        auto* ed = c.findParentComponentOfClass<Editor>();
+        if (ed == nullptr) return;
+        auto& pr = ed->proc;
+        const auto id = prm.getParameterID();
+        const auto names = pr.weatherSourceNames();
+        const int existing = pr.weatherMapFor (id);
+        juce::PopupMenu m, src;
+        for (int i = 0; i < names.size(); ++i) src.addItem (100 + i, names[i], true, existing >= 0 && pr.weatherMapSource (existing) == i);
+        m.addSectionHeader (prm.getName (40).toLowerCase());
+        if (names.isEmpty()) m.addItem (-1, "weather sources load with the weather page", false);
+        else m.addSubMenu (existing >= 0 ? "change the weather source" : "map live weather here", src);
+        if (existing >= 0) m.addItem (2, "remove the weather map (slot " + juce::String (existing + 1) + ")");
+        m.addItem (3, "open the weather page");
+        juce::Component::SafePointer<juce::Component> safe (&c);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&c), [ed, id, existing, safe] (int r)
+        {
+            if (safe == nullptr) return;
+            auto& p2 = ed->proc;
+            if (r >= 100)
+            {
+                int slot = existing;
+                for (int k = 0; k < kWxSlots && slot < 0; ++k) if (p2.weatherMapSource (k) < 0) slot = k;
+                if (slot < 0) slot = kWxSlots - 1;   // all taken: the last one is reused
+                p2.setWeatherMap (slot, r - 100, id);
+                if (auto* on = p2.apvts.getParameter ("wxon"); on && on->getValue() < 0.5f) { on->beginChangeGesture(); on->setValueNotifyingHost (1.0f); on->endChangeGesture(); }
+            }
+            else if (r == 2) p2.setWeatherMap (existing, -1, {});
+            else if (r == 3) ed->setPage (kWeather);
+            ed->refreshBadges();
+        });
+    };
+    refreshBadges();
     built = true;
     setSize (1280, 800);
     setPage (0);
@@ -700,6 +923,49 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
 
 Editor::~Editor() = default;
 
+void Editor::presetMenu (juce::Component* target)
+{
+    juce::PopupMenu m, mine, del;
+    const auto list = proc.presetList();
+    for (int i = 0; i < (int) list.size(); ++i)
+    {
+        const auto& p = list[(size_t) i];
+        if (p.user) { mine.addItem (i + 1, p.name, true, p.name == proc.currentPresetName); del.addItem (1000 + i, p.name); }
+        else m.addItem (i + 1, p.name, true, p.name == proc.currentPresetName);
+    }
+    if (mine.getNumItems() > 0) { m.addSeparator(); m.addSectionHeader ("yours"); m.addSubMenu ("your presets", mine); }
+    m.addSeparator();
+    m.addItem (2000, "save the knobs and notes as...");
+    if (del.getNumItems() > 0) m.addSubMenu ("delete", del);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target), [this, list] (int r)
+    {
+        if (r == 2000) { ui::askName ("Save the knobs and the notes as a preset", proc.currentPresetName, [this] (const juce::String& n) { proc.saveUserPreset (n); refreshScenes(); }); return; }
+        if (r >= 1000) { const auto n = list[(size_t) r - 1000].name; proc.deleteUserPreset (n); refreshScenes(); return; }
+        if (r > 0) { proc.recallPreset (list[(size_t) r - 1].name); refreshScenes(); }
+    });
+}
+
+void Editor::refreshBadges()
+{
+    for (auto& gh : ghosts)
+        if (gh.kind == 0)
+        {
+            auto* bar = static_cast<ParamBar*> (gh.c);
+            const int slot = proc.weatherMapFor (bar->parameter().getParameterID());
+            const juce::String b = slot >= 0 ? "wx " + juce::String (slot + 1) : juce::String();
+            if (b != bar->badge) { bar->badge = b; bar->repaint(); }
+        }
+}
+
+void Editor::refreshScenes()
+{
+    if (presetList) presetList->refresh();
+    if (songList) songList->refresh();
+    if (snapStrip) snapStrip->repaint();
+    if (timeline) timeline->repaint();
+    if (morphEnds) morphEnds->repaint();
+}
+
 void Editor::setPage (int p)
 {
     { const auto t = tabOrder(); page = std::find (t.begin(), t.end(), p) != t.end() ? p : 0; }
@@ -707,6 +973,7 @@ void Editor::setPage (int p)
     space->showWorld = page == 0; space->dim = page == 0 ? 0.0f : 0.5f;
     if (page == 1) { net->refresh(); memories->refresh(); }
     if (page == 3) journalList->refresh();
+    if (page == kTime) refreshScenes();
     resized(); repaint();
 }
 
@@ -796,6 +1063,10 @@ void Editor::resized()
         a = col[1].reduced (8, 0).withTrimmedTop (30);
         place (v, i, a, 24, 8);
         for (int k = 0; k < 2; ++k) place (v, i, a, 38, 2);
+        a.removeFromTop (14);   // the ear tones' tracking (drawn: what it hears)
+        place (v, i, a, 24, 6); place (v, i, a, 24, 8);
+        for (int k = 0; k < 2; ++k) place (v, i, a, 38, 2);
+        { a.removeFromTop (4); auto tg = a.removeFromTop (26); v[i++]->setBounds (tg.removeFromLeft (170)); }
         // column 2: grains / mosaic
         panels[2][3] = col[2].removeFromTop (innerSplit); panelTitle[2][3] = juce::String::fromUTF8 ("memory · grains");
         a = panels[2][3].reduced (8, 0).withTrimmedTop (30);
@@ -809,9 +1080,12 @@ void Editor::resized()
         a = panels[2][4].reduced (8, 0).withTrimmedTop (30);
         for (int k = 0; k < 6; ++k) place (v, i, a, 38, 2);
         col[3].removeFromTop (10);
-        panels[2][5] = col[3]; panelTitle[2][5] = juce::String::fromUTF8 ("input · output");
+        panels[2][5] = col[3]; panelTitle[2][5] = "neural convolution";
         a = col[3].reduced (8, 0).withTrimmedTop (30);
-        for (int k = 0; k < 5; ++k) place (v, i, a, 38, 2);
+        place (v, i, a, 82, 6);
+        for (int k = 0; k < 4; ++k) place (v, i, a, 36, 2);
+        { a.removeFromTop (2); auto row = a.removeFromTop (26); const int bw = (row.getWidth() - 12) / 3;
+          v[i++]->setBounds (row.removeFromLeft (bw)); row.removeFromLeft (6); v[i++]->setBounds (row.removeFromLeft (bw)); row.removeFromLeft (6); v[i++]->setBounds (row); }
     }
     // gain: input · layers | the meters | output · limiter (mirror-symmetric, the same side width as the other pages)
     {
@@ -830,19 +1104,88 @@ void Editor::resized()
         place (v, i, a, 24, 10);
         auto tg = a.removeFromTop (28); v[i++]->setBounds (tg.removeFromLeft (190));
     }
-    // notes: what the notes say | the notes | journal
+    // notes: what the words do (+ reading) | the notes | journal
     {
         auto& v = pages[3]; size_t i = 0; auto b = body;
         auto left = b.removeFromLeft (side); b.removeFromLeft (10);
         auto right = b.removeFromRight (side); b.removeFromRight (10);
         panels[3][0] = b; panelTitle[3][0] = "patch notes";
         v[i++]->setBounds (b.reduced (1).withTrimmedTop (22).withTrimmedBottom (24));
-        panels[3][1] = left; panelTitle[3][1] = "what the notes say";
-        auto a = left.reduced (10, 0).withTrimmedTop (30);
-        v[i++]->setBounds (a.removeFromTop (300));
-        v[i++]->setBounds (a.removeFromTop (36).withTrimmedTop (6).withSizeKeepingCentre (130, 30));
-        panels[3][2] = right; panelTitle[3][2] = "journal";
-        v[i++]->setBounds (right.reduced (8, 0).withTrimmedTop (30).withTrimmedBottom (6));
+        const int split = body.getHeight() - 236;
+        panels[3][1] = left.removeFromTop (split); panelTitle[3][1] = "what the words do";
+        v[i++]->setBounds (panels[3][1].reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (8));
+        left.removeFromTop (10);
+        panels[3][3] = left; panelTitle[3][3] = "reading";
+        auto a = left.reduced (8, 0).withTrimmedTop (30);
+        place (v, i, a, 24, 6);
+        place (v, i, a, 38, 2); place (v, i, a, 38, 4);
+        auto tg = a.removeFromTop (26); v[i++]->setBounds (tg.removeFromLeft (80)); tg.removeFromLeft (8); v[i++]->setBounds (tg.removeFromLeft (130)); a.removeFromTop (4);
+        place (v, i, a, 38, 2);
+        panels[3][2] = right.removeFromTop (split); panelTitle[3][2] = "journal";
+        v[i++]->setBounds (panels[3][2].reduced (8, 0).withTrimmedTop (30).withTrimmedBottom (6));
+        right.removeFromTop (10);
+        panels[3][4] = right; panelTitle[3][4] = "entry";
+        a = right.reduced (8, 0).withTrimmedTop (34);
+        auto row1 = a.removeFromTop (28); a.removeFromTop (8); auto row2 = a.removeFromTop (28);
+        const int bw = (row1.getWidth() - 8) / 2;
+        v[i++]->setBounds (row1.removeFromLeft (bw)); row1.removeFromLeft (8); v[i++]->setBounds (row1);          // save | recall
+        const int bw3 = (row2.getWidth() - 16) / 3;
+        v[i++]->setBounds (row2.removeFromLeft (bw3)); row2.removeFromLeft (8); v[i++]->setBounds (row2.removeFromLeft (bw3)); row2.removeFromLeft (8); v[i++]->setBounds (row2);   // overwrite | delete | init
+    }
+    // timeline: presets + morph | the timeline + snapshots | songs
+    {
+        auto& v = pages[kTime]; size_t i = 0; auto b = body;
+        auto left = b.removeFromLeft (side); b.removeFromLeft (10);
+        auto right = b.removeFromRight (side); b.removeFromRight (10);
+        const int split = body.getHeight() - 236;
+        panels[kTime][0] = left.removeFromTop (split); panelTitle[kTime][0] = "presets";
+        auto a = panels[kTime][0].reduced (8, 0).withTrimmedTop (30);
+        auto btn = a.removeFromBottom (34).withTrimmedBottom (6);
+        v[i++]->setBounds (a.withTrimmedBottom (8));
+        const int bw = (btn.getWidth() - 16) / 3;
+        for (int k = 0; k < 3; ++k) { v[i++]->setBounds (btn.removeFromLeft (bw)); btn.removeFromLeft (8); }
+        left.removeFromTop (10);
+        panels[kTime][1] = left; panelTitle[kTime][1] = "preset morph";
+        a = left.reduced (8, 0).withTrimmedTop (30);
+        place (v, i, a, 28, 8);
+        { auto tg = a.removeFromTop (26); v[i++]->setBounds (tg.removeFromLeft (130)); a.removeFromTop (6); }
+        place (v, i, a, 38, 4); place (v, i, a, 38, 2);
+        // centre: the timeline on top, snapshots under it (split at the same height as the side columns)
+        panels[kTime][2] = b.removeFromTop (split); panelTitle[kTime][2] = "timeline";
+        a = panels[kTime][2].reduced (10, 0).withTrimmedTop (30);
+        auto transport = a.removeFromBottom (92);
+        v[i++]->setBounds (a.withTrimmedBottom (8));                    // the lane
+        auto t1 = transport.removeFromTop (26); transport.removeFromTop (6);
+        v[i++]->setBounds (t1.removeFromLeft (110)); t1.removeFromLeft (10);
+        v[i++]->setBounds (t1.removeFromLeft (290)); t1.removeFromLeft (10);
+        v[i++]->setBounds (t1.removeFromLeft (200)); t1.removeFromLeft (10);
+        v[i++]->setBounds (t1.removeFromLeft (80)); t1.removeFromLeft (8);
+        v[i++]->setBounds (t1.removeFromLeft (80));
+        const int hw = (transport.getWidth() - 20) / 2;
+        v[i++]->setBounds (transport.removeFromLeft (hw).withHeight (38)); transport.removeFromLeft (20);
+        v[i++]->setBounds (transport.withHeight (38));
+        b.removeFromTop (10);
+        panels[kTime][3] = b; panelTitle[kTime][3] = "snapshots";
+        a = b.reduced (10, 0).withTrimmedTop (30);
+        auto sb = a.removeFromBottom (34).withTrimmedBottom (6);
+        v[i++]->setBounds (a.withTrimmedBottom (8));
+        const int sw = (sb.getWidth() - 32) / 5;
+        for (int k = 0; k < 5; ++k) { v[i++]->setBounds (sb.removeFromLeft (sw)); sb.removeFromLeft (8); }
+        panels[kTime][4] = right.removeFromTop (split); panelTitle[kTime][4] = "songs";
+        a = panels[kTime][4].reduced (8, 0).withTrimmedTop (30);
+        auto gb = a.removeFromBottom (34).withTrimmedBottom (6);
+        v[i++]->setBounds (a.withTrimmedBottom (8));
+        for (int k = 0; k < 3; ++k) { v[i++]->setBounds (gb.removeFromLeft (bw)); gb.removeFromLeft (8); }
+        right.removeFromTop (10);
+        panels[kTime][5] = right; panelTitle[kTime][5] = "song";
+        a = right.reduced (8, 0).withTrimmedTop (34);
+        v[i++]->setBounds (a.removeFromTop (28).withWidth (bw));       // new
+    }
+    // radio, weather: one view fills the page (it draws its own windows)
+    for (int pg : { (int) kRadio, (int) kWeather })
+    {
+        auto& v = pages[pg];
+        if (! v.empty()) v[0]->setBounds (body);
     }
     // space: scene / room | the field | spatial network / input image
     if (NS_SPATIAL)
@@ -857,13 +1200,24 @@ void Editor::resized()
         place (v, i, a, 24, 6); place (v, i, a, 24, 10);
         for (int k = 0; k < 8; ++k) place (v, i, a, 36, 2);
         a = panels[5][4].reduced (8, 0).withTrimmedTop (30);
-        for (int k = 0; k < 4; ++k) place (v, i, a, 36, 2);
+        for (int k = 0; k < 7; ++k) place (v, i, a, 36, 2);
+        // centre: the field on top; under it the room (measured / network / used) and the spatial snapshots
+        auto lower = b.removeFromBottom (276); b.removeFromBottom (10);
         panels[5][1] = b; panelTitle[5][1] = "field";
         v[i++]->setBounds (b.reduced (2).withTrimmedTop (24));
         panels[5][3] = right.removeFromTop (split); panelTitle[5][3] = "spatial network";
         right.removeFromTop (10); panels[5][2] = right; panelTitle[5][2] = "input image";
         v[i++]->setBounds (panels[5][2].reduced (8, 0).withTrimmedTop (28).withTrimmedBottom (6));
         v[i++]->setBounds (panels[5][3].reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (8));
+        auto snapCol = lower.removeFromRight (std::min (230, lower.getWidth() / 3)); lower.removeFromRight (10);
+        panels[5][5] = lower; panelTitle[5][5] = "room acoustics";
+        v[i++]->setBounds (lower.reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (6));
+        panels[5][6] = snapCol; panelTitle[5][6] = "spatial snapshots";
+        auto sa = snapCol.reduced (8, 0).withTrimmedTop (30);
+        auto sbt = sa.removeFromBottom (32).withTrimmedBottom (4);
+        v[i++]->setBounds (sa.withTrimmedBottom (6));
+        const int sbw = (sbt.getWidth() - 12) / 3;
+        for (int k = 0; k < 3; ++k) { v[i++]->setBounds (sbt.removeFromLeft (sbw)); sbt.removeFromLeft (6); }
     }
     // lab: objective / optimiser | layers / inside / log | into the synthesis / a held-out frame
     {
@@ -953,10 +1307,32 @@ void Editor::paintPanels (juce::Graphics& g)
             g.drawText (line, zl.removeFromTop (16), juce::Justification::centred);
         g.drawFittedText ("renders go to " + proc.outputFolder().getFullPathName(), zl.toNearestInt().reduced (10, 0), juce::Justification::centred, 1);
     }
+    if (page == 2)
+    {
+        const float hz = proc.instance().earTracked.load();
+        auto r = panels[2][2].reduced (10, 0).withTrimmedTop (30 + 24 + 8 + 80);
+        g.setFont (mono (9.5f)); g.setColour (C::muted);
+        g.drawText (hz > 0 ? "ear tones hear " + juce::String (hz, 1) + " hz  " + noteName (hz) : juce::String ("ear tones hear: no pitch"), r.removeFromTop (12), juce::Justification::centredLeft);
+    }
+    if (page == kTime)
+    {
+        auto r = panels[kTime][5].reduced (10, 0).withTrimmedTop (70);
+        g.setFont (mono (10)); g.setColour (C::text2);
+        auto line = [&] (const juce::String& k, const juce::String& v2)
+        { auto rr = r.removeFromTop (16); g.setColour (C::muted); g.drawText (k, rr, juce::Justification::centredLeft); g.setColour (C::text); g.drawText (v2, rr, juce::Justification::centredRight); };
+        line ("song", proc.currentSong.isNotEmpty() ? proc.currentSong : juce::String ("(unsaved)"));
+        line ("snapshots", juce::String ((int) proc.snapshots.size()));
+        line ("markers", juce::String ((int) proc.markers.size()));
+        line ("length", juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("tllen")->load())) + " bars");
+        line ("between markers", (int) proc.apvts.getRawParameterValue ("tlmode")->load() == 1 ? "hard cuts" : "morph");
+        r.removeFromTop (8);
+        g.setColour (C::muted); g.setFont (font (11));
+        g.drawFittedText ("a song is every snapshot and the whole timeline, kept as a file next to the brain; 'new' clears both", r.removeFromTop (40), juce::Justification::topLeft, 3);
+    }
     if (page == 3)
     {
         g.setColour (C::muted); g.setFont (font (11.5f));
-        g.drawFittedText ("the text becomes a 32-d vector (hashed character n-grams + a lexicon of 8 axes) that conditions the network through FiLM layers, and steers the sound directly",
+        g.drawFittedText ("the words condition the network (a 32-d vector into its FiLM layers) and steer almost every parameter directly: the hollow marks on every page show where they push",
                           panels[3][0].withTrimmedTop (panels[3][0].getHeight() - 24).reduced (10, 0), juce::Justification::centred, 2);
     }
 }
@@ -973,20 +1349,20 @@ void Editor::paintOverChildren (juce::Graphics& g)
         static const int bits[4] = { 0b1001, 0b1101, 0b1011, 0b1001 };
         for (int yy = 0; yy < 4; ++yy) for (int xx = 0; xx < 4; ++xx)
         { g.setColour (juce::Colours::white.withAlpha ((bits[yy] >> (3 - xx)) & 1 ? 1.0f : 0.12f)); g.fillRect (c.x - 7 + xx * 3.5f, c.y - 7 + yy * 3.5f, 2.5f, 2.5f); }
-        g.setColour (C::text); g.setFont (font (13, 1)); g.drawText (NS_SPATIAL ? "neurosonde space" : "neurosonde", 34, 0, 150, 30, juce::Justification::centredLeft);
+        g.setColour (C::text); g.setFont (font (13, 1)); g.drawText (NS_SPATIAL ? "neurogrande" : "neurosonde", 34, 0, 150, 30, juce::Justification::centredLeft);
     }
     const auto order = tabOrder();
-    int tabsW = 0; for (size_t i = 0; i < order.size(); ++i) tabsW += (int) textWidth (mono (10.5f), kPageNames[order[i]]) + 20 + (i ? 4 : 0);
+    int tabsW = 0; for (size_t i = 0; i < order.size(); ++i) tabsW += (int) textWidth (mono (10.5f), kPageNames[order[i]]) + 16 + (i ? 2 : 0);
     int x = (getWidth() - tabsW) / 2;   // the tabs centred: the header mirrors about the middle
     for (int k : order)
     {
         const juce::String t (kPageNames[k]);
-        const int w = (int) textWidth (mono (10.5f), t) + 20;
+        const int w = (int) textWidth (mono (10.5f), t) + 16;
         tabArea[k] = { x, 0, w, 30 };
         if (k == page) { g.setColour (juce::Colours::white); g.fillRect (tabArea[k].reduced (2, 8)); }
         g.setFont (mono (10.5f)); g.setColour (k == page ? juce::Colours::black : C::text2);
         g.drawText (t, tabArea[k], juce::Justification::centred);
-        x += w + 4;
+        x += w + 2;
     }
     auto& st = proc.brain().stats;
     g.setFont (mono (10)); g.setColour (C::text2);
@@ -1046,9 +1422,21 @@ void Editor::timerCallback()
     if (page == 0) { scan->repaint(); latent->repaint(); }
     if (page == 1) { if (tick % 10 == 0) net->refresh(); net->repaint(); }
     if (page == 4) { jobList->repaint(); offlineView->repaint(); }
-    if (page == 5 && sphere) { sphere->repaint(); gonio->repaint(); spatFeat->repaint(); }
+    if (page == 5 && sphere) { sphere->repaint(); gonio->repaint(); spatFeat->repaint(); if (roomView && tick % 2 == 0) roomView->repaint(); }
     if (page == kLab) for (auto* c : pages[kLab]) c->repaint();
     if (page == kGain) gainView->repaint();
+    if (page == kTime) { timeline->repaint(); snapStrip->repaint(); }
+    if (page == 2 && tick % 4 == 0) { repaint (panels[2][2]); if (impulseView) impulseView->repaint(); }
+    if (page == kRadio && radioView) radioView->repaint();
+    if (page == 3 && storyView && tick % 2 == 0) storyView->repaint();
+    for (auto& gh : ghosts)
+    {
+        if (! gh.c->isVisible()) continue;
+        const float v = proc.effectiveValue (gh.index);
+        float* target = gh.kind == 0 ? &static_cast<ParamBar*> (gh.c)->ghost : gh.kind == 1 ? &static_cast<ChoiceRow*> (gh.c)->ghost
+                      : gh.kind == 2 ? &static_cast<ParamToggle*> (gh.c)->ghost : &static_cast<ChoiceMenu*> (gh.c)->ghost;
+        if (std::abs (*target - v) > 0.002f) { *target = v; gh.c->repaint(); }
+    }
     // the output peak, held, for the footer on every page
     if (t.gOutPeak >= outHold) { outHold = t.gOutPeak; outHoldAge = 0; } else if (++outHoldAge > 30) outHold = std::max (-120.0f, outHold - 0.6f);
     repaint (getLocalBounds().removeFromBottom (22));
@@ -1056,10 +1444,11 @@ void Editor::timerCallback()
     if (page != 0) space->repaint();
 }
 
-bool Editor::snapshot (Processor& p, int pg, const juce::File& png)
+bool Editor::snapshot (Processor& p, int pg, const juce::File& png, int radioView)
 {
     Editor ed (p);
     ed.setPage (pg);
+    if (radioView >= 0) if (auto* rv = dynamic_cast<ui::RadioView*> (ed.radioView)) rv->setView (radioView);
     ed.map->refreshNow();
     auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
     png.deleteFile();

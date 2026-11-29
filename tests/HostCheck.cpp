@@ -11,14 +11,34 @@
 #include "TestDir.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <iostream>
-#include <mach/mach.h>
+#if defined(__APPLE__)
+ #include <mach/mach.h>
+#elif defined(_WIN32)
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+ #include <psapi.h>
+ #pragma comment (lib, "psapi.lib")
+#else
+ #include <fstream>
+ #include <unistd.h>
+#endif
 
 static int fails = 0, checks = 0;
 static void check (bool ok, const juce::String& what) { ++checks; std::cout << (ok ? "  ok   " : "  FAIL ") << what << std::endl; if (! ok) ++fails; }
 static size_t residentBytes()
 {
+   #if defined(__APPLE__)
     mach_task_basic_info info; mach_msg_type_number_t n = MACH_TASK_BASIC_INFO_COUNT;
     return task_info (mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t) &info, &n) == KERN_SUCCESS ? (size_t) info.resident_size : 0;
+   #elif defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS pmc {};
+    return GetProcessMemoryInfo (GetCurrentProcess(), &pmc, sizeof (pmc)) ? (size_t) pmc.WorkingSetSize : 0;
+   #else
+    std::ifstream f ("/proc/self/statm"); size_t pages = 0, rss = 0; f >> pages >> rss;
+    return rss * (size_t) sysconf (_SC_PAGESIZE);
+   #endif
 }
 
 /** a host hands the plug-in max(inputs, outputs) channels (the sidechain counts) */
@@ -55,7 +75,7 @@ static void runSuite (juce::AudioPluginFormatManager& fm, const juce::PluginDesc
     auto p = make (48000, 512);
     check (p != nullptr, "loads" + (err.isNotEmpty() ? " (" + err + ")" : juce::String()));
     if (! p) return;
-    const bool spatial = d.name.containsIgnoreCase ("space");
+    const bool spatial = (d.name.containsIgnoreCase ("grande") || d.name.containsIgnoreCase ("space"));
 
     // ---- identity: an audio effect
     check (! d.isInstrument, "is an audio effect, not an instrument (category: " + d.category + ")");
@@ -307,13 +327,13 @@ int main (int argc, char** argv)
         if (! vst3 && ! au) continue;
         if (only.isNotEmpty() && ! (only == "vst3" ? vst3 : au)) continue;
         juce::StringArray ids;
-        if (vst3) for (auto* n : { "Neurosonde.vst3", "Neurosonde Space.vst3" }) ids.add (home.getChildFile ("Library/Audio/Plug-Ins/VST3").getChildFile (n).getFullPathName());
+        if (vst3) for (auto* n : { "Neurosonde.vst3", "Neurogrande.vst3" }) ids.add (home.getChildFile ("Library/Audio/Plug-Ins/VST3").getChildFile (n).getFullPathName());
         else ids.addArray ({ "AudioUnit:Effects/aufx,Nsnd,Frkp", "AudioUnit:Effects/aufx,Nssp,Frkp" });   // only ours (a full scan loads every AU on the machine)
         for (auto& id : ids)
         {
             juce::OwnedArray<juce::PluginDescription> ds; f->findAllTypesForFile (ds, id);
             for (auto* d : ds)
-                if (d->manufacturerName == "Neurosonde" && d->name.startsWith ("Neurosonde") && ! d->name.containsIgnoreCase ("midi")
+                if (d->manufacturerName == "Neurosonde" && (d->name.startsWith ("Neurosonde") || d->name.startsWith ("Neurogrande")) && ! d->name.containsIgnoreCase ("midi")
                     && (name.isEmpty() || d->name == name))
                     found.push_back (*d);
         }

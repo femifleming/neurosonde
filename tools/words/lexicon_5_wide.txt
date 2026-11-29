@@ -1,0 +1,117 @@
+# A wider sweep of common English for stories: directions, medicine, farm, sport, art, motion verbs,
+# feelings, household, town, vehicles, nature details.
+
+# directions
+north=cold*.5/far*.5/rise+.2 south=heat*.5/far*.5/rise-.2 west=far*.5/evening*.4/side-.3 east=far*.5/morning*.4/side+.3
+far: northern southern eastern western abroad overseas faraway yonder
+up: upstream uphill overhead skyward aloft
+down: downstream downhill underfoot earthward
+around: nearby surrounding encircle orbit circling
+middle: centre center core heart midst between among
+
+# medicine & body
+heal: hospital clinic doctor nurse patient medicine medication pill tablet bandage plaster ointment stitch surgery cure therapy recovery remedy vaccine
+pain: wound injury fever illness disease sickness ache headache bruise scar burn fracture infection nausea
+clean: disinfectant soap sanitizer bleach detergent
+body: torso belly navel shoulder elbow knee ankle wrist thigh hip waist spine neck throat chin cheek forehead eyebrow eyelash lip tongue tooth gum
+breath: lung lungs wheeze cough sneeze hiccup yawn sigh
+blood: vein artery pulse heartbeat bruise
+skin: freckle wrinkle scar sweat goosebumps
+
+# farm & country
+garden: farm farmyard barn stable orchard vineyard paddock pasture meadow hayfield field crop harvest
+grass: wheat corn barley oat rye hay straw maize
+machine: tractor plough plow harvester combine windmill mill
+animal: cow bull calf horse pony donkey goat sheep lamb pig hen chicken rooster duck goose rabbit hare deer stag fox badger squirrel hedgehog mole rat mouse bat wolf bear lion tiger elephant monkey ape
+bird: sparrow robin wren finch lark thrush blackbird crow raven magpie owl hawk eagle falcon vulture heron stork swan goose seagull gull pelican parrot peacock dove pigeon nightingale cuckoo
+insect: dragonfly butterfly moth bee wasp hornet beetle ant spider fly mosquito gnat cricket grasshopper ladybird ladybug caterpillar worm snail slug flea tick
+fish: salmon trout cod tuna shark ray eel crab lobster shrimp oyster clam mussel jellyfish octopus squid starfish seahorse minnow
+flower: lily rose tulip daisy poppy violet orchid sunflower lavender jasmine iris dandelion buttercup clover heather lilac blossom bud petal stem thorn
+tree: oak pine elm ash beech birch willow maple cedar cypress palm fir spruce yew redwood sapling trunk bough twig bark acorn cone
+leaf: leaves foliage fern frond needle
+wilt=sad/fall/dry*.3 wither=sad/dry/old*.3 rot=death*.4/sludge*.4/old*.4
+
+# sport & games
+game: football soccer baseball basketball tennis golf cricket rugby hockey chess cards dice puzzle race match tournament championship
+crowd: team squad fans supporters spectators audience
+person: player striker defender goalkeeper referee coach athlete runner swimmer champion
+club: stadium arena pitch court ring track
+loud: cheer roar chant applause
+joy: goal victory win triumph score
+scarf=fabric/warm*.4 ball=circle/rubber/game*.3 net=network/fabric*.3/line*.3 flare=fire/light/sudden*.3 floodlight=light/vast*.3
+
+# art & craft
+art: paint painting canvas brush easel palette sketch drawing portrait landscape sculpture statue clay pottery mural gallery studio
+color: ochre crimson cobalt ultramarine vermilion umber sienna cerulean magenta turquoise lilac beige
+music: guitar piano violin cello flute clarinet oboe trumpet trombone saxophone harp accordion organ banjo ukulele harmonica bagpipe
+string: piano harp lyre
+horn: trumpet trombone tuba saxophone clarinet flute oboe bassoon bagpipe
+book: novel paperback hardback poem poetry verse chapter page library bookshop
+video: film movie cinema screen projector
+dance: ballet waltz tango disco ballroom
+
+# motion verbs
+slide=flow/smooth/fall*.3 glide=flow/fly*.4/smooth dodge=fast/move/jump*.3 curl=spiral/soft*.3 splatter=wet/chaos*.4/color*.3 splash=water/loud*.3
+spin: tumble rollover rolling
+fall: slip slump sag droop dangle
+jump: leap bound vault spring pounce hop skip
+run: race sprint chase flee scurry gallop
+walk: wade trudge stroll wander amble roam ramble pace patrol
+spin: whirl twirl pirouette
+shake: wobble sway rock jiggle jostle judder
+crash: collide bump slam smash wreck
+push: press jab nudge poke
+pull: drag tow tug reel
+cut: chop slice dice mince carve sever
+stretch: reach extend unfold spread unfurl
+hold: hug cuddle clasp grip
+touch: stroke pat rub tickle brush graze caress
+close: lean huddle snuggle nestle
+open: unlock unwrap unfold reveal uncover
+shut: close lock seal slam bolt
+sink: dip plunge submerge drown
+float: bob hover levitate
+rise: lift raise hoist soar mount ascend surge
+fly: soar swoop dive glide hover flit
+throw: toss fling hurl lob chuck
+search: rummage forage browse scan explore
+find: notice discover encounter stumble
+hide: duck crouch cower
+leave: flee escape bolt vanish evaporate
+arrive=come/end*.3 depart=leave visit=come/travel/friend*.3 invite=open/friend/come
+
+# feelings & states
+joy: euphoric ecstatic elated thrilled overjoyed giddy blissful
+calm: content mellow serene relaxed soothing
+sad: heartbroken wistful melancholic downcast despondent bleak
+fear: anxious frightened panicked spooked jumpy edgy paranoid
+anger: furious livid enraged irritated annoyed grumpy cranky
+sleep: weary exhausted drowsy groggy sluggish
+lonely: homesick forsaken stranded
+strange: odd uncanny surreal dreamy hazy dizzy
+love: tender fond adoring devoted
+shame: awkward clumsy timid shy
+crazy: frantic manic hysterical
+excite: eager restless impatient
+indifferent=calm/still*.3/bore*.3 patient=calm/wait/heal*.3 steady=continuous/calm/order*.3
+
+# household & town
+furniture: trolley cart pram stroller
+shop: vending kiosk diner cafe restaurant bar pub tavern inn hotel motel bakery grocery
+station: garage petrol gasstation depot terminal platform airport port harbour
+city: town village neighbourhood district quarter suburb outskirts
+cathedral: steeple belfry chapel church
+street: crosswalk junction roundabout bridge tunnel overpass underpass
+car: tractor lorry truck van bus coach taxi tram trolley bicycle bike scooter motorbike motorcycle ambulance firetruck limousine
+ship: boat yacht canoe kayak raft ferry barge tugboat submarine
+flight: plane aeroplane airplane jet helicopter glider balloon zeppelin
+dirt: garbage rubbish litter junk scrap waste
+light: neon streetlight headlight taillight lamppost
+
+# nature details
+earth: soil mud clay rock pebble gravel sand dust loam
+water: puddle pool pond lake stream brook spring well fountain waterfall rapids current tide wave foam spray droplet dew
+sky: dawn dusk twilight horizon zenith rainbow aurora
+weather: sunshine sunlight shade breeze gust drizzle downpour shower hail sleet frost thaw heatwave drought
+fire: flame blaze spark ember ash smoke soot cinder candle torch bonfire wildfire
+crooked=distort/broken*.3/strange*.3 bend=distort/swing*.3 twisted=distort/spiral*.4 straight=line/order

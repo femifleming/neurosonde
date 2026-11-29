@@ -1,7 +1,11 @@
 #include "../Source/Core.h"
 #include "TestDir.h"
 #include <cstdio>
+#include <iterator>
+#include <fstream>
 #include <chrono>
+#include <random>
+#include <functional>
 using namespace ns;
 static int fails = 0;
 #define CHECK(c, ...) do { std::printf ((c) ? "  ok   " : "  FAIL "); std::printf (__VA_ARGS__); std::printf ("\n"); if (! (c)) ++fails; } while (0)
@@ -120,6 +124,161 @@ int main()
             CHECK (fin && e > 1e-3, "%s order 7: finite, energy %.2f, cpu %.1f%%", fmt == 0 ? "ambix" : "binaural", e, cpu * 100);
             s2.setSpatialOutput (nullptr, 0);
         }
+    }
+    // ---- Neurogrande's room: the input's room recreated (measured, then learned), the sources never still
+    {
+        const std::string dir = testDir ("ns_core_test_room");
+        uint64_t stepsBefore = 0, roomBefore = 0;
+        {
+            auto br = std::make_shared<Brain> (dir); br->settings.intensive = true;
+            Instance sp (br); sp.prepare (sr, B);
+            sp.params.spatial = true; sp.params.order = 3; sp.params.format = 1;   // binaural
+            sp.params.layer[0] = { true, 0, 1, 0, 0.3f };
+            std::vector<std::vector<float>> o (2, std::vector<float> ((size_t) B)); std::vector<float*> op { o[0].data(), o[1].data() };
+            sp.setSpatialOutput (op.data(), 2);
+            // a reverberant input: tones through a 1.2 s stereo room (exponential noise tails, decorrelated)
+            std::mt19937 rr (3); std::normal_distribution<float> nd2;
+            const int irLen = (int) (sr * 1.6);
+            std::vector<float> irL ((size_t) irLen), irR ((size_t) irLen);
+            const float kk = std::log (1000.0f) / (1.2f * (float) sr);
+            for (int i = 0; i < irLen; ++i) { const float e = std::exp (-kk * i) * 0.12f; irL[(size_t) i] = nd2 (rr) * e; irR[(size_t) i] = nd2 (rr) * e; }
+            irL[0] = irR[0] = 1;
+            std::vector<float> histL ((size_t) irLen, 0.0f); int hp = 0;
+            auto play = [&] (double seconds, float roomLearn, float wander, std::vector<float>* azTrace)
+            {
+                sp.params.roomLearn = roomLearn; sp.params.wander = wander;
+                for (int64_t k = 0; k < (int64_t) (seconds * sr / B); ++k)
+                {
+                    for (int i = 0; i < B; ++i)
+                    {
+                        const int64_t t = k * B + i; const double tt = t / sr;
+                        const float x = (std::fmod (tt, 1.5) < 0.15) ? 0.4f * (float) std::sin (2 * M_PI * 330 * tt) : 0.0f;   // a short tone every 1.5 s
+                        histL[(size_t) hp] = x;
+                        // the room (sparse convolution: the direct sound + every 16th tap of the tail is enough for a test)
+                        float l = 0, r = 0;
+                        for (int q = 0; q < irLen; q += 16) { const float h = histL[(size_t) ((hp - q + irLen) % irLen)]; if (h != 0) { l += h * irL[(size_t) q] * (q ? 4.0f : 1.0f); r += h * irR[(size_t) q] * (q ? 4.0f : 1.0f); } }
+                        hp = (hp + 1) % irLen;
+                        L[(size_t) i] = l; R[(size_t) i] = r;
+                    }
+                    sp.process (L.data(), R.data(), oL.data(), oR.data(), B);
+                    if (azTrace && k % 10 == 0) azTrace->push_back (sp.telemetry().sources[0].az);
+                }
+            };
+            play (25.0, 1.0f, 0.3f, nullptr);
+            auto t = sp.telemetry();
+            CHECK (t.roomValid && std::abs (t.roomIn[0] - 1.2f) / 1.2f < 0.35, "the input's room is measured: rt60 %.2f s (true 1.2 s), clarity %.1f dB, size %.1f m", t.roomIn[0], t.roomIn[5], t.roomIn[11]);
+            CHECK (std::abs (t.roomRt60Now - t.roomPred[0]) / std::max (0.1f, t.roomPred[0]) < 0.25 && t.roomRt60Now > 0.6f,
+                   "learn the room 100%%: the renderer's rt60 follows it (%.2f s, network %.2f s, %llu room steps)", t.roomRt60Now, t.roomPred[0], (unsigned long long) t.roomSteps);
+            play (4.0, 0.0f, 0.3f, nullptr);
+            t = sp.telemetry();
+            const float knobRt = 0.2f * std::pow (40.0f, sp.params.roomDecay);
+            CHECK (std::abs (t.roomRt60Now - knobRt) / knobRt < 0.1f, "learn the room 0%%: the knobs set it (rt60 %.2f s, knob %.2f s)", t.roomRt60Now, knobRt);
+            // never still: the sources keep moving with the wander, even at wander 0 (the floor)
+            for (float w : { 0.6f, 0.0f })
+            {
+                std::vector<float> az; play (6.0, 0.5f, w, &az);
+                double mv = 0; for (size_t q = 1; q < az.size(); ++q) mv += std::abs (std::remainder (az[q] - az[q - 1], 2 * M_PI));
+                CHECK (mv > 0.05, "wander %.1f: layer 1 travels %.2f rad in 6 s (never still)", w, mv);
+            }
+            t = sp.telemetry(); roomBefore = t.roomSteps;
+            stepsBefore = br->stats.vaeSteps; sp.setSpatialOutput (nullptr, 0);
+        }
+        // the room network is saved with the brain (a trailer) and comes back
+        {
+            auto br = std::make_shared<Brain> (dir);
+            CHECK (br->stats.roomSteps.load() > 0 && br->stats.roomSteps.load() + 50 >= roomBefore, "the room network is saved and loaded (%llu steps)", (unsigned long long) br->stats.roomSteps.load());
+        }
+        // a brain file from before the room network (no trailer) still loads, with a fresh room network
+        {
+            const auto path = dir + "/brain.nsb";
+            std::ifstream in (path, std::ios::binary); std::string bytes ((std::istreambuf_iterator<char> (in)), {}); in.close();
+            const auto at = bytes.rfind ("ROOM");
+            CHECK (at != std::string::npos, "the brain file carries the room trailer");
+            if (at != std::string::npos) { std::ofstream out (path, std::ios::binary | std::ios::trunc); out.write (bytes.data(), (std::streamsize) at); }
+            auto br = std::make_shared<Brain> (dir);
+            CHECK (br->stats.vaeSteps.load() + 50 >= stepsBefore && br->stats.roomSteps.load() == 0, "an older brain file loads: %llu network steps kept, room network fresh", (unsigned long long) br->stats.vaeSteps.load());
+        }
+    }
+    // ---- Neurogrande: live weather as a spatial tool
+    {
+        auto bw = std::make_shared<Brain> (testDir ("ns_core_test_wxspace"));
+        auto make = [&] (float ws, float windDir, float wind, float cloud, float vis, float rain)
+        {
+            auto in = std::make_unique<Instance> (bw); in->prepare (sr, B);
+            in->params.spatial = true; in->params.order = 3; in->params.format = 1; in->params.layer[0] = { true, 0, 1, 0, 0.3f };
+            in->params.wander = 0; in->params.follow = 0; in->params.orbit = 0;
+            in->params.wxSpace = ws; in->params.wxWindDir = windDir; in->params.wxWind = wind; in->params.wxCloud = cloud; in->params.wxVis = vis; in->params.wxRain = rain;
+            return in;
+        };
+        std::vector<std::vector<float>> o (2, std::vector<float> ((size_t) B)); std::vector<float*> op { o[0].data(), o[1].data() };
+        auto run = [&] (Instance& in, double seconds, std::vector<float>* az)
+        {
+            in.setSpatialOutput (op.data(), 2);
+            for (int64_t k = 0; k < (int64_t) (seconds * sr / B); ++k)
+            {
+                for (int i = 0; i < B; ++i) L[(size_t) i] = R[(size_t) i] = 0.2f * (float) std::sin ((k * B + i) * 0.03);
+                in.process (L.data(), R.data(), oL.data(), oR.data(), B);
+                if (az && k % 8 == 0) az->push_back (in.telemetry().sources[0].az);
+            }
+            in.setSpatialOutput (nullptr, 0);
+        };
+        auto meanAz = [] (const std::vector<float>& v) { double c = 0, s2 = 0; for (size_t i = v.size() / 2; i < v.size(); ++i) { c += std::cos (v[i]); s2 += std::sin (v[i]); } return std::atan2 (s2, c); };
+        auto calm = make (0, 0, 0, 0, 1, 0), east = make (1, 0.25f, 0, 0, 1, 0);
+        std::vector<float> a0, a1; run (*calm, 12, &a0); run (*east, 12, &a1);
+        const double turn = std::remainder (meanAz (a1) - meanAz (a0), 2 * M_PI);
+        const float yaw = east->telemetry().wxYawNow;
+        CHECK (std::abs (std::remainder (yaw + M_PI / 2, 2 * M_PI)) < 0.05, "weather -> space: an east wind turns the scene %.1f deg (the sound comes from the east: -90)", yaw * 180 / M_PI);
+        CHECK (std::abs (turn + M_PI / 2) < 0.9, "weather -> space: and the sources go with it (%.0f deg, give or take their own wandering)", turn * 180 / M_PI);
+        auto windy = make (1, 0.25f, 1, 0, 1, 0); std::vector<float> a2; run (*windy, 8, &a2);
+        // spin is a steady net rotation (the wander only wobbles about): unwrap and compare where it ends up
+        auto net = [] (const std::vector<float>& v) { double sum = 0; for (size_t q = v.size() / 2 + 1; q < v.size(); ++q) sum += std::remainder (v[q] - v[q - 1], 2 * M_PI); return std::abs (sum); };
+        const double n0 = net (a1), n2 = net (a2);
+        CHECK (n2 > 1.0 && n2 > n0 * 2, "weather -> space: a strong wind spins the scene (net %.2f rad in 4 s against %.2f calm)", n2, n0);
+        auto foggy = make (1, 0.25f, 0, 1, 0, 1); run (*foggy, 4, nullptr);
+        const auto tf = foggy->telemetry(), tc = east->telemetry();
+        CHECK (tf.sources[0].dist > tc.sources[0].dist * 1.5f, "weather -> space: cloud and fog push the sources away (%.1f m against %.1f m)", tf.sources[0].dist, tc.sources[0].dist);
+        CHECK (tf.roomRt60Now > tc.roomRt60Now * 1.2f, "weather -> space: rain makes the room longer (rt60 %.2f s against %.2f s)", tf.roomRt60Now, tc.roomRt60Now);
+    }
+    // ---- the ear tones' pitch tracking of the input, end to end through the instance (YIN per hop, gate, median, hold)
+    {
+        auto b2 = std::make_shared<Brain> (testDir ("ns_core_test_ear"));
+        Instance s3 (b2); s3.prepare (sr, B);
+        s3.params.layer[0].on = true; s3.params.layer[0].mode = (int) Mode::EarTones;
+        for (int k = 1; k < Synth::kLayers; ++k) s3.params.layer[(size_t) k].on = false;
+        s3.params.earTrack = 1; s3.params.earHold = true; s3.params.gateDb = -60;
+        double ph = 0; int64_t n = 0;
+        auto feed = [&] (double seconds, std::function<float (double)> hzAt, float amp)
+        {
+            for (int64_t k = 0; k < (int64_t) (seconds * sr / B); ++k)
+            {
+                for (int i = 0; i < B; ++i) { const double t = (double) (n + i) / sr; const float hz = hzAt (t); ph += 2 * M_PI * hz / sr;
+                    L[(size_t) i] = R[(size_t) i] = amp * (float) (std::sin (ph) + 0.5 * std::sin (2 * ph) + 0.25 * std::sin (3 * ph)); }
+                n += B; s3.process (L.data(), R.data(), oL.data(), oR.data(), B);
+            }
+        };
+        feed (1.0, [] (double) { return 196.0f; }, 0.3f);
+        const float a = s3.earTracked.load();
+        feed (1.0, [] (double) { return 294.0f; }, 0.3f);
+        const float b = s3.earTracked.load();
+        CHECK (std::abs (1200 * std::log2 (a / 196)) < 15 && std::abs (1200 * std::log2 (b / 294)) < 15, "the instance tracks the input: 196 Hz -> %.1f, 294 Hz -> %.1f", a, b);
+        // a gliding input is followed
+        feed (1.0, [] (double t) { return (float) (220 * std::pow (2.0, std::fmod (t, 1.0))); }, 0.3f);
+        CHECK (s3.earTracked.load() > 220 && s3.earTracked.load() < 460, "a glide is followed (now %.1f Hz)", s3.earTracked.load());
+        // silence: held, then released when hold is off
+        feed (0.5, [] (double) { return 300.0f; }, 0.3f);
+        const float before = s3.earTracked.load();
+        feed (0.5, [] (double) { return 300.0f; }, 0.0f);
+        CHECK (std::abs (s3.earTracked.load() - before) < 1 && before > 0, "silence: the pitch is held (%.1f Hz)", s3.earTracked.load());
+        s3.params.earHold = false; feed (0.3, [] (double) { return 300.0f; }, 0.0f);
+        CHECK (s3.earTracked.load() == 0, "silence without hold: nothing to track");
+        // transpose applies to the tracked pitch
+        s3.params.earHold = true; s3.params.transpose = 12; feed (1.0, [] (double) { return 200.0f; }, 0.3f);
+        CHECK (std::abs (1200 * std::log2 (s3.earTracked.load() / 400)) < 15, "transpose +12 st: 200 Hz in -> %.1f Hz tracked", s3.earTracked.load());
+        s3.params.transpose = 0;
+        // noise is not a pitch: the confidence gate holds the last one
+        { std::mt19937 rn (5); std::normal_distribution<float> nd2;
+          for (int k = 0; k < (int) (sr / B); ++k) { for (int i = 0; i < B; ++i) L[(size_t) i] = R[(size_t) i] = 0.3f * nd2 (rn); s3.process (L.data(), R.data(), oL.data(), oR.data(), B); } }
+        CHECK (std::abs (1200 * std::log2 (s3.earTracked.load() / 200)) < 15, "noise does not move the tracked pitch (%.1f Hz)", s3.earTracked.load());
     }
     std::printf (fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails;

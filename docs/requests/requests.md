@@ -1,0 +1,188 @@
+# Neurosonde: the request log
+
+Every feature request for Neurosonde and Neurogrande, in the order they were made.
+
+Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how long will this take"). Text in square brackets is added context. The line after each request says what it became. Dates are local time.
+
+## At a glance
+
+- **The instrument:** a neural network that trains on live audio and files, online or offline, and resynthesises sound through 18 engines in four layers that can be stacked, morphed and merged.
+- **Words:** typed patch notes, now read like a story from a dream-journal vocabulary, steer almost every parameter. A journal saves and recalls entries.
+- **Inputs from outside:** a built-in shortwave radio (KiwiSDR receivers worldwide) and NOAA Weather Radio, with live space-weather and forecast data you can map to parameters. A shortwave engine retunes up to four radios to match the input's spectrum.
+- **Performance:** presets with smooth morphing, snapshots, and a timeline that morphs or cuts between them. Snapshot songs can be saved and recalled.
+- **Space:** Neurogrande (formerly Neurosonde Space) learns the stereo image and the input's room, then places the sound in Ambisonic, binaural or speaker space, in a room the network keeps reshaping.
+- **Look and proof:** an extreme-minimal black-and-white look, a SOM main view and a LAB page that shows the training in scientific detail. It also has gain staging, a limiter, Mac/Windows/Linux builds, a Homebrew cask, manuals and a video manual.
+
+---
+
+## 2026-11-24
+
+1. "Make me a vst and standalone desktop app for my Mac (don't push or publish) that inputs audio files and live audio processing to a neural network that is trained by the tonal and spectral qualities of the incoming signal, the vst then live processes the audio buffer into resyhthesized generative sound based off of the sound. The vst and app share the same memory and the more audio it processes the more the neural network is trained. This in partly inspired by empty set machine learning album - Google Search. I want there to be optioned of synthesis modes for resyhthesizing the neural network based on techniques I've used and apps you have build for me/ my inspirations and thoughts and poetry. I also want there to be a part of the unit where I can type patch notes that also inform the neural processing. I want to be able to feed it files to make processes and have it process live audio. I also am inspired by this app dB - M4L. Make it fully featured. Seperately make a neural processor for midi. Do a deep research on these ideas and topics and present me a robust instrument. I want the aesthetic to be inspired by Eve online current gameplay screens menues and UI. Less so the space vibe, but just the vibe of the current ui for things. Constellations stargates, probing ect. Do visual research and pull from those images. Have the vst reflect real neural network and machine learning theories." [followed by links to the Empty Set album search and the Coalescence Max for Live device]
+   → Neurosonde became a VST3, AU and standalone app. It has a hand-written VAE with FiLM conditioning, a latent GRU, an echo state network, a SOM and Hopfield recall. The plug-in and app share one brain file. It started with 11 engines in four layers. Typed patch notes condition the network. There was also a separate Neurosonde MIDI plug-in, and an EVE-inspired interface.
+
+2. "also allow me to combine synthesis engines and moroh between them or merge or stack them."
+   → The four engine layers can be stacked, morphed, merged or imprinted.
+
+3. "can you shoe me a quick render image of what it will look like on this computer. show me a file on this computer."
+   → Preview renders saved as image files on the computer.
+
+4. "[four EVE Online probe-scanner screenshots] take inspo from these, i want it to look even weirder and more scientific, and more minimal, take inspo also from ryoji ikedas website https://www.ryojiikeda.com/ give me a new rendering"
+   → A new, more minimal and more scientific rendering.
+
+5. "[an EVE Online screenshot] i like how the ui for eve online is small and overlayed over some background visual, do that will this"
+   → Small panels overlaid on a full-window visual (the map view).
+
+6. "choose a different cleaner font as well."
+   → Cleaner UI fonts (today Inter and IBM Plex Mono).
+
+7. "looks good! do deep deep research on eve onlive gameplay visuals and video rendiering and make the more visual elemeltns and background renders where nessacary similar to that. eveyrhing else looks cool, keep building the app/vst"
+   → Background renders in the EVE style. These were removed later for the black-and-white look.
+
+8. "give the app a logo in the same way ad the rest of the apps you built with a color anc charachter."
+   → An app icon in the house style: one glyph, one colour on one colour.
+
+9. "i want to be able to move the viual around in 3d space as well, if that makes sense for the app. also make an ectremy in depth spatial audio version of this app/vst in the same way that you did the rest, but make the spatialization weucnhiques also informed by the nerual processing network and stereo qualities and soundstage, width sanalizayion and qualities of the input signal."
+   → This became Neurosonde Space (now Neurogrande). A spatial network learns the input's stereo image. Output is Ambisonics up to 7th order, binaural or speaker decodes, with reflections and a feedback-delay-network reverb.
+
+10. "make these vsts/apps extremely in depth and high quality, and accurate and scientific to neural network training and machine learning."
+    → Added held-out evaluation, active-unit counts, calibrated spatial uncertainty (β-NLL) and written research notes.
+
+11. "do you have new renders for me? and to be clear, youre making the midi processor, neural processot and neural processor/spatializer apps and vsts right?"
+    → Confirmed three plug-ins and apps at that point: Neurosonde, Neurosonde Space and Neurosonde MIDI.
+
+## 2026-11-25
+
+12. "its a live audio processing effect not a midi instrument, it wont let me drag it onyo an audio track, also do vigurus testing, also make it avaible to use offline as well as online."
+    → Both plug-ins became audio effects. Learning got an online and an offline mode; offline trains over epochs with early stopping and keeps the best weights. Added a host-style test suite, strict auval, and ASan and TSan stress runs.
+
+13. "i dont need midi implementation, its just for processing audio and synthesizing new audio based off of the neural network"
+    → MIDI input, keys, attack and release were removed from the effects.
+
+14. "remove" [the separate Neurosonde MIDI plug-in]
+    → Neurosonde MIDI was removed: plug-ins, app, source and tests.
+
+## 2026-11-26
+
+15. "make the aesthetic of neurosonde extreme minimal black and white like ryoji ikeda, while keeping the binary visual i like that part, and the network visual, make it visual language but make it clean adn black and white."
+    → An extreme-minimal black-and-white restyle with no colour or glow. The binary latent panel and the network diagram were kept.
+
+16. "for neurosonde, for the main screen, lean more into astrology for the visual, keep is also like ryoji ikeda tho, do a mix of both"
+    → A black-and-white horoscope on the main screen. It was rejected later the same night (request 22).
+
+17. "make it more 3d oriented instewad of a flat plane, and amke everything on all pages mirror symetrrcial if you can."
+    → An armillary sphere, later removed. Mirror symmetry on every page, which is still the layout rule.
+
+18. "have more variation in size for the barcode, and the lines that are zooming around, have them happen in 3d space rather than on one plane."
+
+19. "as im training i want to also be able to see verbose whats happening in the neural network training and how its actually learning and informingt the systhersis. i want the plugin to show me everything that is happening at an extreme depth level and be extremely detailed about it. it needs to function almost scientifically like that, but still have the cool aesthetic is has now. make sure its training a real neural network to process and resynthesize audio."
+    → The LAB page. It shows the objective, optimiser, per-layer statistics, the weight matrices, a training log, latent-to-synthesis read-outs and a held-out frame.
+
+20. "for neurosonde, i didnt mean the barcode should move in 3d space, i meant the lines in the schere should move in the sphere, and it seems in neruosonde that i cant click to change the pages."
+    → The page tabs became clickable again.
+
+21. "update the neurosonde manual too"
+    → Manual updated.
+
+22. "the main screen of neurosonce is a little too buzy, can you make it reflect realistically whats happening instead of the glitchy aesthetic, the binary on the left side is cool but the main scphere ans aestroly stuff doesnt work becuaser it has nothing to do with neural networks, make everything a little more ledgible."
+    → The main view became an honest view of the SOM: the 16×16 map with its U-matrix shading and visit counts, patch-note words, input and output latents and their path, plus read-outs. The sphere and astrology were removed; the binary panel stayed.
+
+23. "in neurosnde, change thw way the 4 knobs at the bottom of the main screen look, make them sliders instead."
+    → The four knobs on the main screen became sliders.
+
+24. "make sure every feature of neuronde works, update the manual, and make a video manual in the same aesthetic as neurosonde, then push neurosonde to my gthub under a new public repo"
+    → Full verification pass. The README doubles as the manual. Added a 13-minute video manual in the Neurosonde look and published a public GitHub repo (AGPL-3.0).
+
+## 2026-11-27
+
+25. "update the video manual for neurosonde and make it also have and audio demo part of the video to show you how it works."
+    → The video manual gained an audio demo chapter rendered through the real plug-in.
+
+26. "before you do that, add even more and even more complex synthesis types, then redo the manual and and video manual."
+    → Seven new engines: modal, membrane, 4-operator FM, bowed waveguide, scanned, pulsar and swarm. That makes 18.
+
+27. "make sure everyhting works, make sute there is a gainstaging section so i can make sure its not clipping on the output"
+    → A GAIN page with per-layer level matching, auto gain and a look-ahead limiter. Output peak and clip read-outs appear on every page.
+
+28. "then test and make sure it works, then make the new manual and video manual, then push to github"
+    → Released as Neurosonde 1.1, with a new PDF manual and video manual.
+
+29. "make sure it works on mac windows and linux and hombrew-cask for the repo., test and make sure every feature works."
+    → CI builds for macOS, Windows and Linux (Linux adds LV2), plus a Homebrew cask.
+
+30. "when yourr done install altest version on this mac and recmove all old versions."
+    → Installed through Homebrew; old copies removed.
+
+31. "dont sacrifise sound quality for windows and linux, if the fft on mac works better, keep it for mac and use a different one for linux and windows."
+    → The Mac keeps Apple's Accelerate FFT and matrix maths. Windows and Linux use portable versions, checked against the Mac ones.
+
+32. "can you prove to me that neurosonde is a real neural network being trained?"
+    → A proof run with two fresh brains. Error on frames the network never trained on fell from about 70 dB to about 2 dB within 48 seconds of listening, and the weights measurably changed.
+
+33. "make sure all video manuals have the youtube timeline .txt chapeters."
+    → The video builder now writes a YouTube chapters file next to the video.
+
+## 2026-11-29
+
+34. "can neurosonde have a built in sdr like this one with all its features as an optional audio input http://websdr.ewi.utwente.nl:8901/ in the style of neurosnde"
+    → A built-in shortwave radio as an optional input. It is built on KiwiSDR receivers, because the WebSDR client's licence does not allow reuse.
+
+35. "also the patch notes need to respond to way more words and control way more params based off the word choice. i want to write a story in there and have it change almost every parameter based off the words i day [...] read my dream journal for the word list: [links to the dream journal]"
+    → A lexicon of 5,217 words in 529 meaning fields, built from the dream journal's vocabulary. The notes read like a story: the words steer almost every parameter as the text plays.
+
+36. "i also need to be able to save delete, init and recall from the log journal."
+    → Journal entries can be saved, deleted, initialised and recalled.
+
+37. "in neurosonde i also want to be able to save and recall presets and morph between presets smoothly"
+    → Presets can be saved and recalled, with a smooth A-to-B morph.
+
+38. "and add snapshots and a timeline where i can place snapshots of the plugin on the timeline and euther morph between snaphots when it plays from the timeline or hard cut between timelines."
+    → Snapshots and a timeline that either morphs between them or hard-cuts.
+
+39. "also change the name of the spatial audio one to neurogrande and update both plugins, do vigerous testing, update the video manual, and commit anf push."
+    → Neurosonde Space was renamed Neurogrande.
+
+40. "make sure this plugin works on mac windows and linux. if there are packages specific to mac, dont change them for the mac version, just find alternatives for the windows and linux."
+    → Mac/Windows/Linux builds; Mac-only libraries kept on the Mac, with alternatives on Windows and Linux.
+
+41. "have it be able to connect to differenrt websdr antenna stations if it can http://websdr.org/"
+    → A browser of about 820 public KiwiSDR receivers worldwide that play inside the plug-in (searched, sorted, favourites, automatic fallback when one is down), and the websdr.org directory, whose receivers open in the browser (their software's licence does not allow reuse), with the nearest KiwiSDR offered instead.
+
+42. "i want to be able to save and recall presets, save and recall journal entries, save and recall snapshot songs."
+    → Snapshot songs can be saved and recalled.
+
+43. "[a screenshot] have the sdr radio part be extremely in depth and show info like this and have the spectagram from the site i linked before"
+    → An in-depth radio page with a live spectrogram and the N0NBH solar and band-conditions panel.
+
+44. "have a built in national weather service weather radio as well. as a mappable param, have a bunch of live weather forcast data be able to map to parameters. show the weather data in as extreme technical detail as you can."
+    → NOAA Weather Radio as an input, with stations, transmitters and SAME alerts. Live National Weather Service forecast data can be mapped to parameters and is shown in technical detail.
+
+45. "i also want the difference tone synthesis engine to be able to pitch track the input if it doesnt have that feature already. test everyhting and make sure everything works before updating manuals and video manuals etc. then update them after. make sure every single feature works seamlessly."
+    → The ear-tones (difference-tone) engine can pitch-track the input.
+
+46. "is there a way the shorteave radio can be a synthesis engine, where it compares the spectral graph of the inoming signal live, to the spectral graph of the shorteave radio and tunes the shorteave radio with little to no latenecy live to match the spectral content of the inccoming signal? if you can do this can you also have a visual of that mode that shows the live comparison of the two spectographs?"
+    → A shortwave synthesis engine that retunes the radio live to match the input's spectrum. A view shows both spectrograms side by side.
+
+47. "can it also have an option thats number of voices so there can be up to 4 shorwave radios searching live to resnyhesize the sound, for higher resoultion in the resynthesis, have the neural netwek also influence this synthesis and learning, same as the other engines."
+    → Up to four shortwave voices search in parallel. The network influences them like the other engines.
+
+48. "in neurogrande i want the neural network to influnce the position and room size, room reflections, room acoustigcs. i want it to analyze the incoming signal and recreate the room acoustics of the incoming signal by training the network and analyzing the stereo qualities of the incoming signal and position them and the engines in space and changing the size and acostic qualities of the room and spatialization dynamically based off of the incomign signal."
+    → A room analyser measures the input's room from the signal: reverb times, clarity, direct-to-reverberant ratio, reflections, diffuseness and size. The network learns it and drives position, room size, reflections and acoustics.
+
+49. "also log all of my requests for the plugins in a pdf and upload that to the github. you can summarize these requests but i like to know exactly ehat features ive asked you to add over this long project."
+    → This document.
+
+50. "test and make sure all the spatial audio features work as well. have snapshots for the spatial audio param that i can recall, but after i recall it continue to wanter based off of the neural network, it never stays truely still in space."
+    → Spatial snapshots that keep wandering under the network after they are recalled.
+
+51. "real live weather data should also be a mappable spatializationn tool in neurogrande"
+    → Weather drives space in neurogrande: the wind turns and spins the scene, gusts stir the sources, cloud and fog push them away, pressure lifts or lowers it, rain makes the room wetter; and every weather source can be mapped onto any spatial control.
+
+52. "when the mac one is done install it and updat the manual and video manuak, delete the old one, and then work on windoes and linux builds last."
+    → The order of the release: the Mac build installed, the manual and the video manual remade, older versions removed, then Windows and Linux.
+
+53. "add a convolution and multichannel convolution reverb to the neurosonde apps that live updates the convolution audio file based on the neural network being trained, dont hace it be a synthesis type have is on the master next to the reverb thats there now, nebula. the audio file it uses form the covolution is live generated by the neural network." / "it auto updates but you can also freeze the buffer"
+    → The neural convolution reverb on the master next to the nebula: its impulse response is written live by the network as it trains (decoded spectrum, decay per band, pitch rings, early reflections from the latent), updates every few seconds with a crossfade, can be frozen, written on demand or saved as a wav; stereo in neurosonde, first-order ambisonic in neurogrande.
+
+54. "then update, build and test and make sure this works, test and make sure every feature works, update manual and viseo manual, then install latest version on this mac, then remove all old version, then work on windows and linux build and push to github. dont ask me inbetweeen steps, just do the whole thing."
+    → Done in that order, without stopping in between.
+

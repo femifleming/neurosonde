@@ -2,10 +2,40 @@
 
 An **audio effect** for macOS (AU, VST3, app), Windows (VST3, app) and Linux (VST3, LV2, app): it goes on an audio
 track, learns from the audio that passes through it (live, or from files), and resynthesises generative sound from
-what it has learned. No MIDI: audio in, audio out. Plus **neurosonde space**, the same instrument rendered into
-space, placed by a network that learns the stereo image of what it hears.
+what it has learned. No MIDI: audio in, audio out. Plus **neurogrande** (formerly *neurosonde space*), the same
+instrument rendered into space, placed by networks that learn the stereo image and the room of what it hears.
 
-**New in 1.1**
+**New in 1.2**
+- **a story moves the sound**: the patch notes read 5,217 words (every content word of the author's dream journal and
+  log, and a broad vocabulary for stories) into 35 axes of meaning, and steer almost every parameter: engines, layers,
+  dreaming, space, the reverbs. Read the whole text at once, or **read along** word by word at a reading speed. The
+  hollow marks on every page show where the words (and everything else) push each control.
+- **the journal**: entries keep the notes and the sound they were written with: save, recall, overwrite, delete, init.
+- **presets**: save, recall and delete your own beside the factory's; every recall **glides**; a **preset morph**
+  between any two.
+- **snapshots, a timeline, songs**: capture the knobs as snapshots, place them on a timeline (host clock or its own),
+  morph between them or cut, and save the whole arrangement as a **song**.
+- **the radio**: a built-in shortwave receiver on the public **KiwiSDR** network (about 820 receivers): tuning, VFOs,
+  AM / sync AM / LSB / USB / CW / FM, passband edges, AGC, squelch, noise reduction, autonotch, noise blanker, a full
+  0–30 MHz waterfall with the receivers' station labels and a band plan, the S-meter and its plot, memories, a
+  logbook, recording, a station browser, the websdr.org directory, and **space weather** (the N0NBH solar-terrestrial
+  data, Kp and the solar wind). It can be the input.
+- **the shortwave engine**: up to four receivers tuned live, with no network round trip inside their slice, so that
+  their spectra add up to the input's, or to what the network decodes (matching pursuit, then shaping). A view shows
+  the two spectrograms side by side.
+- **live weather**: the National Weather Service and Open-Meteo in technical detail (observation and METAR, derived
+  quantities, a week of forecast, the sounding, alerts, the forecasters' discussion), **NOAA Weather Radio** as an
+  input with **SAME / EAS alert decoding**, and **45 weather sources mappable onto any parameter** (eight slots), live,
+  ahead in the forecast or as a time-lapse.
+- **the neural convolution reverb**, on the master next to the nebula: its impulse response is **written live by the
+  network** as it trains (freeze holds it; save it as a wav). Stereo in neurosonde, first-order ambisonic in neurogrande.
+- **ear tones track the input**: the difference-tone engine follows the input's pitch (YIN, a confidence gate, octave
+  correction, a median, hold), at an interval, with a glide.
+- **neurogrande**: a **room network** learns the input's room (reverb time per band, clarity, reflections, size) and
+  recreates it; sources never stand quite still (**wander**); **spatial snapshots**; **live weather drives space**
+  (wind turns and spins the scene, cloud and fog push it away, rain makes the room wetter).
+
+**1.1**
 - **seven more synthesis engines**, each a whole model: modal (40 resonant modes, string to bell), membrane (a struck
   2-D drum skin), fm (four operators), bowed (a bowed waveguide string), scanned (a ring of masses pushed by the
   spectrum), pulsar (pulsarets at the formants) and swarm (partials flocking to the peaks). Eighteen in all.
@@ -78,7 +108,7 @@ space, placed by a network that learns the stereo image of what it hears.
   loudest channel under the ceiling, a minimum over the 1.3 ms look-ahead, an 80 ms release and a moving average over
   the same window, applied to the delayed signal — no sample leaves above the ceiling, and the gain never steps.
   *Clean* is transparent (bit-exact below the ceiling); *soft* saturates into the ceiling first. It can't be turned
-  off. Its 1.3 ms is reported to the host as latency. In neurosonde space it is linked across every output channel.
+  off. Its 1.3 ms is reported to the host as latency. In neurogrande it is linked across every output channel.
 - **files**: drop to feed (learn + remember), alt-drop to process (render through the network → ~/Music/Neurosonde),
   shift-drop (or "train offline...") to train offline.
 - **learning: online or offline**.
@@ -114,7 +144,8 @@ on the left and rec in the mirrored place on the right, side columns of equal wi
     network moved the sound).
 - **network**: learning | the network diagram and training curves | memories.
 - **synthesis**: four columns, each split at the same height as its mirror column: layers 1 2 / layers 3 4,
-  dream / pitch, memory · grains / mosaic · tape, spectral · stargate · nebula / input · output.
+  dream / pitch (with the ear tones' tracking), memory · grains / mosaic · tape, spectral · stargate · nebula / neural
+  convolution.
 - **gain** (1.1): input · layers | gain staging | output · limiter. In the middle, a peak meter (−60 to +6 dBFS, 1.5 dB
   cells, peak held) for every stage: the input after its gain, each of the four layers, the synthesis after the
   output gain, what reaches the limiter, and the output, with the 0 dBFS line, the ceiling (dashed) and the limiter's
@@ -123,10 +154,15 @@ on the left and rec in the mirrored place on the right, side columns of equal wi
   0 dBFS (zero, always). Click to reset. Left: input gain, the four layer levels, match engine levels. Right: output,
   dry / wet, ceiling, limiter (clean / soft), auto gain. The footer of every page shows the output peak (held), the
   gain reduction and whether anything clipped.
-- **patch notes**: what the notes say | the notes | journal.
+- **notes**: what the words do (the sentence being read, the 35 axes, the controls the text pushes and the words
+  responsible) and reading | the notes | the journal and an entry's buttons (save, recall, overwrite, delete, init).
+- **timeline**: presets and the preset morph | the timeline and the snapshots | songs.
 - **corpus**: memory | files (feed, process, train offline, the drop zone, jobs) | offline training (epochs and
   the train / validation curves).
-- **space** (neurosonde space only): scene / room | the field | spatial network / input image.
+- **radio**: receiver · match · stations · space weather (below).
+- **weather**: place, now, sun · moon | the forecast, the sounding, the nws forecast, alerts · discussion | noaa
+  weather radio, weather → parameters, sources (below).
+- **space** (neurogrande only): scene / room | the field, room acoustics, spatial snapshots | spatial network / input image.
 - **lab**: the training, measured in depth (below).
 
 ### lab
@@ -170,8 +206,130 @@ thread under its own lock; ui/LabView.h draws it). Seven panels:
   dimension (batch EMA), and the squared error per output (84 features | 48 harmonics | 32 noise, batch EMA, log
   scale): which parts of the sound it has learned.
 
-## neurosonde space
-The same source built with `NS_SPATIAL=1` (plug-in code `Nssp`), sharing the same brain.
+## the words
+The notes are read by a lexicon of **5,217 words** (Source/words: generated from tools/words; every content word of the
+author's public dream journal and log, a broad story vocabulary, typo aliases), each a vector over **35 axes**: bright,
+warm, dense, motion, rough, wide, wet, dream, heavy, loud, fast, chaos, repeat, machine, organic, human, metal, glass,
+wood, stone, noise, air, fire, far, memory, tension, joy, sleep, glitch, pulse, drone, swirl, rise, spirit, side.
+Words also carry affinities for the 18 engines and for the combine, dream, mosaic, similarity, pitch and autopilot
+choices. Endings are folded (plurals, -ing, -ed, about 200 irregular forms), "not / never / without / un- / -less"
+negate the next words, "very / so / extremely" strengthen and "slightly / barely" soften, numbers set the ring size,
+and a word the lexicon does not know still moves the sound a little (a vector from its letters).
+- **whole text**: everything written counts. **read along**: a cursor moves through the text at the reading speed
+  (words per minute), a Hann window over the last *attention* words is what counts, and the sound glides word by word;
+  choices change only at word boundaries, the layer engines only at sentence boundaries. *loop* starts again at the end.
+- what it reaches: every sound parameter (layers on / level / pan / character / engine, combine, morph and its source and
+  rate, lucidity, temperature, drift, dream engine, the probe, the autopilot, transpose, pitch source, grains, recall
+  focus, similarity, mosaic playback and ring, pitch follow, imprint, tilt, width, spin, nebula and its decay, learned
+  width; in neurogrande the whole scene and room). Offsets are bounded (±0.6 of a control's range), and *words steer*
+  sets how much. "a dark, slow, vast cathedral in the fog" lowers the tilt by 0.38, raises the nebula by 0.56 and the
+  width by 0.40; a dense paragraph moves 44 of the 67 sound parameters.
+- the network still hears the notes as before (a 32-d vector into its FiLM layers), so it learns what they sound like.
+
+## presets, snapshots, the timeline, songs
+Every control is one normalised value; the instrument plays, block by block: the knobs → the **preset morph** (when
+on) → the **timeline** (when on) → a **recall glide** → the words → the weather maps. Choices change at the midpoint of
+a blend; everything else moves continuously.
+- **presets**: the ten factory presets and your own (files next to the brain: `presets/*.nspreset`, the knobs and the
+  notes). Recall glides over *recall glide* seconds. **Preset morph**: choose a and b, and *a — b* blends them.
+- **snapshots**: *capture* keeps the knobs; recall (double-click), update, rename, delete. Drag a snapshot onto the
+  timeline, or click the lane to place the selected one; drag markers, right-click to delete or change them, shift for
+  off the grid.
+- **the timeline**: a loop of *length* bars on the host's clock (bars and beats from the host) or its own (*play*,
+  *tempo*); between markers it **morphs** (a ramp, drawn dashed) or **cuts** (hard switches at the markers).
+- **songs**: every snapshot and the whole timeline saved as one file (`songs/*.nssong`), recalled whole. The session
+  keeps the snapshots, the timeline and the morph ends too.
+- **the journal** (`journal.xml` next to the brain, shared by every instance and the app; the old journal.txt is read
+  in): *save* writes the notes and the knobs; *recall* brings both back (gliding); *overwrite*, *delete*; *init* clears
+  the notes and puts every sound parameter back to its default.
+
+## the radio
+A shortwave receiver on the public **KiwiSDR** network. (The radio page was asked for after the University of
+Twente's WebSDR; its client software's licence does not allow reuse, so neurosonde speaks the open KiwiSDR protocol.
+WebSDR sites are listed and open in the browser.) Nothing connects until you press *listen*, choose the radio as the
+input, or put the shortwave engine on a layer.
+- **receiver**: the frequency (type it, or j / k and the arrows; shift fine, cmd coarse), two VFOs (t toggles,
+  T copies), AM, sync AM, LSB, USB, CW and FM (a s l u c f), the passband (drag its edges on the waterfall; W / w
+  wider / narrower), band presets (broadcast, amateur, time signals, utility). The receiver sends IQ; demodulation, AGC
+  (fast / slow / manual), squelch, noise reduction (spectral subtraction with minimum statistics), the autonotch (an LMS
+  line enhancer), the noise blanker and the resampling to the host rate happen here (Source/radio/RadioDsp.h).
+- **the waterfall**: 0–30 MHz down to the receiver's finest zoom (wheel zooms where you point; z centres), speed, floor
+  and ceiling, the spectrum (average and peak) over it, the receiver's own station labels (or EiBi, or the community
+  list), and the band plan under it.
+- **s-meter** in S units and dBm with its peak, and its plot over the last minute; **memories** (store, recall, reorder,
+  delete), the **logbook** (time, frequency, mode, receiver, a call and a comment; export as CSV), **recording** (a wav
+  of what you hear).
+- **stations**: every public KiwiSDR (name, place, antenna, listeners), searched and sorted by distance, users, free
+  slots or SNR, with favourites; a receiver that does not answer, is full, or (in match mode) has no free waterfall
+  is left for the nearest other one. The websdr.org directory opens its receivers in your browser, with the nearest
+  KiwiSDR offered instead.
+- **space weather**: N0NBH's solar-terrestrial data in full: solar flux, sunspots, A and K, X-ray, 304 Å, proton and
+  electron flux, aurora and its latitude, Bz, solar wind, geomagnetic field, noise, MUF; the HF conditions by band day
+  and night, the VHF phenomena, the condition legend, every field of the feed; and NOAA SWPC's Kp and solar wind as plots.
+
+## the shortwave engine
+A synthesis engine (choose *shortwave* on a layer) that plays receivers tuned live so their spectra add up to the
+sound: the input's spectrum, or what the network decodes (*target*: input — network), so lucidity, dreaming, the probe
+and the words change what the radios search for.
+- **the atlas**: the band (the *search range*) is scanned through the receiver's waterfall at 28.6 Hz resolution and
+  kept current; each receiver also analyses its own live IQ slice (±5.9 kHz).
+- **matching**: voice 1 finds the frequency and sideband (USB, LSB) whose spectrum best matches the target (normalised
+  cross-correlation, energy-weighted); voices 2–4 match what is left (matching pursuit); their gains are fitted
+  together (non-negative least squares) and each voice is shaped by a short-STFT EQ toward its share.
+- **retuning**: inside a receiver's slice the retune happens here, at once (a crossfade of a few milliseconds); outside
+  it the receiver is retuned and the new audio crossfades in when it arrives (about 50 ms after the decision).
+- the **match** view shows the target's spectrogram against the radios', the score over the search range with the
+  candidates and each voice's place, each voice's frequency, score, gain and shaped spectrum, the fit error, the atlas
+  coverage, the retunes and their latency.
+
+## live weather
+The **weather** page and the weather maps start the weather service; nothing is fetched before. A place is found by
+name (Open-Meteo geocoding); the default is Washington, DC.
+- **sources**: the National Weather Service (api.weather.gov: the forecast office and grid, forecasts, the raw forecast
+  grid, nearby stations and the latest observation with its METAR, a day of observations, alerts with their VTEC, the
+  Area Forecast Discussion, what the weather radio is broadcasting) and Open-Meteo (current, 15-minute, hourly to 7
+  days, pressure levels, air quality, marine), cached, refreshed politely (observations every 10 min, alerts every 2,
+  forecasts hourly), each source's state shown on the page.
+- **now**: temperature, dew point and depression, humidity, wet bulb, wind and gusts, Beaufort, pressure (sea level and
+  station) and its 3-hour tendency, visibility, cloud base, mixing ratio, absolute humidity, vapour pressure deficit,
+  θ and θe, air density and density altitude, CAPE / LI / CIN, stability, freezing level, boundary layer, UV, air
+  quality, the cloud layers, the METAR; the sun (elevation, azimuth, declination, equation of time, dawns and dusks)
+  and the moon (phase, illumination, age, the next phases).
+- **forecast**: a week of strips (temperature / dew point / feels like, precipitation probability and amount, wind and
+  gusts with direction, pressure, cloud low / mid / high, CAPE), "now" and the time the maps read; the **sounding**
+  (1000–250 hPa: temperature, dew point, wind, K index, total totals, lapse rates, shear); the NWS forecast in words;
+  alerts and the forecasters' discussion.
+- **noaa weather radio**: the nearest internet relays of NWR transmitters (wxradio.us volunteers), decoded (MP3), as
+  the input; **SAME** headers (originator, event, counties, purge time, station) and the **1050 Hz warning tone** are
+  decoded from what plays.
+- **weather → parameters**: 45 sources (temperature, feels like, dew point, humidity, dew spread, wet bulb, pressure
+  and its trend, wind, gust, direction and its east / north parts, Beaufort, wind aloft, cloud total / low / mid / high,
+  cloud base, visibility, precipitation probability and rate, snowfall, CAPE, lifted index, CIN, freezing level,
+  boundary layer, UV, solar radiation, sunshine, sun elevation and azimuth, daylight, moon illumination and phase, air
+  quality, PM2.5, waves, thunder, alert severity and count, temperature trend, storminess), each 0..1, onto any
+  parameter with a depth (eight slots; or right-click any control: *map live weather here*; a badge shows the slot).
+  *forecast look-ahead* reads the forecast hours ahead; *time-lapse* sweeps the next 48 hours at so many hours a minute.
+
+## the neural convolution
+A convolution reverb on the master, next to the nebula, whose impulse response nobody recorded: the network writes it,
+live, from what it decodes — the tail's spectrum is the decoded mel envelope, each band decays over the *length* (the
+highs sooner, less so when the sound is bright, bent band by band by the latent), a voiced sound rings at its decoded
+pitch and harmonics, and six early reflections are placed and signed by the latent. A new response every *update*
+seconds, crossfaded (no clicks); **freeze** holds it, *write one now* forces one, *save as wav* keeps it. Uniformly
+partitioned convolution (256-sample blocks, up to 4 s); stereo in neurosonde (two decorrelated responses), first-order
+ambisonics in neurogrande (W Y Z X, a diffuse field into the scene before decoding).
+
+## ear tones track the input
+The ear tones (difference tones, after Oneirophone) follow the input's own pitch: YIN every 10 ms, a confidence gate,
+octave slips folded back to the held pitch, a five-frame median, and the pitch held through silence (or released).
+*ear tones*: follow the pitch source, **track input**, or track + harmonies (the other two difference tones a fifth
+and an octave above); the ear tone can sit at an interval from the input (unison, octave below or above, fifth,
+fourth, thirds); *ear glide* sets how fast the primaries follow; transpose applies. Tested to 0.01 cents against the
+tracked pitch.
+
+## neurogrande
+The same source built with `NS_SPATIAL=1` (plug-in code `Nssp`, so sessions made with *neurosonde space* load it),
+sharing the same brain.
 - **listening to the image**: every 10 ms, 24 stereo features from smoothed cross-spectra (dsp/Stereo.h): level
   difference and magnitude-squared coherence in 8 bands, width (side / (mid + side)), correlation, balance, a
   tangent-law azimuth, diffuseness, motion, width tilt, phase spread. Bit-identical pairs (a mono source duplicated)
@@ -194,8 +352,25 @@ The same source built with `NS_SPATIAL=1` (plug-in code `Nssp`), sharing the sam
   structural model: Woodworth ITD as a fractional delay, the one-pole/one-zero head shadow and an elevation-dependent
   pinna notch. Tested: ILD ±7 dB at ±90°, ITD 0.52 ms, level steady within 3.6 dB round the head.
 - **recording**: rec writes every output channel (64 for 7th-order AmbiX; the file name gives format, order, ACN/SN3D).
+- **the room network** (1.2): the input's room is measured blind every 10 ms (dsp/Room.h): RT60 broadband, below
+  500 Hz and above 2 kHz from free decays (the lower envelope, so tonal beating does not cut them short), EDT,
+  direct-to-reverberant ratio and C50 from onsets, the first reflection's delay and strength and the reflection density
+  from the autocorrelation, the tails' diffuseness and roughness, and a size estimate. A second Gaussian network learns
+  them from the latent (saved as a trailer to the brain file: older brain files load unchanged). *learn the room* moves
+  the room toward it — the late field gets that RT60 (each line's feedback from its length), its high-frequency decay
+  ratio, a pre-delay at the first reflection and a size, the early reflections that strength — so the room breathes with
+  the sound. Tested: a 1.2 s room measures 1.34 s and the renderer follows it; asked for 0.4 / 1.0 / 2.5 s, the late field
+  measures 0.39 / 0.93 / 2.23 s.
+- **wander** (1.2): every layer drifts on a smooth random walk whose strength follows how fast the latent moves, with a
+  floor: the sources are never quite still, also after a spatial snapshot is recalled.
+- **spatial snapshots** (1.2): capture, recall (gliding) and delete only the spatial controls; the network and the
+  wander keep it moving afterwards.
+- **weather drives space** (1.2): the wind turns the scene so the sound comes from where the wind comes from, its
+  speed spins it, gusts stir the sources, cloud and fog push them away and blur them, a rising or falling glass lifts
+  or lowers the scene, rain makes the room longer and wetter.
 - **space page**: the field as a probe sphere you can turn (sources, pairs, reflections, the DirAC intensity vector,
-  diffuseness), the input's goniometer and correlation, and the network's prediction (± σ) against what it measures.
+  diffuseness), room acoustics (measured / the network's prediction ± σ / what the renderer uses), spatial snapshots,
+  the input's goniometer and correlation, and the spatial network's prediction (± σ) against what it measures.
 
 ## validation
 - `HostCheck` loads the **installed** VST3 and AU binaries like a DAW and runs, per plug-in: identity (effect, no
@@ -204,7 +379,7 @@ The same source built with `NS_SPATIAL=1` (plug-in code `Nssp`), sharing the sam
   text round trips, state round trip into a fresh instance, corrupt state, prepare / release / reset cycles, bypass,
   non-realtime rendering, the editor opened and closed while audio runs, four instances at once on four threads,
   real-time factor, and a soak (`--soak seconds`: finiteness, memory growth, cpu creep). Since 1.1 every one of these
-  must keep the output at or under 0 dBFS (91 checks, all pass).
+  must keep the output at or under 0 dBFS (79 checks over the four plug-ins, all pass).
 - `EngineCheck` (1.1): all 18 engines alone, at 4 pitches × tonal / noisy × character 0 / 0.5 / 1 — finite, bounded,
   audible, level-matched to within about 1 dB of the decoded loudness, under 3 % of real time each; the pitched
   engines' pitch by autocorrelation (110 to 880 Hz, worst 4.4 cents); the limiter (input up to +24 dBFS never leaves
@@ -212,6 +387,15 @@ The same source built with `NS_SPATIAL=1` (plug-in code `Nssp`), sharing the sam
 - `FFTCheck` and `GemmCheck` (1.1): the portable FFT and matrix product (Windows, Linux) against Apple's vDSP and
   cblas_sgemm on the Mac (agreement to 3e-7 / within float rounding over 324 shapes), and against their definitions in
   double precision elsewhere, so the analysis, the networks and the spectral engines sound the same everywhere.
+- 1.2: `WordsCheck` (coverage of the journals, negation, intensifiers, every steerable parameter reached, reading
+  smoothness, no allocation, determinism, speed), `ConvCheck` (the output equals the network's response exactly at
+  256 samples' latency, it follows the network, freeze, rings at the pitch, decorrelated channels, no clicks, no
+  allocation, under 8 % of real time at 4 s and four channels), `RadioDspCheck` and `RadioTest` (every demodulator,
+  sideband rejection, AGC, squelch, NR, notch, blanker, the resampler's drift tracking, a fake KiwiSDR server end to
+  end, matching pursuit), `WeatherCheck` and `WeatherTest` (SAME decoding down to 8 dB SNR, the 1050 Hz tone, sun and
+  moon against the NWS, every API response parsed, a local MP3 stream end to end), the room and wander checks in
+  `SpatialCheck` / `CoreCheck`, and the scenes, journal, words and convolution checks in `NeuroTest`. `NeuroTest
+  --radio-live dir` runs the radio, match mode, the solar feed, the weather and the weather radio live.
 - auval for both AUs; ASan fuzz (`NS_FUZZ=1`); the component checks below; every check runs on macOS, Windows and
   Linux in CI on every push.
 - pluginval (Tracktion) can be run on the installed bundles as well:
@@ -233,7 +417,12 @@ Download from the [releases page](https://github.com/femifleming/neurosonde/rele
   `.lv2` folders to `~/.lv2`.
 
 The shared brain lives in the user's application data folder: `~/Library/Application Support/Neurosonde` on the
-Mac, `%APPDATA%\Neurosonde` on Windows, `~/.config/Neurosonde` on Linux (brain.nsb, the journal, memories).
+Mac, `%APPDATA%\Neurosonde` on Windows, `~/.config/Neurosonde` on Linux (brain.nsb, the journal, memories, presets,
+songs, and the radio's and the weather's caches).
+
+**The network**: neurosonde only goes online when asked (the radio, the weather page or maps, the weather radio). It
+then talks to public KiwiSDR receivers, hamqsl.com and NOAA SWPC (space weather), api.weather.gov and Open-Meteo, and
+wxradio.us relays, with a generic user agent and no personal data.
 
 ### build from source
 CMake 3.22+, a C++20 compiler (Xcode command line tools, Visual Studio 2022, or GCC 11+ with the JUCE Linux
@@ -252,17 +441,22 @@ portable matrix product, which tests hold to Accelerate's results (see validatio
 |---|---|
 | ![network](docs/img/network.png) network | ![synthesis](docs/img/synthesis.png) synthesis |
 | ![patch notes](docs/img/patch-notes.png) patch notes | ![corpus](docs/img/corpus.png) corpus |
-| ![space](docs/img/space.png) neurosonde space | ![lab](docs/img/lab.png) lab |
-| ![gain](docs/img/gain.png) gain staging (1.1) | |
+| ![space](docs/img/space.png) neurogrande | ![lab](docs/img/lab.png) lab |
+| ![gain](docs/img/gain.png) gain staging | ![timeline](docs/img/timeline.png) timeline |
+| ![radio](docs/img/radio.png) radio | ![match](docs/img/radio-match.png) the shortwave engine (match) |
+| ![stations](docs/img/radio-stations.png) stations | ![space weather](docs/img/space-weather.png) space weather |
+| ![weather](docs/img/weather.png) weather | |
 
 ## build / test
     cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
     build/NeuroTest_artefacts/Release/NeuroTest --shots shots        # host test + screenshots (own temp brain)
-    build/NeuroSpaceTest_artefacts/Release/NeuroSpaceTest --shots s  # the same for neurosonde space (+ 7th-order bus)
+    build/NeurograndeTest_artefacts/Release/NeurograndeTest --shots s # the same for neurogrande (+ 7th-order bus)
+    build/NeuroTest_artefacts/Release/NeuroTest --radio-live dir     # the radio, match mode, space weather, weather and weather radio, live
     NS_FUZZ=1 build/NeuroTest_artefacts/Release/NeuroTest            # + random rates, blocks, parameters, MIDI (run under ASan too)
     cd build && ctest                                                # the component checks: AnalysisCheck, BrainCheck, CoreCheck,
                                                                      # GradCheck, OfflineCheck, SpatialCheck, StereoCheck, FFTCheck,
-                                                                     # GemmCheck, EngineCheck
+                                                                     # GemmCheck, EngineCheck, WordsCheck, ConvCheck,
+                                                                     # RadioDspCheck, RadioTest, WeatherCheck, WeatherTest
     build/HostCheck_artefacts/Release/HostCheck --soak 300           # validate the installed plug-ins
 
 Look: after Ryoji Ikeda, black and white only: a measuring grid, hairlines, white points and squares, binary
@@ -272,3 +466,11 @@ everything drawn is a measured quantity. Fonts: Inter, IBM Plex Mono (OFL), Sair
 
 ## license
 AGPL-3.0 (see LICENSE), as required by JUCE's open-source license. Fonts: SIL Open Font License (Resources/fonts).
+minimp3 (third_party/minimp3): CC0.
+
+Data and services, with thanks: KiwiSDR (open source) and the volunteers who run the public receivers;
+solar-terrestrial data N0NBH, hamqsl.com; Kp and solar wind NOAA SWPC; National Weather Service (api.weather.gov);
+Open-Meteo.com (CC BY 4.0; air quality: CAMS / Copernicus; geocoding: GeoNames); NOAA Weather Radio relays by
+wxradio.us / NOAAWeatherRadio.org volunteers; station labels from the receivers' own lists and EiBi.
+
+Every feature request over the project, in order: [docs/requests/Neurosonde-Requests.pdf](docs/requests/Neurosonde-Requests.pdf).

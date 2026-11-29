@@ -20,6 +20,7 @@ constexpr int kCond = 32;                              // conditioning (patch no
 constexpr int kGruH = 96;
 constexpr int kSom = 16;                               // 16 x 16 constellation
 constexpr int kSpatial = 24;                           // stereo / spatial features (dsp/Stereo.h)
+constexpr int kRoom = 12;                              // room acoustics of the input (dsp/Room.h)
 // scalar slots inside the feature vector
 enum Scalar { kF0 = kMel + kChroma, kVoicing, kLoud, kCentroid, kSpread, kFlatness, kFlux, kRolloff };
 
@@ -34,6 +35,8 @@ struct Frame
     float voiced = 0;
     std::array<float, kSpatial> spat {};   // standardised spatial features (when the input was stereo)
     float hasSpat = 0;
+    std::array<float, kRoom> room {};      // standardised room features (when the input was present)
+    float hasRoom = 0;
 };
 
 // ---- conditional VAE ---------------------------------------------------------------------------------------------
@@ -234,7 +237,10 @@ struct LatentGRU
     motion) goes with its timbre. Its input is the encoder's latent mean, detached (no gradient flows back), so
     learning space never bends the timbre model. Trained by Gaussian negative log-likelihood, so the variance it
     predicts is its real uncertainty. */
-struct SpatialNet
+/** p(y | z, notes) as a diagonal Gaussian: the spatial network (D = D: how the input's stereo image goes with
+    its timbre) and the room network (D = kRoom: what room the input was in) */
+template <int D>
+struct GaussNet
 {
     static constexpr float kVarFloor = 1e-3f;   // in standardised units: σ ≥ 0.03
     float beta = 0.5f;                          // β-NLL (Seitzer et al. 2022); 0 = plain Gaussian NLL
@@ -242,10 +248,10 @@ struct SpatialNet
     void init (uint32_t seed)
     {
         std::mt19937 rng (seed);
-        h1.init (kZ + kCond, 64, Act::LeakyRelu, rng); h2.init (64, 64, Act::LeakyRelu, rng); out.init (64, 2 * kSpatial, Act::Linear, rng, 0.5f);
+        h1.init (kZ + kCond, 64, Act::LeakyRelu, rng); h2.init (64, 64, Act::LeakyRelu, rng); out.init (64, 2 * D, Act::Linear, rng, 0.5f);
         ps = {}; h1.reg (ps); h2.reg (ps); out.reg (ps);
     }
-    /** zs: [B x kZ], cs: [B x kCond], targets: [B x kSpatial] (standardised). Returns mean NLL per dim. */
+    /** zs: [B x kZ], cs: [B x kCond], targets: [B x D] (standardised). Returns mean NLL per dim. */
     double trainBatch (const Vec& zs, const Vec& cs, const Vec& targets, int B)
     {
         Vec x ((size_t) B * (kZ + kCond));
@@ -257,37 +263,39 @@ struct SpatialNet
         const float* a1 = h1.forward (x.data(), B); Vec A1 (a1, a1 + (size_t) B * 64);
         const float* a2 = h2.forward (A1.data(), B); Vec A2 (a2, a2 + (size_t) B * 64);
         const float* o = out.forward (A2.data(), B);
-        Vec dO ((size_t) B * 2 * kSpatial); double nll = 0; const float k = 1.0f / (float) (B * kSpatial);
+        Vec dO ((size_t) B * 2 * D); double nll = 0; const float k = 1.0f / (float) (B * D);
         for (int r = 0; r < B; ++r)
-            for (int j = 0; j < kSpatial; ++j)
+            for (int j = 0; j < D; ++j)
             {
                 // variance = floor + softplus(raw): smooth, never collapses; β-NLL weights each term by var^β
                 // (detached), which stops the mean from stalling where the data is nearly deterministic
-                const float m = o[(size_t) r * 2 * kSpatial + j], raw = o[(size_t) r * 2 * kSpatial + kSpatial + j];
+                const float m = o[(size_t) r * 2 * D + j], raw = o[(size_t) r * 2 * D + D + j];
                 const float sp = raw > 20 ? raw : std::log1p (std::exp (raw)), sig = 1.0f / (1.0f + std::exp (-raw));
-                const float var = kVarFloor + sp, y = targets[(size_t) r * kSpatial + j], e = y - m;
+                const float var = kVarFloor + sp, y = targets[(size_t) r * D + j], e = y - m;
                 const float w = beta > 0 ? std::pow (var, beta) : 1.0f;
                 nll += 0.5 * (std::log (var) + e * e / var);
-                dO[(size_t) r * 2 * kSpatial + j] = -w * e / var * k;
-                dO[(size_t) r * 2 * kSpatial + kSpatial + j] = w * 0.5f * (1.0f / var - e * e / (var * var)) * sig * k;
+                dO[(size_t) r * 2 * D + j] = -w * e / var * k;
+                dO[(size_t) r * 2 * D + D + j] = w * 0.5f * (1.0f / var - e * e / (var * var)) * sig * k;
             }
         Vec d2 ((size_t) B * 64), d1 ((size_t) B * 64);
         out.backward (dO.data(), d2.data()); h2.backward (d2.data(), d1.data()); h1.backward (d1.data(), nullptr);
-        return nll / (B * kSpatial);
+        return nll / (B * D);
     }
     void infer (const float* z, const float* c, float* mean, float* logvar) const
     {
-        float x[kZ + kCond], a[64], b[64], o[2 * kSpatial];
+        float x[kZ + kCond], a[64], b[64], o[2 * D];
         std::copy (z, z + kZ, x); std::copy (c, c + kCond, x + kZ);
         h1.infer (x, a); h2.infer (a, b); out.infer (b, o);
-        for (int j = 0; j < kSpatial; ++j)
+        for (int j = 0; j < D; ++j)
         {
             mean[j] = o[j];
-            const float raw = o[kSpatial + j];
+            const float raw = o[D + j];
             if (logvar) logvar[j] = std::log (kVarFloor + (raw > 20 ? raw : std::log1p (std::exp (raw))));
         }
     }
 };
+using SpatialNet = GaussNet<kSpatial>;
+using RoomNet = GaussNet<kRoom>;
 
 // ---- echo state network with recursive-least-squares readout (Jaeger 2001) ------------------------------------
 struct EchoState

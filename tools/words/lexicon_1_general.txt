@@ -1,0 +1,490 @@
+# General story vocabulary, grouped by field. Base forms only: the C++ lemmatiser handles
+# plurals, -ing, -ed, -ly, -ness, -er/-est, -y, un-/-less (negation) and irregular verbs.
+
+# ---- light & colour
+light: light bright brightness shine shiny shining beam ray radiant radiance luminous illuminate illumination brilliant lucent daylight sunlight sunbeam sunray flash flashlight headlight spotlight torch candle lantern lit alight aglow gleam glint glimmer shimmer dazzle blaze flare halo aura lumen lux photon highlight luminescent sunny
+dark: dark darkness dim dusk gloom gloomy murky murk dull blackout unlit obscure obscurity shade shady somber sombre dingy tenebrous pitch
+shadow: shadow silhouette shade umbra penumbra eclipse ecplipse overcast silhouetted
+night: night midnight nocturnal nightfall tonight nighttime overnight
+day: day daytime noon midday afternoon today daily weekday holiday
+sun: sun solar sunshine sunrise sundown sunset sunflower
+moon: moon lunar moonlight crescent
+star: star stellar constellation galaxy nebula comet meteor cosmos cosmic astral celestial universe planet orbit satellite astronaut supernova
+glow: glow glowing ember incandescent warmth smolder phosphor luminous afterglow
+sparkle: sparkle glitter glittery twinkle spark sparkling shimmering sequin confetti
+lamp: lamp bulb tungsten halogen led lightbulb chandelier
+neon: neon fluorescent laser hologram screen monitor
+red: red crimson scarlet ruby blush rosy maroon cherry vermilion
+orange: orange amber tangerine peach apricot
+yellow: yellow lemon mustard ochre
+gold: gold golden gilded brass bronze honey
+green: green emerald olive lime jade mint teal verdant
+blue: blue azure cobalt navy indigo cyan turquoise sapphire aqua
+purple: purple violet lavender lilac magenta mauve
+pink: pink rose fuchsia salmon
+white: white ivory pearl snowy blank bleach chalk
+black: black ebony jet charcoal soot coal ink obsidian tar blacken
+grey: grey gray ashen slate gunmetal drab
+silver: silver chrome platinum aluminum aluminium tin mercury
+brown: brown umber sepia tan beige khaki chestnut mahogany walnut hazel
+color: color colour colorful hue tint paint painting pigment dye rainbow palette spectrum prism kaleidoscope saturate vivid
+pale: pale faded pastel washed bleached wan
+transparent: transparent translucent clear sheer plexiglass glassy invisible
+
+# ---- weather
+rain: rain raindrop drizzle shower downpour monsoon rainwater rainfall puddle sprinkle
+storm: storm tempest hurricane typhoon cyclone gale squall thunderstorm tornado whirlwind blizzard turbulence turbulent
+thunder: thunder rumble boom thunderclap roar
+lightning: lightning bolt zap strike flash
+fog: fog mist haze hazy misty murky smog vapor vapour cloudy foggy dew
+cloud: cloud clouds overcast cumulus nimbus fluffy
+wind: wind breeze gust draft draught blow blowing windy whoosh gale airflow
+snow: snow snowflake frost frosty sleet flurry winter
+ice: ice icy frozen freeze glacier icicle crystalline arctic polar
+cold: cold chill chilly cool freezing frigid wintry shiver
+heat: heat hot warm warmth summer humid sweat swelter boiling tropical sultry tepid lukewarm
+weather: weather climate season forecast radar
+dry: dry arid parched dusty dried thirst thirsty drought sunwashed
+damp: damp moist humid soggy dewy clammy soak soaked drench dank
+fire: fire flame blaze inferno bonfire campfire ember spark ignite lighter match flare pyre firework
+smoke: smoke smoky smoking ash ashes soot fume cigarette cigar incense vapor exhaust
+burn: burn burnt scorch singe sear char roast fry fried grill toast bake
+air: air atmosphere aether ether oxygen sky breath airy
+gravity: gravity weight pull gravitational
+
+# ---- water
+water: water aqua liquid fluid splash splashing ripple droplet hydro hydrophone aquatic underwater waterway waterlogged watery
+sea: sea ocean tide tidal marine maritime coast coastline shore surf seaside harbor harbour port bay gulf saltwater lagoon reef
+river: river stream creek brook canal current rapids waterfall falls riverbank spillway estuary delta tributary
+pond: pond lake lagoon marsh swamp bog puddle reservoir well fountain
+flood: flood deluge overflow torrent inundate surge flooded
+drip: drip drop dribble trickle leak droplet drippy seep ooze
+bubble: bubble fizz foam froth bubbly boil boiling simmer effervescent
+wave: wave waves undulate undulation ripple oscillate oscillation oscillator sine swell tide wavy wavelength waveform
+swim: swim swimmer dive diver diving float paddle wade bathe bath
+drown: drown drowning submerge submerged sunk sinking suffocate asphyxiate choke smother
+steam: steam steamy vapor sauna kettle mist
+drain: drain sewer sewage gutter culvert drainage plumbing
+pipe: pipe tube duct conduit hose channel vent pipeline
+wash: wash rinse laundry clean cleanse scrub shower
+oil: oil grease petrol gasoline gas fuel lubricant
+slime: slime slimy goo gooey mucus ooze gel jelly
+sludge: sludge mud muddy muck mire swampy silt
+
+# ---- materials
+metal: metal metallic iron tin lead zinc nickel alloy foil wire metalwork
+steel: steel sheet rivet girder beam rebar
+copper: copper brass bronze solder
+rust: rust rusty corrode corrosion tarnish patina decay
+glass: glass glassy pane lens windshield windowpane bottle jar mirror plexiglass
+crystal: crystal crystalline quartz diamond gem gemstone prism jewel facet
+shatter: shatter shattered smash splinter crack fracture
+wood: wood wooden timber lumber plank plywood oak pine maple birch walnut mulberry rosewood bamboo bark log branch twig stick woodwork woodworker carpenter
+stone: stone rock pebble boulder marble granite slate cliff cave cavern mineral fossil
+concrete: concrete cement asphalt pavement slab tarmac
+brick: brick tile tiles mortar masonry
+sand: sand sandy dune gravel grit sandstorm
+dust: dust dusty powder ash lint particle mote
+dirt: dirt soil mud clay dirt earth compost grime filth dirty
+salt: salt salty mineral sugar
+plastic: plastic vinyl acrylic polymer resin nylon synthetic
+paper: paper cardboard page sheet card parchment envelope newspaper notebook origami tissue
+fabric: fabric cloth cotton wool linen velvet denim blanket towel curtain rug carpet duvet sheet quilt textile clothes clothing shirt dress coat jacket sweater scarf glove sock shoe boot suit
+silk: silk satin lace chiffon feather
+soft: soft softly gentle tender delicate supple pliant cushion pillow mellow
+plush: plush furry fluffy fuzzy stuffed teddy cuddly fur
+rubber: rubber elastic bouncy bounce
+foam: foam sponge spongy
+chemical: chemical acid alkali bleach solvent chemistry
+toxic: toxic poison poisonous venom venomous pollution polluted radioactive contaminate
+
+# ---- architecture & places
+architecture: architecture architectural building structure facade column pillar arch dome vault beam pavilion tower spire monument construction infrastructure frame framework
+vast: vast huge enormous immense giant gigantic colossal massive endless boundless infinite infinity expanse expansive sprawling monumental spacious cavernous
+cathedral: cathedral church chapel temple shrine basilica abbey monastery mosque synagogue altar nave cloister sanctuary presbyterian
+hall: hall auditorium arena stadium theater theatre gymnasium gym ballroom lobby atrium venue
+corridor: corridor hallway passage passageway aisle gallery colonnade alley alleyway lane
+tunnel: tunnel shaft burrow mine subway underpass culvert cave catacomb
+room: room chamber interior inside indoors studio space
+small_room: closet cupboard booth cubicle nook cell alcove pod cabin hut shed
+home: home house apartment flat dwelling household homely cottage residence domestic hearth
+bed: bed pillow mattress blanket sheets bunk cot crib hammock couch sofa nap
+window: window windowpane skylight porthole pane glazing
+door: door doorway gate gateway entrance exit threshold portal hatch
+wall: wall partition barrier fence panel
+floor: floor ground deck boards platform
+ceiling: ceiling roof rafter canopy
+stairs: stair stairs staircase stairway steps ladder escalator
+elevator: elevator lift
+warehouse: warehouse factory depot hangar plant
+industrial: industrial industry factory mill refinery smokestack foundry machinery
+city: city town urban metropolis metropolitan downtown suburb neighborhood neighbourhood village civic municipal
+street: street road avenue boulevard sidewalk pavement highway freeway crossroad intersection corner block alley
+traffic: traffic congestion jam honk siren
+forest: forest woods woodland jungle grove thicket wilderness wild rainforest
+tree: tree trees oak pine willow palm cedar birch trunk canopy branch bough
+garden: garden park yard lawn meadow field orchard greenhouse farm
+mountain: mountain hill hilltop peak summit ridge cliff alp highland range volcano
+valley: valley ravine gorge canyon basin hollow glen dale
+desert: desert dune wasteland barren badlands
+beach: beach shore seashore coast sand surf
+pool: pool hot tub tub bath jacuzzi
+empty: empty emptiness vacant hollow deserted abandoned bare nothing nobody nowhere absence
+void: void vacuum nothingness blank oblivion
+abyss: abyss chasm pit depths bottomless crevasse
+sky: sky skies heavens skyline horizon firmament overhead aerial
+space: space outer cosmos spaceship rocket orbit
+earth: earth world land globe planet terrain landscape
+ground: ground floor soil earth base foundation bottom
+underground: underground subterranean beneath below buried bury sewer bunker crypt
+basement: basement cellar vault dungeon
+attic: attic loft garret
+sacred: sacred holy divine spiritual blessed bless prayer pray worship hymn psalm chant mantra choir angel god goddess deity reverent
+ritual: ritual ceremony rite ceremonial offering incantation spell
+club: club nightclub rave disco dancefloor
+party: party celebration festival fest fiesta gathering popup
+school: school class classroom lesson student teacher university college campus academy lecture
+office: office desk cubicle meeting paperwork bureaucracy administration
+work: work job labor labour task duty shift career employment workday
+shop: shop store market mall boutique stall shack
+food: food meal lunch dinner breakfast snack feast bread soup cake pie candy sweets chocolate fruit apple steak pork chicken noodle ramen waffle donut burger sandwich
+drink: drink beer wine vodka whiskey coffee tea juice cocktail booze liquor cola slushy brew
+hotel: hotel motel inn hostel resort
+bathroom: bathroom toilet sink shower bathtub lavatory
+station: station terminal platform depot stop airport harbor dock
+museum: museum gallery exhibition exhibit collection memorial
+archive: archive library database catalogue catalog record repository
+maze: maze labyrinth puzzle riddle
+bridge: bridge span arch viaduct
+cabin: cabin cottage hut lodge shack chalet
+place: place site location spot area region zone territory
+box: box crate container case chest drawer trunk enclosure cabinet
+furniture: furniture chair table desk shelf bench stool couch recliner seat
+
+# ---- travel
+train: train railway railroad locomotive tram metro subway carriage
+car: car truck van bus taxi cab vehicle motor cruiser jeep automobile motorcycle bike bicycle
+ship: ship boat ferry yacht sail sailboat canoe raft vessel submarine
+flight: flight airplane plane jet aircraft helicopter airport takeoff
+travel: travel journey trip voyage expedition tour roam wander quest pilgrimage odyssey commute route destination traverse
+
+# ---- body
+body: body bodily torso limb belly stomach shoulder chest back arm leg knee hip muscle figure
+flesh: flesh meat tissue organ gut
+head: head skull brain forehead
+face: face facial cheek chin lip lips expression gaze glance freckle
+eye: eye eyes eyelid pupil iris tear tears blink stare squint vision
+hand: hand hands finger fingertip palm thumb fist grip grab grasp wrist
+foot: foot feet toe heel step footstep stomp tread
+heart: heart heartbeat pulse
+blood: blood bleed bloody vein artery wound
+breath: breath breathe breathing inhale exhale sigh gasp pant lung lungs
+skin: skin flesh membrane hide pore
+bone: bone bones skeleton spine rib ribs skull
+mouth: mouth tongue throat teeth tooth jaw lips
+ear: ear ears eardrum hearing deaf
+hair: hair beard fur whisker
+pain: pain hurt ache wound injury sore sting bruise sick illness
+nerve: nerve nervous jitter twitch tingle
+smell: smell scent odor odour aroma stink fragrance perfume
+taste: taste flavor flavour bitter savory
+sweet: sweet sugary syrup honey candy
+spicy: spicy pepper chili ginger
+
+# ---- people
+person: person people human man woman guy girl boy lady gentleman stranger individual figure character citizen
+child: child kid baby infant toddler youth young boy girl teen
+family: family mother mom mum father dad parent brother sister son daughter cousin aunt uncle grandma grandpa grandmother grandfather wife husband
+friend: friend buddy companion partner mate lover neighbor neighbour ally
+crowd: crowd mob audience throng horde masses public gang team group
+name: name nickname title
+community: community collective commune cooperative coop society tribe
+communicate: communicate message letter email mail phone text call
+
+# ---- animals & plants
+bird: bird birds wing feather crow raven hawk robin dove sparrow owl gull pigeon eagle swallow
+insect: insect bee bees wasp swarm ant fly flies cicada cricket moth beetle mosquito locust hive bug
+animal: animal beast dog cat horse cow pig deer fox wolf bear rabbit mouse rat sheep goat pet
+fish: fish fishes eel shark squid octopus jellyfish shell coral pufferfish gill fin
+frog: frog toad tadpole salamander lizard snake reptile
+creature: creature monster beast alien demon zombie
+whale: whale dolphin seal
+flower: flower blossom petal rose lily tulip daisy orchid bouquet floral waterlily pollen
+moss: moss lichen fern mushroom fungus mold
+leaf: leaf leaves foliage frond
+root: root roots rhizome stem seed
+grass: grass reed weed hay straw lawn
+vine: vine ivy creeper tendril
+
+# ---- sound
+sound: sound sonic audio audible acoustic acoustics hear auditory sonority
+listen: listen listening listener overhear attend
+loud: loud loudness deafening blaring blast booming thunderous roaring noisy amplified
+quiet: quiet quietly hush hushed muted mute soft faint calmly
+silence: silence silent soundless noiseless
+whisper: whisper murmur mumble mutter rustle hiss
+scream: scream shriek yell shout cry wail howl screech roar
+voice: voice vocal vox utterance
+sing: sing singer singing choir chorus hum lullaby aria serenade chant
+speech: speech speak spoken word language lecture dialogue
+talk: talk chat conversation gossip discuss
+echo: echo echoes reverberate reflection reflect
+resonance: resonance resonant resonate ringing overtone sympathetic
+reverb: reverb reverberation decay tail
+bell: bell bells chime gong carillon glockenspiel tolling chiming
+drum: drum drums drummer tabla djembe snare kick tom timpani bongo
+percussion: percussion percussive clap knock tap stomp rattle shaker cymbal
+rhythm: rhythm rhythmic groove syncopation polyrhythm meter tempo
+beat: beat beats bpm downbeat breakbeat
+string: string strings sitar violin viola cello harp zither lute koto banjo mandolin tanpura
+guitar: guitar ukulele pluck strum
+bowed: bow bowed fiddle cello
+drone: drone droning sustain sustained pedal
+horn: horn trumpet trombone tuba saxophone brass bugle siren
+speaker: speaker loudspeaker subwoofer tweeter woofer amp amplifier monitor soundsystem
+bass: bass sub subbass bassline boom thump
+treble: treble tweeter hiss sibilance
+frequency: frequency frequencies hertz hz khz megahertz
+spectrum: spectrum spectral bandwidth band
+tone: tone tonal timbre pitch note sinewave
+harmony: harmony harmonic harmonics consonance chord harmonize
+noise: noise noisy noises hiss
+static: static interference stochastic
+crackle: crackle crackling crunch pop popping fizz sizzle
+hum: hum humming buzz buzzing drone whir whirr
+ring: ring ringing tinnitus
+click: click clicking tick ticking tap
+synth: synth synthesizer modular eurorack oscillator sequencer keyboard
+music: music musical musician concert gig band orchestra album
+dance: dance dancer dancing sway twirl
+song: song tune ballad anthem
+melody: melody melodic motif phrase
+chord: chord arpeggio arpeggiate
+tape: tape cassette reel
+record: record vinyl turntable gramophone phonograph recording
+sample: sample sampling sampler snippet
+grain: grain granular grainy particle
+loop: loop looping loops looped
+radio: radio broadcast transmission transmitter antenna wireless shortwave
+signal: signal transmit transmitter frequency beacon
+amplify: amplify amplification amplifier gain boost
+spatial: spatial ambisonic ambisonics surround immersive quadraphonic multichannel omnidirectional
+ambience: ambience ambient atmosphere soundscape
+experimental: experimental
+filter: filter eq equalizer
+delay: delay latency
+pitch: pitch pitched
+
+# ---- tech & machine
+electric: electric electrical electricity voltage current spark wire wiring cable battery charge
+circuit: circuit circuitry chip board pcb transistor resistor capacitor inductor solder
+computer: computer laptop desktop server cpu processor terminal keyboard software hardware
+digital: digital binary pixel byte bit online internet web website virtual cyber
+data: data information file files database
+network: network web neural net grid mesh
+code: code coding program programming algorithm script syntax
+glitch: glitch glitchy error bug malfunction stutter skip skipping
+broken: broken break breaking crack cracked shatter torn damaged ruin ruined wreck fragment
+machine: machine machinery mechanism mechanical apparatus device gadget contraption gear cog
+engine: engine motor turbine generator piston
+robot: robot robotic android cyborg automaton droid
+tool: tool hammer drill wrench screwdriver shovel axe knife scissors blade
+saw: chainsaw jigsaw sawblade
+wheel: wheel wheels tire tyre gear axle turntable
+spin: spin spinning rotate rotation revolve twirl whirl
+spiral: spiral helix vortex whirlpool swirl coil
+circle: circle round ring orb sphere ball disc disk
+cycle: cycle cyclical period periodic season
+repeat: repeat repetition again repeated echo recur recurring
+pattern: pattern grid sequence motif tessellation
+order: order orderly organized organise organize structure symmetry symmetric neat tidy aligned
+chaos: chaos chaotic mess messy disorder turmoil havoc frenzy pandemonium anarchy
+random: random randomness chance stochastic arbitrary dice lottery
+complex: complex complicated intricate elaborate tangled
+simple: simple plain minimal minimalism bare basic
+measure: measure measurement calculate calculation metric math mathematics number count
+science: science scientific lab laboratory experiment physics research
+money: money cash coin price cost rent pay payment bank dollar
+system: system systems
+technical: technical technique technology tech engineering engineer
+academic: academic academia thesis professor
+generic: generic normal ordinary usual typical standard mundane
+control: control controller knob fader switch button lever
+energy: energy energetic vigor
+power: power powerful strength strong force mighty
+weapon: weapon gun rifle sword knife bomb
+fight: fight battle war combat struggle brawl
+kill: kill murder slay
+game: game play match sport
+toy: toy doll puppet
+story: story tale narrative myth legend fable
+word: word words letter sentence poem poetry verse
+book: book novel journal diary notebook page
+picture: picture photo photograph drawing sketch portrait
+image: image vision imagery
+video: video film movie cinema screen
+camera: camera lens shutter
+shape: shape form figure outline
+geometry: geometry geometric triangle square cube polygon
+line: line stripe streak thread
+dot: dot point speck spot
+edge: edge border rim brink verge
+surface: surface plane sheet membrane
+object: object thing item artifact
+
+# ---- time
+memory: memory memories remember recall reminisce nostalgia nostalgic recollection souvenir
+past: past history yesterday former previously ago before
+old: old aged elderly vintage antique worn weathered retro
+ancient: ancient primeval primordial prehistoric archaic eternal
+new: new fresh novel modern young
+future: future tomorrow futuristic upcoming
+time: time clock hour minute second watch calendar timeline
+moment: moment instant
+long: long lengthy prolonged extended endless
+short: short brief quick momentary
+continuous: continuous continual constant steady unbroken seamless
+eternal: eternal forever everlasting timeless infinite
+morning: morning dawn sunrise daybreak
+evening: evening twilight dusk sunset
+sudden: sudden suddenly abrupt instantly
+slow: slow slowly sluggish languid leisurely lazy gradual
+fast: fast quick quickly rapid swift speed speedy hasty hurry brisk
+begin: begin beginning start origin birth genesis dawn
+end: end ending finish final finale conclusion
+
+# ---- motion
+still: still stillness motionless frozen stationary idle
+calm: calm peace peaceful serene tranquil placid gentle relaxed
+stuck: stuck trapped jammed caught
+stop: stop halt pause cease
+wait: wait waiting linger
+move: move motion movement moving shift
+walk: walk stroll wander stride step march hike
+run: run runner sprint dash race chase
+rush: rush hurry hustle scramble stampede
+fly: fly flying fluttering flutter soar glide hover
+float: float floating hover levitate
+drift: drift drifting meander
+fall: fall falling plunge plummet tumble topple drop collapse
+sink: sink sinking descend submerge
+rise: rise rising ascend ascent lift elevate soar
+climb: climb climbing scale
+jump: jump leap hop skip bounce
+push: push shove press thrust
+pull: pull drag tug haul
+shake: shake tremble quake shiver shudder wobble rattle
+vibrate: vibrate vibration buzz quiver
+crash: crash collide collision smash slam bang
+explode: explode explosion burst blast detonate erupt
+violence: violence violent brutal savage
+cut: cut slice chop snip trim
+stretch: stretch elongate extend
+flow: flow flowing stream pour cascade glide
+touch: touch caress stroke brush pat
+hold: hold embrace hug cradle
+leave: leave depart exit escape vanish
+return: return revisit back homecoming
+change: change shift alter vary evolve
+transform: transform morphing metamorphosis mutate
+search: search seek explore wander hunt quest
+connect: connect connection link join bond
+separate: separate split divide detach
+open: open unfold
+close: close near nearby intimate beside
+shut: shut closed lock locked seal
+far: far distant distance faraway remote afar
+
+# ---- size & texture
+big: big large huge great grand
+small: small tiny little miniature minuscule micro petite wee
+tall: tall towering lofty
+deep: deep depth profound
+high: high height upper top above overhead
+low: low lower bottom beneath under below
+narrow: narrow tight cramped thin slender
+full: full filled complete crowded packed
+thick: thick dense heavy viscous
+thin: thin sparse slim slender
+many: many numerous countless multiple several plenty hundreds thousands millions
+few: few scarce rare sparse
+layer: layer layers stratum
+stack: stack pile heap tower
+merge: merge blend fuse mix mingle
+print: print imprint stamp trace
+mirror: mirror reflection reflect symmetric
+hollow: hollow empty cavity
+smooth: smooth sleek glossy polished slick
+rough: rough coarse jagged gritty grainy bumpy uneven
+sharp: sharp pointed piercing keen
+harsh: harsh abrasive grating strident
+sticky: sticky gummy tacky
+heavy: heavy weight weighty massive dense
+weightless: weightless light airy buoyant
+fragile: fragile brittle delicate flimsy
+clean: clean pristine spotless pure
+clear: clear clarity crisp lucid
+blur: blur blurry blurred hazy smear smudge
+distort: distort distortion warp bend twist
+
+# ---- feeling
+joy: joy happy happiness glad delight cheerful bliss elated euphoria ecstatic
+fun: fun funny playful silly laugh laughter giggle joke
+love: love lover beloved adore romance romantic affection kiss
+sad: sad sadness sorrow unhappy melancholy blue gloomy depressed depression tear cry weep
+grief: grief grieve mourn mourning loss bereavement
+longing: longing yearning nostalgia homesick miss wistful
+fear: fear afraid scared terror horror dread panic anxious anxiety nervous fright
+creepy: creepy eerie spooky uncanny ominous sinister haunted haunt
+anger: anger angry rage fury furious mad hate hatred
+annoy: annoy annoying irritate frustrate frustration
+comfort: comfort comfortable cozy cosy snug safe safety
+relief: relief relieve release relax
+strange: strange unusual odd peculiar unfamiliar bizarre
+surreal: surreal surrealism dreamlike absurd uncanny
+magic: magic magical spell enchanted wizard witch sorcery
+wonder: wonder awe amazing marvel wondrous
+bore: bore boring dull tedious monotonous
+desire: desire want wish crave lust
+excite: excite excited exciting thrill thrilling
+shame: shame embarrass embarrassed guilt
+lonely: lonely alone solitary isolated solitude
+nihil: nihilism nihilist despair hopeless
+hope: hope hopeful optimism optimistic
+good: good nice great fine lovely pleasant awesome wonderful excellent beautiful
+bad: bad terrible awful horrible poor nasty
+weird: weird odd strange
+crazy: crazy insane wild mad madness frantic
+stupid: stupid dumb silly idiot
+important: important essential crucial vital significant
+interest: interest interesting curious curiosity
+
+# ---- dream, mind, spirit
+dream: dream dreams dreaming dreamy daydream reverie fantasy imagine imagination
+sleep: sleep sleepy asleep slumber doze nap drowsy rest
+wake: wake awake waking awaken
+trance: trance hypnotic hypnosis meditation meditate
+limbo: limbo purgatory between liminal
+spirit: spirit soul spiritual ethereal psyche
+ghost: ghost phantom specter spectre spirit apparition haunt
+death: death dead corpse grave funeral tomb
+heaven: heaven paradise eden nirvana
+hell: hell inferno underworld
+simulate: simulate simulation virtual artificial
+real: real reality actual true truth
+conscious: conscious consciousness aware awareness
+lucid: lucid clarity
+mind: mind brain mental psyche
+think: think thought ponder wonder consider
+idea: idea concept notion
+know: know knowledge understand
+learn: learn study research
+see: see sight view watch witness
+look: look gaze stare observe
+find: find discover discovery
+lose: lose lost loss
+feel: feel feeling emotion sense sensation
+want: want wish
+need: need require
+try: try attempt
+decide: decide decision choose choice

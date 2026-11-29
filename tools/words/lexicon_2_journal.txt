@@ -1,0 +1,317 @@
+# Words from the author's log and dream journal that the general lists miss,
+# plus the word lists of fields that are verbs. Per-word syntax: word=field/field/tag+.3
+
+# ---- field word lists (verbs and everyday words)
+nature: nature natural ecology ecological environment wilderness biome organism
+grow: grow growth sprout swell develop evolve flourish
+bloom: bloom blossom flourish unfurl
+quality: quality fidelity
+balance: balance equilibrium even
+happen: happen occur occurrence event
+bring: bring carry deliver fetch
+come: come arrive approach enter
+morph: morph morphing
+presence: presence present
+art: art artist artwork arts artistic exhibition
+design: design designer redesign
+build: build builder construct construction assemble fabricate fabrication craft
+create: create creation creative creator invent generate generative generation produce
+break: break breakdown
+fix: fix repair mend restore
+teach: teach teacher tutor educate lesson
+play: play player playful
+perform: perform performance performer act
+show: show display demonstrate demonstration exhibit present presentation
+give: give gift offer provide share
+take: take grab seize
+help: help assist support aid
+live: live alive life living lifetime exist existence survive
+die: die death dying
+eat: eat eating dine feast chew swallow
+brand: brand
+wide: wide width broad widen breadth spread expand panorama panoramic lateral
+wet: wet
+damp: wet
+throw: throw toss hurl fling
+hit: hit strike punch smack slap knock
+flat: flat level even plain
+swing: swing sway pendulum
+steal: steal rob thief
+stand: stand stood upright
+sit: sit seat sat
+read: read reader
+write: write writer writing
+draw: draw drawing sketch
+drive: drive driving
+heal: heal healing health medicine cure remedy therapy
+process: process procedure method
+precision: precision precise accurate exact careful meticulous detail
+increase: increase boost raise amplify
+decrease: decrease reduce reduction lower diminish
+together: together collective shared mutual
+same: same similar identical equal
+middle: middle center centre central mid midst
+piece: piece part portion fragment chunk bit
+hide: hide hidden conceal secret
+perceive: perceive perception perceptual perceptible notice
+special: special unique rare
+up: up upward upwards upstairs above
+down: down downward downwards downstairs
+around: around about surround surrounding
+through: through throughout via
+always: always forever constantly
+now: now currently present
+free: free freedom liberty
+left: left
+right: right
+autonomy: autonomy autonomous autopilot automatic
+input: input
+
+# ---- journal words, A-Z (names -> name, places -> place, brands -> brand + what they are)
+abandon=empty/lonely abandonment=empty/lonely abnormal=strange aboard=ship abrasion=harsh/rough absolute=full/clear
+abstract=art/think accent=voice/speech acceptable=good*.5 access=door/open accident=sudden/broken accumulate=many/stack accumulation=many/stack
+achieve=good/rise acn=technical/spatial*.4 activate=energy/electric activation=energy/electric active=energy/move
+adapt=change add=many/stack additional=many/layer address=speech/place adirondack=place/mountain/forest adjust=control/change adsr=synth/time
+aesthetic=art/design affect=feel/change afford=money african=place/rhythm afrosonic=sound/rhythm/place/spirit
+after=end*.5/past*.5 afterthought=think/past afterward=past*.5/end*.5 against=push*.5/fight*.4 aggressive=anger/loud agriculture=nature/garden
+aid=help aim=search/sharp*.5 alaska=place/cold/ice alchemist=magic/transform/fire alchemy=magic/transform/fire
+ alien=creature/strange/space align=order alignment=order all=full*.5 allow=open*.5/relief*.5 almighty=sacred/power
+already=past*.5 altec=brand/speaker/old amis=place amount=many*.5/measure*.5 amsterdam=place/water/city
+analysis=measure/science anchor=heavy/still/ground androgynous=human/strange/blur anechoic=silence/dry/small_room angle=geometry/edge
+animate=move/video/live animation=video/move anime=video/fun/child answer=know/speech anytime=time*.5 apart=separate aperture=window/open/light
+apocalypse=death/explode/end/fear apparent=see*.5/strange*.3 appear=see/begin/ghost*.3 appropriate=good*.5/order*.5 april=time/new
+arbrasson=string/wood/bowed archetype=ancient/shape arrangement=order/pattern/layer array=many/pattern/spatial
+article=word/book articulation=sharp/speech/clear ask=speech/want aspect=shape*.5/see*.5 ass=body/fun assistant=help/person
+associate=connect association=connect/community assume=think asymmetry=chaos/strange asymmetric=chaos/strange athens=place/ancient
+attach=connect/hold attack=fight/sharp/sudden/loud attitude=feel/person avoid=leave/far*.5 await=wait away=far
+axial=line/spin*.3 axis=line/spin*.3 azimuth=spatial/circle
+baffle=speaker/wood/box bag=fabric/box balloon=air/rubber/float/fun banana=food/yellow/fun bar=drink/club/rhythm/steel*.5
+ bartender=drink/person basketball=game/rubber/jump bat=animal/night bean=food/small become=change/transform*.5
+befriend=friend behave=person/order*.5 behavior=person/pattern behind=shadow*.5/past*.5 believe=hope/spirit*.5/think*.5 belgium=place
+belong=home/community belt=machine/circle*.5/fabric*.5 benefit=good/help beyond=far/vast/spirit*.3 bi=layer*.5/separate*.5
+biennial=time/museum/art bin=box/bass bio=live/word biome=nature/place/forest blabber=talk/chaos/weird bode=future/fear*.3 bookmark=book/memory
+borrow=take/memory*.3 boston=place/city bother=annoy buy=money/shop broadband=noise/spectrum/wide brussels=place/city
+buchla=synth/brand/old buckle=broken/distort*.5 buffer=data/stuck/glitch*.5 buffreak=glitch/broken bull=animal/heavy bully=fight/anger/child
+bun=food bunch=many businessman=money/person/office bustle=city/crowd/fast butter=food/soft/warm/smooth ca=click*.6
+cackle=fun/scream*.5/crackle*.5 cacophony=noise/chaos/loud/crowd cactus=desert/sharp/organic calculator=measure/computer california=place/sun/beach
+campground=place/forest/fire*.3 cancel=stop/end/broken*.3 capability=power*.5/know*.5 cap=circuit/fabric*.3 capture=hold/camera/record
+careful=calm/precision casio=brand/synth/digital/toy cast=light*.5/shadow*.5/throw catalytic=chemical/engine/transform catch=hold/hand
+centraal=station/place certain=know/clear*.5 check=look/measure chunk=crash*.5/heavy*.5 churros=food/sweet
+cinematic=video/vast/dream cit=place/school civilization=city/ancient/community claw=sharp/animal/rough cluster=many/crowd*.5
+co=community*.5 cockpit=car/flight/control coherence=order/merge/clear coherent=order/merge/clear cohesive=merge/order cohiba=brand/smoke/wood/box
+cohort=community/crowd coincidence=random/strange/memory collaboration=together/community/create collage=picture/many/art/sample
+columbia=place/school com=digital comb=resonance/repeat combination=merge/many/complex combine=merge/together combo=merge
+command=control/speech/code comment=speech/word commission=work/money common=generic/community communicator=communicate/drum*.5
+compensate=balance/fix compose=music/create/order composition=music/create/order compositional=music/create/order compress=dense/heavy/narrow
+compression=dense/heavy/narrow computational=computer/measure cone=geometry/speaker/traffic*.5 configuration=pattern/order/system confirm=know/clear
+ consistency=continuous/order consistent=continuous/order consist=many*.5/full*.5 constrain=narrow/stuck/control
+constraint=narrow/stuck/control consumption=eat/money/energy*.3 contact=touch/connect contain=box/hold contemporary=new/art content=full/data/joy*.3
+context=place/think continue=continuous contour=shape/line/surface contrast=separate/sharp*.5 contribute=give/help conventional=generic/order
+convert=transform converter=transform/machine/electric convince=speech/think convolution=reverb/merge/measure cop=person/control/fear*.3
+copy=repeat/print/paper cornish=place/ancient*.5 corp=archive*.5/body*.5 correction=fix/measure costco=shop/vast/brand course=school/line*.3
+court=place/game*.5 courtyard=garden/place/open cover=fabric/shut*.4/close*.3 coverage=wide/full*.5 crane=machine/tall/heavy creak=wood/rough/old/door*.3
+cream=food/soft/white/smooth critic=speech/sharp*.3 critique=speech/sharp*.3 cross=line/connect crossover=filter/separate crosswired=connect/electric/chaos
+ culture=community/art cuprobrassum=copper/glass/light curate=museum/order
+curve=smooth/circle*.5 custom=create cutout=cut/shape
+danbury=place daxophone=wood/string/bowed/strange date=time/day debian=computer/brand
+decorate=art/color definite=clear/know deliver=give/move demand=need/tension demo=sample/music demystify=clear/know
+deodorant=smell/clean depend=need/connect deploy=build/move deployment=build/move describe=speech/word detector=measure/machine/listen
+ diagrammatic=geometry/line/order diaper=fabric/child diaphragm=skin/speaker/breath*.5 difference=separate/change
+different=change/separate*.5 difficult=tension/complex difficulty=tension/complex diffuse=blur/wide digest=eat/slow*.3 dig=dirt/underground/hand*.3
+dillon=place dipole=speaker/separate direct=line/clear/close directivity=line/speaker/narrow*.3 disaster=crash/death/chaos discipline=order/control
+discrete=separate/dot/digital*.3 disperse=wide/fog*.3/spatial*.5 dispersion=wide/fog*.3/spatial*.5 dissolve=blur/merge/water*.3
+distinctive=clear/strange*.5 distribute=wide/many/spatial distribution=spatial/many district=city/place diy=build/hand dj=club/music/record
+doable=good*.5/simple*.5 documantarianiacariumness=archive/weird document=archive/paper/record documentation=archive/record dogevox=synth/voice/animal*.5
+domain=place/space*.3 dominate=power/loud doubt=fear*.5/think*.5 dough=soft/food/stretch dramatic=loud/sudden/vast*.3 driver=speaker/machine/car*.4
+drunk=drink/blur/chaos*.5 dsp=computer/filter/code dub=bass/echo/delay dublin=place dump=fall/box*.3 dumpster=box/dirt/metal*.5 dusseldorf=place/city dutch=place
+dynamic=change/energy/loud*.4 dynamics=change/loud
+eachother=together/friend*.5 east=far*.4/place*.3/side+.3 eastover=place economic=money/measure economical=money/simple educational=school/learn
+educator=school/person effect=transform*.5/sound*.5/filter*.5 effective=good/power*.5 efficiency=power*.5/order*.5 effort=work/push/tension*.3
+electro=electric/synth electronic=electric/synth/digital electronics=electric/synth/circuit element=nature/chemical*.3 elemental=nature/fire*.3/water*.3/earth*.3/air*.3
+elementary=simple/school embark=leave/travel/ship*.3 embed=hold/hide*.5/deep*.3 emerge=begin/rise empire=power/city/tall/old
+encapsulate=box/hold/close enclose=box/shut/small_room encode=code/data endurance=long/pain*.3/continuous*.5 engrave=print/metal/cut
+enough=full*.4 entail=need/connect*.3 entire=full entity=creature/spirit/ghost*.3 entry=door/begin
+ephemeral=short/ghost/fragile equipment=machine/tool/speaker*.3 era=time/past esoterica=magic/strange/archive essness=whisper*.5/smooth*.5
+estate=home/vast*.5/ancient*.5 evangelist=sacred/speech evenly=balance/smooth eventual=end*.5/time*.5 evolution=grow/transform/slow*.3
+examine=look/measure example=show excel=good/rise excess=full/many/loud*.4 excessive=full/many/loud*.4 execute=work/control expect=wait/think
+expense=money experience=feel/live/memory*.3 explain=speech/clear/know exponential=rise/grow/measure*.3 export=leave/data express=speech/feel/fast*.3
+extension=stretch/long external=far*.5/open*.5 extract=pull/take/cut*.3 extreme=far/tension/loud*.5 extrude=push/shape/stretch
+facilitate=help/open*.3 facility=architecture/office/industrial*.5 fade=quiet/far/blur failure=broken/sad*.5/fall*.5 familiar=home/memory/close*.4
+fan=wind/spin/machine fancy=sparkle*.5/gold*.4/good*.4 fat=thick/body/heavy*.5 fate=future/spirit/death*.3 fault=broken/bad
+favorite=love/good feature=show/shape*.3 feed=eat/give/repeat*.3 fi=quality/speaker*.5
+fiber=line/fabric/light*.3 fictional=dream/story financial=money/office fill=full fir=filter/measure/tree*.2 first=begin
+fit=good*.4/close*.3/shape*.3 flap=fly/fabric/wind flaw=broken/bad flick=fast/click/touch flinch=fear/sudden/shake flux=flow/change/electric*.3
+foafx=code/spatial/filter focus=clear/dot*.5/narrow*.5 fold=shape/close*.3/layer*.3 follow=walk/connect forget=lose/past*.5/fog*.3
+format=shape/data/order fort=architecture/stone/fight*.3 forth=move forward=move/fast*.3/far*.3 fostex=brand/speaker frankfurt=place/city
+frank=clear/speech/real freefall=fall/fly/weightless front=close*.5/face*.3 ft=measure/tall*.3 function=machine/work/order
+functional=machine/work/order functionality=machine/work/order
+gaffer=tape/sticky gap=empty/silence*.3/separate*.4 garage=car/home/warehouse*.4 gene=organic/grow/memory genelec=brand/speaker
+genre=music/pattern*.3 georgetown=place georgia=place/heat*.3 german=place gesture=hand/move/human gettysburg=place/past/fight*.3
+gliss=flow/rise/smooth go=move gonzo=crazy/chaos/fun graphic=picture/shape/bright*.3 gratitude=love/joy/sacred*.4 greece=place/sea/ancient/sun*.3
+ guess=think/random*.3 handle=hand/hold/control hang=hold/heavy*.4/still*.4 hard=stone/tension*.5
+harvest=take/garden haven=home/calm hello=speech/friend/joy*.3 hex=magic/geometry hf=treble lf=bass
+hi=friend*.4/high*.4 hifi=speaker/clear/listen hoarder=many/chaos*.5/stack*.5 hole=empty/abyss*.4 homage=memory/love*.5/sacred*.3
+homemade=home/build/hand honest=real/clear hood=car/fabric/shut*.3 hook=hold/sharp/connect hoqs=brand/speaker/horn
+hornresp=speaker/computer/horn host=home/community html=code/digital hudson=place/river hybrid=merge/complex
+immerse=spatial/deep/water*.3 immersive=spatial/deep impact=crash/heavy/loud impedance=electric/measure impend=future/fear
+implementation=build/work/code*.3 impossible=surreal/vast*.3 improve=good/rise/fix inaugural=begin/new/sacred*.3 incidental=random/small/sudden*.3
+include=hold/connect incredible=wonder/vast independent=free/separate indigenous=ancient/nature/community/ritual*.3 inevitable=future/end*.5/heavy*.3
+inherent=deep/real initial=begin insecure=fear/fragile stable=still/order/calm instance=moment/sample instruction=word/order/teach
+instrument=music/tool*.4 insulation=foam/quiet/warm*.4 instagram=digital/picture/brand integrate=merge/connect integration=merge/connect
+integrity=order/clear/power*.3 intelligibility=clear/speech intend=want/decide intention=want/decide intentional=want/decide interact=connect/touch/play
+interaction=connect/touch/play intermodulation=distort/merge/frequency interpret=think/speech introduce=begin/show/speech*.3 investigate=search/look/science
+invite=open/friend/come ion=electric/chemical iowa=place ip=network/digital iphone=communicate/computer irregular=chaos/broken*.3 issue=tension/broken*.3
+iteration=repeat/change/new*.3 jackhammer=machine/loud/rhythm/tool jack=connect/circuit/name*.3 jamaica=place/bass*.4/sun*.4
+jamaican=place/bass*.4/sun*.4 january=time/cold*.5/snow*.3 february=time/cold*.5/snow*.3 march=walk/time/rhythm*.3 june=time/heat*.5/sun*.3
+july=time/heat*.5/sun*.3 august=time/heat*.5/sun*.3 september=time/evening*.3 october=time/evening/cold*.3 november=time/cold*.4/evening*.3
+december=time/cold*.5/snow*.4 japan=place/far japanese=place/far javascript=code jazz=music/chord/chaos*.3 jbl=brand/speaker
+keep=hold/continuous*.4 key=door*.4/tool*.3/chord*.5 keyhole=door/small/dot keypad=computer/control/hand kfc=food/brand kit=box/tool/build
+la=place/sun*.5/city*.5 lay=still/bed*.3/hold*.3 lie=still/bed*.5/sleep*.3 last=end later=future*.5/slow*.3 lateral=wide/spatial*.4
+layout=order/geometry lean=push*.4/fall*.3/thin*.3 least=small/few legendary=ancient/story/good*.4 length=long level=measure/loud*.3/floor*.3
+lil=small limit=edge/stuck/narrow lineage=past/family/line linear=line/order/simple linux=computer/code list=word/order/many*.3
+livecoding=code/live/music load=heavy/full/box*.3 local=close/home/community*.4 locate=place/find
+lounge=drink*.5/calm/furniture*.5 luck=magic*.5/joy*.4/random*.4 luggage=box/travel/heavy*.3 ma=place*.5/family*.3 mac=computer/brand
+magazine=book/paper/picture magician=magic/person magnet=metal/pull/electric main=important/big*.3 maintain=hold/fix/continuous*.3
+major=chord/joy/big*.3 malnourished=thin/sad*.4/empty*.3 manage=control/office management=office/control/order manhattan=place/city/tall
+manipulate=hand/change/control*.4 mark=print/name*.4/dot*.3 marshmallow=food/sweet/soft/white
+material=object/shape*.3 materiality=object/shape*.3 matrix=network/pattern/digital*.4 max=full/high*.5 mean=think/word*.4 media=video/data/communicate
+medibot=robot/heal medicine=heal/chemical*.3 melt=heat/flow/soft meet=connect/friend/come metabolism=body/transform/energy
+mere=small*.5/simple*.5 mg=car/brand microscopic=small/science midrange=speaker/middle/warm*.3 midbass=bass/middle midband=middle/frequency
+midterm=school/time/middle midway=middle/line midi=synth/code/control/data mile=far/long/measure*.3 mimic=mirror/repeat/print*.4
+minor=chord/sad/small*.3 mit=school/science miter=cut/wood/geometry moan=voice/sad/pain/drone*.3 modal=resonance/modal+.5 model=shape/simulate/pattern
+mode=pattern/change modify=change/transform modo=change/synth*.3 module=synth/box/circuit*.4 monk=sacred/sing/drone mono=narrow/simple/close*.3
+monolith=stone/vast/tall/heavy/ancient monolithic=stone/vast/tall/heavy/ancient month=time/long*.3 moog=synth/brand/old*.3
+moshassuck=place/river mt=synth*.4 mul=many/repeat*.5 multi=many/layer multimedia=video/many/art mystery=strange/shadow/magic*.4
+naked=skin/open*.4/fragile*.3 necessity=need neocities=digital/city/old*.3 nerd=person/computer*.5/school*.4 netherlands=place/water/flat
+next=future*.4/close*.4 nightlurker=night/creature/fear/ghost nitro=chemical/cold*.4/energy*.4 noble=good/gold*.4/ancient*.3
+node=dot/network/connect nose=smell/face notice=see/clear*.5 noticeable=see/clear*.5 nowadays=new/club*.5 nowies=club/name ny=city/place
+nyc=city/place obsess=desire/repeat/tension obvious=clear/see occupy=full/home*.3 octahedral=geometry/spatial/crystal*.4
+off=far*.4/stop*.3/leave*.3 offline=computer/stop*.4/still*.3 offload=leave*.5/relief*.5 often=repeat/many*.3 ohm=electric/measure
+olneyville=place op=work*.5 operate=machine/control/work opinion=think/speech opportunity=open/hope/door*.3 oppose=fight/push/separate
+optic=light/glass/eye optical=light/glass/eye optimal=good/precision optimize=fix/good/precision orca=whale*.5/code/synth*.5 orient=line/spin*.3/far*.3
+out=open*.5/far*.5 outcome=end output=loud*.4/give/speaker*.3 outside=open/far*.5/sky*.3 over=high*.4/repeat*.3/end*.3 overlap=merge/layer
+populate=many/crowd/city pa=speaker/loud pace=walk/rhythm*.4/fast*.3 pack=box/full/many package=box packet=data/small pad=soft/flower*.3/floor*.3
+paradigm=idea/pattern parallel=line/together/separate*.3 parameter=control/measure parasite=insect/creature/fear*.3
+part=piece participant=person/community particular=clear/precision passerby=person/walk/far*.3 passive=still/quiet*.4 patch=synth/connect/fabric*.3
+path=line/travel/walk*.5 pawtucket=place pdf=paper/digital/book peavy=brand/speaker pelt=throw/rain*.4/plush*.3 spend=time/money*.3/lose*.3
+perfect=good/precision/clean*.4 permanent=eternal/continuous/stone*.3 perspective=see/think/far*.3/geometry*.3 peruse=look/read/slow*.3
+perversion=distort/strange/desire*.4 phase=cycle/change/swirl*.4 philosophy=think/idea/sacred*.3 physical=body/heavy*.3/real pick=hand/take/decide*.3
+pill=heal/small/chemical*.3 pioneer=new/travel*.4/brand*.4 planar=surface/tool/wood*.4 plate=metal/surface/reverb*.5/scanned+.3 please=joy/calm*.3/give*.3
+pleasure=joy/love*.4/warm*.3 poet=word/art/dream*.3 pole=metal/tall/line pony=animal/small/fun popcorn=food/crackle/fun position=place/spatial/still*.3
+positive=joy/good/bright*.3 post=communicate/word potential=future/power/hope*.3 pound=drum/heavy/crash*.4 practice=repeat/learn/play
+prefer=want/love*.3/decide*.3 preference=want/love*.3/decide*.3 prep=begin/work*.4 prepare=begin/work/build*.3 preserve=hold/old/memory
+primary=begin/important principal=important/school/person principle=order/idea private=close/quiet/hide*.3 probe=search/science/dot*.4
+problem=tension/broken*.4 problematic=tension/broken*.4 progress=move/grow/rise project=work/create promise=hope/speech/love*.3
+prompt=speech/begin/fast*.3 propagate=wide/grow/flow*.4 propagation=wide/grow/flow*.4 proper=order/good propose=speech/idea
+providence=sacred*.5 pry=pull/open/tool*.4 psf=measure/heavy purpose=idea/want/order pursuit=search/run*.5/desire*.4 put=hold*.4/place*.3
+putty=soft/sticky/stretch qt=shop/drink*.4 quantize=order/digital/measure/pattern queer=strange/love/human/color*.3 rack=stack/metal/machine*.4
+radial=circle/spatial radiate=glow/light/wide/heat*.3 raga=drone/melody/sacred/string*.5 raid=data/stack/fight*.3 reach=touch*.5/far*.5/rise*.3
+react=change/sudden/feel ready=begin/calm*.3 readymade=object/art/new realm=place/dream*.4/sacred*.3/vast*.3 reason=think/order/know
+ recent=new/past*.4/memory*.3 recognize=know/see/memory recommend=speech/good/help reference=book/measure/know*.3 ref=book*.4/measure*.3
+reflex=fast/echo*.4/speaker*.3 reggae=music/bass/rhythm/sun*.3 register=office/word/order registration=office/word/order rehearse=repeat/play
+relabi=rhythm/drift/random*.4 relate=connect relation=connect relative=connect/family*.3 rem=sleep/dream/fast*.3 remain=still/hold/continuous*.3
+render=create/computer/picture rendition=perform*.5/repeat*.3 reorient=change/spin represent=show/picture/image representation=show/picture/image
+reproduce=repeat/grow*.3 rescue=help/hold/run*.3 resident=home/person/community residency=home/art resist=push/fight/stuck
+resistance=push/fight/stuck resolve=fix/end/calm respond=speech/echo/change*.4 response=speech/echo/change*.4 restaurant=food/drink/shop
+result=end retain=hold/memory reveal=show/open/light*.3 ri=place rich=full/gold*.4/warm*.4 ride=car/move/flight*.3
+ripole=speaker/bass/separate*.3 rip=break/cut/fast*.3 steal=steal rob=steal/fear/fight roll=spin/move*.4/circle*.4
+rolloff=filter/fall*.4/quiet*.3 rolz=synth/circle*.3 rom=data/memory/computer roomeqwizard=computer/measure/room/magic*.3 rope=line/hold/pull/fabric*.3
+rot=death*.4/sludge*.4/old*.4 rotterdam=place/city/sea roulette=random/spin/game royal=gold/power/sacred*.3 rss=data/digital/word
+rsync=data/connect/code rummage=search/hand/chaos rv=car/home/travel sac=office*.4/space*.4 sacrifice=sacred/death/give salsa=dance/food/spicy/rhythm
+samurai=fight/weapon/ancient/person saturday=day/party*.4 sauce=food/wet*.3/sweet*.3 savannah=place/heat*.4/grass*.4
+save=hold/help/memory saw=see/saw sawn=cut/saw scan=search/line/scanned+.6 scene=place/picture scrap=broken*.5/small*.4/dirt*.3
+scratch=rough/cut/noise*.4 screw=tool/metal/spin sculpture=shape/stone/art sculptural=shape/stone/art sd=data*.4 secret=hide/whisper*.4/magic*.3
+section=piece/separate*.3 seem=see*.5/dream*.3/strange*.2 segment=cut/piece/separate segregate=separate/fight/sad semester=school/time
+send=give/leave/communicate sentient=mind/live/spirit*.4 serge=synth/name*.4/old*.3 series=pattern/many*.4 serious=heavy/important/calm*.3
+session=time/work*.4/music*.4 set=order*.4/hold*.3 settle=still/calm/home setup=build/order sex=body/love/desire shallow=thin/water*.5/high*.3
+share=give/community/together sharpie=line/black*.4/sharp*.3 sheen=glow/silk/light*.3 shit=bad/dirt/smell*.4 shock=electric/sudden/fear/crash*.3
+shoot=weapon/fast/explode*.3 shush=whisper/quiet sid=synth/name*.4 side=edge*.5/separate*.3 sidrassi=synth/name/wood*.3 sift=sand/search/grain
+silicon=circuit/glass*.4/sand*.3 situation=place/happen/moment*.3 size=big*.5/measure*.5 skill=know/hand/precision
+skittle=sweet/color/food sleepover=sleep/friend/party*.3 slew=flow/slow/smooth*.4 smack=hit/crash/loud smile=joy/face/warm*.3 smithsonian=museum/name
+sn=spatial*.3/code*.3 soccer=game/run/foot social=community/talk/party*.3 solemn=sacred/sad*.5/calm*.4
+solve=fix/know/clear sonify=sound/data sonification=sound/data/transform source=begin/river*.3 south=place/heat*.4 southern=place/heat*.4
+speakeasy=drink/hide/old*.3 specific=clear/precision/narrow*.3 specify=precision/clear spectacle=show/wonder/loud*.3/light*.3 speculate=think/idea/future
+spl=loud/measure spring=new/bloom/rubber*.4 srate=digital/time/sample*.4 ssd=data/computer/fast*.3 stage=show/perform/floor
+stasis=still/continuous/static*.3 state=mind*.4/place*.4/still*.3 stay=still/wait/home*.3 stereo=spatial/speaker/separate*.3
+stress=tension/heavy/pain*.3 strip=line/cut/thin stroopwaffel=food/sweet style=art/shape/pattern succeed=good/joy/rise*.3 success=good/joy/rise*.3
+suffer=pain/sad sufficient=full*.5/good*.3 suggest=speech/idea/whisper*.3 supperware=plastic/box/food*.3 suppose=think/idea suppress=quiet/hold/shut
+sure=know/clear/calm*.3 surprise=sudden/wonder/fear*.3 suspend=hold/float/still swear=speech/anger*.5 symbol=word/picture/magic*.3
+symphony=music/harmony/vast*.4/string*.3 synthesis=synth/merge*.3 target=dot/narrow/search tb=data/big*.3 techno=club/beat/machine/repeat*.4
+televangelist=speech/sacred/video*.4 tell=speech/story temp=short*.5/time*.3 temporal=time/memory*.3 tend=want*.4/help*.3 term=word/time/end*.3
+test=measure/try/science texture=surface/rough*.5/timbre+.4 thank=love*.5/joy*.5/give*.3 thursday=day/time ticket=paper/money/travel*.3
+tie=connect/hold toa=brand/speaker/horn toggle=control/glitch*.4/repeat*.4 togo=pattern/rhythm/repeat*.4 ton=heavy/many/measure*.3
+topology=geometry/shape/network torrington=place total=full totem=sacred/tall/wood/stack*.3 track=song/record*.4/line*.4 tradeoff=balance/money*.3
+tragic=grief/death*.4/sad trajectory=line/flight/move transducer=speaker/transform/electric transfer=move/give/data*.3 transient=short/sudden/click*.4
+transition=change/move/transform trap=stuck/fear*.4/box*.3 trash=dirt/broken*.4/empty*.3 waste=dirt/empty*.5 treat=heal/fix*.4/quiet*.3
+treatment=heal/fix*.4/quiet*.3 trebuchet=machine/swing/throw/ancient*.4 tremolo=vibrate/cycle/pulse*.4 triangular=geometry/sharp*.3 trick=magic/fun*.5/strange*.4
+ trouble=tension/chaos*.4/bad*.4 trust=calm/friend*.5/love*.3 turn=spin*.6/change*.5 tutorial=teach/video/learn
+tv=video/static*.3 twink=person/child*.4/thin*.3 young=child*.5/new undergrad=school/child*.3/learn underneath=low/underground*.5 underwhelm=bore/quiet*.3/sad*.3
+unit=box/machine update=new/change/computer upload=data/rise/give value=gold*.4/measure/good*.3 variance=change/random/chaos*.3
+velcro=sticky/fabric/hold vertical=tall/rise/line vertex=geometry/dot/edge*.3 vibe=feel/ambience visit=come/travel/friend*.3 visual=see/picture/light*.3
+vile=bad/toxic/dirt*.4 volume=loud/full*.4/spatial*.3 volumetric=spatial/full/cloud*.3 warfare=fight/violence/weapon*.4 wav=sound/data/sample
+wayback=past/archive wear=fabric/old*.3 weave=fabric/connect/pattern/swirl*.3 weiner=food/fun*.3 welcome=open/friend/joy*.4 weld=metal/fire*.5/connect
+wh=glitch*.4/fear*.3 whole=full wiki=archive/digital/word williamsburg=place/city wise=know/old/calm
+wrap=hold/spiral*.4/fabric*.4 year=time/long*.4/cycle*.3 zinger=food/spicy zip=fast/shut*.4/line*.3
+stain=dirt/color*.4/memory*.3 pen=line/word stain=dirt/color*.4/memory*.3
+
+# ---- typos and spellings in the journals
+acousitc -> acoustic
+algoritms -> algorithm
+beautuful beauti -> beautiful
+breh -> breath
+cacophany -> cacophony
+collectionn -> collection
+cuppoards -> cupboard
+feburary feb -> february
+jan -> january
+oct -> october
+ghasping -> gasp
+gus -> gun
+hight -> height
+lili -> lily
+mag -> magazine
+memoria -> memory
+mgmt -> manage
+mid mids -> middle
+mimicking -> mimic
+mptyness -> empty
+nightlirkers nightlirker -> nightlurker
+opportuniy -> opportunity
+presbytarian -> presbyterian
+releif -> relief
+sause -> sauce
+scrip -> script
+sesh sessioins -> session
+simular -> similar
+thrugh -> through
+vidoes -> video
+voise -> voice
+practise -> practice
+pent -> spend
+diyers -> diy
+recognition -> recognize
+ax -> axe
+stability -> stable
+medibots -> medibot
+arbrassons -> arbrasson
+centre -> center
+
+# ---- last sweep
+ tallulah=place/river*.4 eminance=brand/bass/speaker account=data/story*.3 acousmonium=speaker/spatial/vast
+american=place barn=wood/home/garden*.5 beep=click/signal/high*.3 compare=measure/think comparison=measure/think coupling=connect/together dj=club/music/record
+duck=bird/water/toy*.3 glue=sticky/hold op=work*.5 pathway=line/travel pushpin=sharp/small/metal readability=clear/read
+became -> become
+djs -> dj
+ops -> op
+orbit=star/spin/circle revolve=spin/circle
+
+# ---- words the lemmatiser misread (review pass)
+cater=food/party busy=fast/crowd/tension dashboard=car/control/light*.3 early=begin/morning*.3/past*.3 droop=fall/soft/sad*.3 loose=free/shake*.3/soft*.3
+question=think/speech/search*.3 matter=object/important*.3 inspire=idea/joy/breath*.3 inspiration=idea/joy/breath*.3 install=build/place installation=build/place/art*.3
+impulse=sudden/hit/click*.4 ingrain=deep/memory/hold displace=move/push disguise=hide/change site=place realize=know/real/clear*.3
+bluetooth=digital/signal/speaker*.3 department=office/place transport=travel/car*.3/train*.3 review=look/think/word*.3 prevent=stop/hold*.3 classic=old/good/music*.3
+ideal=good/precision*.3 refine=precision/clean*.4 refinement=precision/clean*.4 replace=change/new*.3 version=repeat*.4/new*.4 define=clear/precision
+definition=clear/precision apply=touch*.4/work*.4 application=work/computer*.4 soon=future/fast*.3 country=place/nature/wide*.3
+logic=order/think/code*.3 remind=memory/think hippy=person/joy*.3/flower*.3 organic=nature/body*.3 dense=thick tension=tension human=person flyer=paper/picture
+ notice=see/clear*.5 notation=word/order/music*.3 note=tone/word*.4 office=office
+mansion=home/vast/old portable=small/move care=help/love*.3/calm*.3 microphone=listen/ear*.3/speaker*.3

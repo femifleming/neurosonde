@@ -52,6 +52,7 @@ int main()
     double refRms = 0;
     for (int m = 0; m < (int) Mode::Count; ++m)
     {
+        if (m == (int) Mode::Shortwave) continue;   // an outside source: checked on its own below
         auto synth = std::make_unique<Synth>();
         synth->prepare (sr, hop, &corpus);
         synth->matchLevels = std::getenv ("NS_RAW") == nullptr;
@@ -154,13 +155,95 @@ int main()
         const int L = t.latency(); float err = 0;
         for (size_t i = (size_t) L; i < x.size(); ++i) err = std::max (err, std::abs (x[i] - x0[i - (size_t) L]));
         CHECK (err == 0.0f, "transparent below the ceiling, delayed by exactly %d samples (%.2f ms): max difference %.1e", L, 1000.0 * L / sr, err);
-        // 96 kHz, 64 channels (Neurosonde Space)
+        // 96 kHz, 64 channels (Neurogrande)
         Limiter big; big.prepare (96000, 64);
         std::vector<std::vector<float>> bufs (64, std::vector<float> (9600));
         std::vector<float*> ptr; for (auto& v : bufs) { for (auto& s2 : v) s2 = nd (rng) * 3; ptr.push_back (v.data()); }
         big.process (ptr.data(), 64, 9600, 1.0f, Limiter::Clean);
         pk = 0; for (auto& v : bufs) for (float s2 : v) pk = std::max (pk, std::abs (s2));
         CHECK (pk <= 1.0f && big.latency() > 100, "64 channels at 96 kHz, linked: peak %.4f, look-ahead %d samples", pk, big.latency());
+    }
+    // ---- the shortwave engine plays its outside source, once per segment however many layers read it
+    {
+        const float sr = 48000; const int n = 480;
+        Synth syn; Corpus corpus2; syn.prepare (sr, n, &corpus2); syn.matchLevels = false;
+        for (int l = 0; l < Synth::kLayers; ++l) syn.layers[(size_t) l].on = false;
+        syn.layers[0] = { (int) Mode::Shortwave, true, 1, 0, 0.0f };
+        Control c; c.loud = -20; syn.setControl (c);
+        std::vector<float> src (n * 4), L (n), R (n), out;
+        for (int i = 0; i < n * 4; ++i) src[(size_t) i] = 0.3f * std::sin (i * 0.05f);
+        for (int b = 0; b < 40; ++b)
+        {
+            syn.shortwave.setSource (src.data() + (b % 4) * n, nullptr, n);
+            std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+            syn.render (L.data(), R.data(), n / 2, Combine::Stack, 0); syn.render (L.data() + n / 2, R.data() + n / 2, n / 2, Combine::Stack, 0);   // two segments
+            if (b >= 30) out.insert (out.end(), L.begin(), L.end());
+        }
+        float err = 0; for (size_t i = 0; i < out.size(); ++i) err = std::max (err, std::abs (out[i] - src[(size_t) (i % (size_t) (n * 4))] * 0.5f * std::sqrt (2.0f)) );
+        float pk = 0; for (float v : out) pk = std::max (pk, std::abs (v));
+        CHECK (pk > 0.1f && std::isfinite (pk), "shortwave engine: plays its source (peak %.3f)", pk);
+        // two layers on the shortwave engine read the same samples (the source advances once per segment)
+        Synth s2; s2.prepare (sr, n, &corpus2); s2.matchLevels = false;
+        for (int l = 0; l < Synth::kLayers; ++l) s2.layers[(size_t) l].on = false;
+        s2.layers[0] = { (int) Mode::Shortwave, true, 1, 0, 0.0f }; s2.layers[1] = { (int) Mode::Shortwave, true, 1, 0, 0.0f };
+        s2.setControl (c);
+        std::vector<float> a1 (n), a2 (n), b1 (n), b2 (n);
+        float worst = 0;
+        for (int b = 0; b < 20; ++b)
+        {
+            syn.shortwave.setSource (src.data(), nullptr, n); s2.shortwave.setSource (src.data(), nullptr, n);
+            std::fill (a1.begin(), a1.end(), 0.0f); std::fill (a2.begin(), a2.end(), 0.0f); std::fill (b1.begin(), b1.end(), 0.0f); std::fill (b2.begin(), b2.end(), 0.0f);
+            syn.render (a1.data(), a2.data(), n, Combine::Stack, 0); s2.render (b1.data(), b2.data(), n, Combine::Stack, 0);
+            if (b > 10)
+            {
+                double xy = 0, xx = 0, yy = 0;
+                for (int i = 0; i < n; ++i) { xy += (double) a1[(size_t) i] * b1[(size_t) i]; xx += (double) a1[(size_t) i] * a1[(size_t) i]; yy += (double) b1[(size_t) i] * b1[(size_t) i]; }
+                worst = std::max (worst, (float) (1.0 - xy / std::sqrt (xx * yy + 1e-30)));
+            }
+        }
+        CHECK (worst < 1e-4f, "shortwave engine: two layers read the same samples (1 - correlation %.2e)", worst);
+        // nothing to play: silent
+        syn.shortwave.setSource (nullptr, nullptr, 0); std::fill (L.begin(), L.end(), 0.0f);
+        for (int b = 0; b < 5; ++b) syn.render (L.data(), R.data(), n, Combine::Stack, 0);
+        pk = 0; for (float v : L) pk = std::max (pk, std::abs (v));
+        CHECK (pk == 0.0f, "shortwave engine: no source, silence");
+        (void) err;
+    }
+    // ---- the ear tones track the input's pitch: the difference tone the primaries make sits on it (or an interval off it)
+    {
+        const float sr = 48000;
+        auto settle = [&] (EarToneEngine& e, const Control& c, int ms)
+        { std::vector<float> l (480), r (480); for (int k = 0; k < ms / 10; ++k) { e.setControl (c, 0.4f); std::fill (l.begin(), l.end(), 0.0f); std::fill (r.begin(), r.end(), 0.0f); e.render (l.data(), r.data(), 480); } };
+        EarToneEngine e; e.prepare (sr);
+        Control c; c.loud = -20; c.f0 = 500; c.earMode = 1; c.earGlideMs = 20;
+        bool ok = true; float worst = 0;
+        for (float hz : { 110.0f, 196.0f, 261.6f, 440.0f, 880.0f })
+        {
+            c.earF0 = hz; c.earInterval = 0; settle (e, c, 300);
+            const float cents = std::abs (1200 * std::log2 (e.differenceTone() / std::min (hz, 1200.0f)));
+            worst = std::max (worst, cents); ok = ok && cents < 2;
+        }
+        CHECK (ok, "ear tones track the input: difference tone within %.2f cents of 110 / 196 / 262 / 440 / 880 Hz (ignoring the pitch source's 500 Hz)", worst);
+        c.earF0 = 200; c.earInterval = 3; settle (e, c, 300);
+        CHECK (std::abs (e.differenceTone() - 300) < 0.5f, "interval: a fifth above 200 Hz -> %.2f Hz", e.differenceTone());
+        c.earInterval = 1; settle (e, c, 300);
+        CHECK (std::abs (e.differenceTone() - 100) < 0.5f, "interval: an octave below 200 Hz -> %.2f Hz", e.differenceTone());
+        // glide: 40 ms vs 400 ms after a jump 200 -> 400 Hz, measured 50 ms in
+        auto after = [&] (float glideMs)
+        {
+            EarToneEngine g; g.prepare (sr); Control k = c; k.earInterval = 0; k.earGlideMs = glideMs; k.earF0 = 200; settle (g, k, 2000);
+            k.earF0 = 400; settle (g, k, 50); return g.differenceTone();
+        };
+        const float fast = after (10), slow = after (400);
+        CHECK (fast > 390 && slow < 300, "glide: 50 ms after a jump to 400 Hz, 10 ms glide is at %.1f Hz, 400 ms glide at %.1f Hz", fast, slow);
+        // nothing to track: silent
+        c.earF0 = 0; c.earInterval = 0; settle (e, c, 400);
+        std::vector<float> l (4800), r (4800); e.setControl (c, 0.4f); e.render (l.data(), r.data(), 4800);
+        float pk = 0; for (float v : l) pk = std::max (pk, std::abs (v));
+        CHECK (pk < 1e-3f, "tracking with no pitch to track: silent (peak %.5f)", pk);
+        // "follow the pitch source" still follows f0
+        c.earMode = 0; c.f0 = 330; c.earF0 = 100; settle (e, c, 400);
+        CHECK (std::abs (e.differenceTone() - 330) < 0.5f, "pitch source mode follows the control's f0: %.2f Hz", e.differenceTone());
     }
     std::printf (fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;

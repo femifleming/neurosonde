@@ -103,14 +103,16 @@ struct FeedItem
     bool learn = true;       // false: only observed, not learned (frozen / below gate)
     float spat[kSpatial] {}; // raw spatial features
     bool hasSpat = false;    // the input was stereo (and not silent)
+    float room[kRoom] {};    // raw room features (dsp/Room.h)
+    bool hasRoom = false;    // the room analysis has something to say (input present, decays measured)
 };
 
 /** everything the audio side needs to run the network, copied from the trainer */
 struct Snapshot
 {
-    VAE vae; LatentGRU gru; EchoState esn; SOM som; SpatialNet spatial;
-    RunningNorm feat, noise, spat;
-    uint64_t steps = 0, frames = 0, spatSteps = 0;
+    VAE vae; LatentGRU gru; EchoState esn; SOM som; SpatialNet spatial; RoomNet room;
+    RunningNorm feat, noise, spat, roomN;
+    uint64_t steps = 0, frames = 0, spatSteps = 0, roomSteps = 0;
 };
 
 struct Stats
@@ -124,6 +126,7 @@ struct Stats
     std::array<std::atomic<float>, 16> unitVar {};   // Cov_x E_q[z_u] per latent dimension (Burda et al. 2016)
     float evTrainHist[128] {}, evValHist[128] {}; std::atomic<int> evalPos { 0 };   // the same eval-mode loss on both sets
     std::atomic<int> lastBmu { -1 }, replaySize { 0 }, merges { 0 };
+    std::atomic<uint64_t> roomFrames { 0 }, roomSteps { 0 }; std::atomic<float> roomNll { 0 };
     std::atomic<bool> sleeping { false };
     // loss history for the UI (written by the trainer, read approximately by the UI)
     static constexpr int kHist = 256;
@@ -616,7 +619,7 @@ private:
     void initModels (uint32_t seed)
     {
         vae.init (seed); gru.init (seed + 1); esn.init (seed + 2); som.init (seed + 3); spatial.init (seed + 4);
-        featNorm.init (kFeat); noiseNorm.init (kNoise); spatNorm.init (kSpatial);
+        featNorm.init (kFeat); noiseNorm.init (kNoise); spatNorm.init (kSpatial); roomNorm.init (kRoom); roomNet.init (seed + 5); optR = {}; optR.lr = 1e-3f; roomSteps = 0; stats.roomSteps = 0; stats.roomFrames = 0;
         optV = {}; optG = {}; optG.lr = 5e-4f; optS = {}; optS.lr = 1e-3f; spatSteps = 0;
         replay.init (20000); seqs.init (400); held.init (512); heldCount = 0;
         vaeSteps = gruSteps = frames = 0;
@@ -683,6 +686,7 @@ private:
         std::copy (it.cond, it.cond + kCond, f.cond.begin());
         f.voiced = it.voiced;
         if (it.hasSpat) { spatNorm.apply (it.spat, f.spat.data()); for (auto& v : f.spat) v = std::clamp (v, -6.0f, 6.0f); f.hasSpat = 1; }
+        if (it.hasRoom) { roomNorm.apply (it.room, f.room.data()); for (auto& v : f.room) v = std::clamp (v, -6.0f, 6.0f); f.hasRoom = 1; }
         for (auto& v : f.x) v = std::clamp (v, -6.0f, 6.0f);
         for (auto& v : f.noise) v = std::clamp (v, -6.0f, 6.0f);
         return f;
@@ -740,6 +744,12 @@ private:
             spatNorm.update (it.spat); spatNorm.apply (it.spat, f.spat.data());
             for (auto& v : f.spat) v = std::clamp (v, -6.0f, 6.0f);
             f.hasSpat = 1; stats.spatFrames++;
+        }
+        if (it.hasRoom)
+        {
+            roomNorm.update (it.room); roomNorm.apply (it.room, f.room.data());
+            for (auto& v : f.room) v = std::clamp (v, -6.0f, 6.0f);
+            f.hasRoom = 1; stats.roomFrames++;
         }
         for (auto& v : f.x) v = std::clamp (v, -6.0f, 6.0f);
         for (auto& v : f.noise) v = std::clamp (v, -6.0f, 6.0f);
@@ -861,6 +871,33 @@ private:
                 else { spatial.init (91); optS.reset (spatial.ps); }
             }
         }
+        // room network on replayed frames, every 2nd step (what room the input was in, from the same latent)
+        if (vaeSteps % 2 == 1 && stats.roomFrames.load() > 64)
+        {
+            Vec zs, cs, ts; int B = 0;
+            for (int tries = 0; tries < 160 && B < 32; ++tries)
+            {
+                const Frame& f = (tries % 2 == 0 && have > 0) ? recent[(size_t) (rng() % have)] : replay.sample();
+                if (f.hasRoom <= 0) continue;
+                float mu[kZ]; vae.encode (f.x.data(), f.cond.data(), mu);
+                zs.insert (zs.end(), mu, mu + kZ); cs.insert (cs.end(), f.cond.begin(), f.cond.end()); ts.insert (ts.end(), f.room.begin(), f.room.end());
+                ++B;
+            }
+            if (B >= 8)
+            {
+                optR.lr = 1e-3f * p;
+                roomNet.ps.zeroGrad();
+                const double nll = roomNet.trainBatch (zs, cs, ts, B);
+                const double gnR = optR.step (roomNet.ps);
+                if (roomNet.ps.finite())
+                {
+                    ++roomSteps; stats.roomSteps = roomSteps; stats.roomNll = (float) (stats.roomNll * 0.97 + 0.03 * nll);
+                    std::lock_guard<std::mutex> ll (lab.m);
+                    if (roomSteps % 10 == 0) lab.line ("room #%06llu  B%d frames, z detached  β-nll %.4f  |g| %.3f", (unsigned long long) roomSteps, B, nll, gnR);
+                }
+                else { roomNet.init (93); optR.reset (roomNet.ps); }
+            }
+        }
         // GRU on replayed sequences, every 4th step
         if (vaeSteps % 4 == 0 && seqs.items.size() >= 8)
         {
@@ -921,6 +958,9 @@ private:
         s.spatial = spatial; s.spat = spatNorm; s.spatSteps = spatSteps;
         for (Dense* d : { &s.spatial.h1, &s.spatial.h2, &s.spatial.out }) { d->X.clear(); d->Y.clear(); }
         s.spatial.ps = {};
+        s.room = roomNet; s.roomN = roomNorm; s.roomSteps = roomSteps;
+        for (Dense* d : { &s.room.h1, &s.room.h2, &s.room.out }) { d->X.clear(); d->Y.clear(); }
+        s.room.ps = {};
         // drop training caches from the copy (inference uses infer()/step())
         for (Dense* d : { &s.vae.e1, &s.vae.e2, &s.vae.eh, &s.vae.d1, &s.vae.d2, &s.vae.dout, &s.vae.fe.map, &s.vae.fd.map, &s.gru.head })
             { d->X.clear(); d->Y.clear(); }
@@ -930,7 +970,7 @@ private:
     }
 
     // ---- persistence ------------------------------------------------------------------------------------------
-    struct Blob { Vec vae, gru, wout, esnW, esnWin, som, hits, fm, fv, nm, nv, spat, sm, sv; double fc = 0, nc = 0, sc = 0; uint64_t steps = 0, gsteps = 0, frames = 0, ssteps = 0; };
+    struct Blob { Vec vae, gru, wout, esnW, esnWin, som, hits, fm, fv, nm, nv, spat, sm, sv, room, rm, rv; double fc = 0, nc = 0, sc = 0, rc = 0; uint64_t steps = 0, gsteps = 0, frames = 0, ssteps = 0, rsteps = 0; bool hasRoom = false; };
     void toBlob (Blob& b)
     {
         vae.ps.copyWeightsTo (b.vae); gru.ps.copyWeightsTo (b.gru);
@@ -938,6 +978,7 @@ private:
         b.fm = featNorm.mean; b.fv = featNorm.var; b.nm = noiseNorm.mean; b.nv = noiseNorm.var;
         b.fc = featNorm.count; b.nc = noiseNorm.count; b.steps = vaeSteps; b.gsteps = gruSteps; b.frames = frames;
         spatial.ps.copyWeightsTo (b.spat); b.sm = spatNorm.mean; b.sv = spatNorm.var; b.sc = spatNorm.count; b.ssteps = spatSteps;
+        roomNet.ps.copyWeightsTo (b.room); b.rm = roomNorm.mean; b.rv = roomNorm.var; b.rc = roomNorm.count; b.rsteps = roomSteps; b.hasRoom = true;
     }
     void fromBlob (const Blob& b)
     {
@@ -947,6 +988,7 @@ private:
         featNorm.mean = b.fm; featNorm.var = b.fv; noiseNorm.mean = b.nm; noiseNorm.var = b.nv;
         featNorm.count = b.fc; noiseNorm.count = b.nc; vaeSteps = b.steps; gruSteps = b.gsteps; frames = b.frames;
         spatial.ps.setWeightsFrom (b.spat); spatNorm.mean = b.sm; spatNorm.var = b.sv; spatNorm.count = b.sc; spatSteps = b.ssteps; stats.spatSteps = spatSteps;
+        if (b.hasRoom) { roomNet.ps.setWeightsFrom (b.room); roomNorm.mean = b.rm; roomNorm.var = b.rv; roomNorm.count = b.rc; roomSteps = b.rsteps; stats.roomSteps = roomSteps; }
         stats.vaeSteps = vaeSteps; stats.gruSteps = gruSteps; stats.framesLearned = frames;
     }
     static void putVec (std::ostream& o, const Vec& v) { const uint64_t n = v.size(); o.write ((const char*) &n, 8); o.write ((const char*) v.data(), (std::streamsize) (n * 4)); }
@@ -970,6 +1012,13 @@ private:
             for (const Vec* v : { &b.vae, &b.gru, &b.wout, &b.esnW, &b.esnWin, &b.som, &b.hits, &b.fm, &b.fv, &b.nm, &b.nv }) putVec (o, *v);
             o.write ((const char*) &b.sc, 8); o.write ((const char*) &b.ssteps, 8);
             for (const Vec* v : { &b.spat, &b.sm, &b.sv }) putVec (o, *v);
+            // the room network: an optional trailer (older files end before it; older builds stop reading before it)
+            if (b.hasRoom)
+            {
+                const uint32_t tag = kRoomTag; o.write ((const char*) &tag, 4);
+                o.write ((const char*) &b.rc, 8); o.write ((const char*) &b.rsteps, 8);
+                for (const Vec* v : { &b.room, &b.rm, &b.rv }) putVec (o, *v);
+            }
             o.flush();
             if (! o) return false;
         }
@@ -990,7 +1039,21 @@ private:
             && getVec (i, b.hits, som.hits.size()) && getVec (i, b.fm, (size_t) kFeat) && getVec (i, b.fv, (size_t) kFeat)
             && getVec (i, b.nm, (size_t) kNoise) && getVec (i, b.nv, (size_t) kNoise)
             && (i.read ((char*) &b.sc, 8), i.read ((char*) &b.ssteps, 8), (bool) i)
-            && getVec (i, b.spat, spatial.ps.count()) && getVec (i, b.sm, (size_t) kSpatial) && getVec (i, b.sv, (size_t) kSpatial);
+            && getVec (i, b.spat, spatial.ps.count()) && getVec (i, b.sm, (size_t) kSpatial) && getVec (i, b.sv, (size_t) kSpatial)
+            && readRoomTrailer (i, b);
+    }
+    static constexpr uint32_t kRoomTag = 0x4d4f4f52;   // "ROOM"
+    /** the optional room trailer: absent (an older file) is fine; present must be whole */
+    bool readRoomTrailer (std::istream& i, Blob& b)
+    {
+        b.hasRoom = false;
+        uint32_t tag = 0; i.read ((char*) &tag, 4);
+        if (! i || tag != kRoomTag) { i.clear(); return true; }
+        i.read ((char*) &b.rc, 8); i.read ((char*) &b.rsteps, 8);
+        if (! i) return true;
+        Blob t; if (! (getVec (i, t.room, roomNet.ps.count()) && getVec (i, t.rm, (size_t) kRoom) && getVec (i, t.rv, (size_t) kRoom))) return true;   // (a damaged trailer: keep the rest)
+        b.room = t.room; b.rm = t.rm; b.rv = t.rv; b.hasRoom = true;
+        return true;
     }
     bool load (const std::string& path)
     {
@@ -1038,6 +1101,14 @@ public:
             { const double addS = std::max (0.0, mine.sc - base.sc);
               if (addS > 0) { wavg (file.sm, file.sc, mine.sm, mine.sc, base.sm, base.sc); wavg (file.sv, file.sc, mine.sv, mine.sc, base.sv, base.sc); }
               file.sc += addS; file.ssteps += mine.ssteps - std::min (mine.ssteps, base.ssteps); }
+            if (file.hasRoom && mine.hasRoom && base.hasRoom && file.room.size() == mine.room.size() && base.room.size() == mine.room.size())
+            {
+                merge (file.room, mine.room, base.room);
+                const double addR = std::max (0.0, mine.rc - base.rc);
+                if (addR > 0) { wavg (file.rm, file.rc, mine.rm, mine.rc, base.rm, base.rc); wavg (file.rv, file.rc, mine.rv, mine.rc, base.rv, base.rc); }
+                file.rc += addR; file.rsteps += mine.rsteps - std::min (mine.rsteps, base.rsteps);
+            }
+            else if (mine.hasRoom && ! file.hasRoom) { file.room = mine.room; file.rm = mine.rm; file.rv = mine.rv; file.rc = mine.rc; file.rsteps = mine.rsteps; file.hasRoom = true; }
             file.steps += mine.steps - std::min (mine.steps, base.steps);
             file.gsteps += mine.gsteps - std::min (mine.gsteps, base.gsteps);
             file.frames += mine.frames - std::min (mine.frames, base.frames);
@@ -1065,7 +1136,8 @@ private:
     VAE vae; LatentGRU gru; EchoState esn; SOM som;
     RunningNorm featNorm, noiseNorm, spatNorm;
     SpatialNet spatial; uint64_t spatSteps = 0;
-    Adam optV, optG, optS;
+    RoomNet roomNet; uint64_t roomSteps = 0; RunningNorm roomNorm;
+    Adam optV, optG, optS, optR;
     Reservoir<Frame> replay, held; uint64_t heldCount = 0;
     Reservoir<SeqChunk> seqs;
     std::array<Frame, 512> recent {}; size_t recentPos = 0;

@@ -7,8 +7,91 @@ int main (int argc, char** argv)
 {
     setEnv ("NEUROSONDE_BRAIN_DIR", testDir ("neurosonde_test_brain"));   // never train the user's real brain
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::File shots;
+    juce::File shots, radioLive;
     for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--shots" && i + 1 < argc) shots = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
+    for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--radio-live" && i + 1 < argc) radioLive = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
+    if (radioLive != juce::File())
+    {
+        // a live run on the KiwiSDR network (not part of the regular tests): one receiver, briefly, then the match mode
+        int fails2 = 0;
+        auto check2 = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  ok   " : "  FAIL ") << what << "\n"; if (! ok) ++fails2; };
+        radioLive.createDirectory();
+        ns::Processor P; P.setPlayConfigDetails (2, 2, 48000, 512); P.prepareToPlay (48000, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; double ph = 0; int64_t got = 0;
+        auto run = [&] (double seconds, bool music)
+        {
+            const auto end = juce::Time::getMillisecondCounterHiRes() + seconds * 1000;
+            while (juce::Time::getMillisecondCounterHiRes() < end)
+            {
+                for (int i = 0; i < 512; ++i) { ph += 2 * M_PI * (music ? 220.0 * (1 + ((int) (ph / 300) % 3) * 0.25) : 0.0) / 48000; const float x = music ? 0.2f * (float) std::sin (ph) : 0.0f; b.setSample (0, i, x); b.setSample (1, i, x); }
+                P.processBlock (b, m); got += P.radioAudioSamples();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            }
+        };
+        P.radioUserOn.store (true);
+        P.radioRx().refreshStationList();
+        auto& rx = P.radioRx();
+        // until a receiver answers (a public one may be down: the plug-in moves on after 15 s), then 12 s of listening
+        for (int k = 0; k < 90 && rx.linkState() != ns::radio::LinkState::Connected; ++k) run (1.0, false);
+        got = 0; const auto rows0 = rx.waterfallRowsWritten();
+        run (12.0, false);
+        auto st = rx.stations();
+        check2 (st && st->size() > 100, "live: the public receiver list has " + juce::String (st ? (int) st->size() : 0) + " receivers");
+        check2 (rx.linkState() == ns::radio::LinkState::Connected, "live: connected to " + rx.stationInfo().name + " (" + rx.statusText() + ")");
+        check2 (got > 48000 * 6, "live: radio audio reached the plug-in (" + juce::String (got / 48000.0, 1) + " s)");
+        // (some receivers have fewer waterfall channels than audio ones: then it says so, and audio carries on)
+        check2 (rx.waterfallRowsWritten() - rows0 > 20 || juce::String (rx.waterfallStatus()) != "waterfall on",
+                "live: waterfall rows " + juce::String ((juce::int64) (rx.waterfallRowsWritten() - rows0)) + " in 12 s (" + juce::String (rx.waterfallStatus()) + ")");
+        rx.setSolarEnabled (true); rx.solar().refresh (true, true); run (6.0, false);
+        check2 (rx.solar().data().valid, "live: solar data (sfi " + juce::String (rx.solar().data().solarFlux) + ", k " + juce::String (rx.solar().data().kIndex) + ")");
+        ns::Editor::snapshot (P, 9, radioLive.getChildFile ("radio-receiver.png"), 0);
+        ns::Editor::snapshot (P, 9, radioLive.getChildFile ("radio-stations.png"), 2);
+        ns::Editor::snapshot (P, 9, radioLive.getChildFile ("radio-space-weather.png"), 3);
+        // match mode: layer 1 on the shortwave engine, two voices, the 49 m band
+        P.apvts.getParameter ("l1mode")->setValueNotifyingHost (P.apvts.getParameter ("l1mode")->convertTo0to1 ((float) ns::Mode::Shortwave));
+        P.apvts.getParameter ("l1on")->setValueNotifyingHost (1.0f);
+        P.apvts.getParameter ("swvoices")->setValueNotifyingHost (P.apvts.getParameter ("swvoices")->convertTo0to1 (1.0f));
+        for (int i = 0; i < (int) ns::radio::bandPresets().size(); ++i) if (juce::String (ns::radio::bandPresets()[(size_t) i].name) == "49 m") rx.setMatchRangeToBand (i);
+        run (25.0, true);
+        ns::radio::match::TunerView tv; rx.getMatchView (tv);
+        for (int k = 0; k < 90 && tv.atlasCoverage < 0.5f; ++k) { run (1.0, true); rx.getMatchView (tv); }   // (a receiver without a waterfall is left after 20 s)
+        check2 (rx.isMatchMode() && tv.voices[0].active && tv.voices[0].chosen.score > 0 && tv.atlasCoverage > 0.5f, "live: match mode found " + juce::String (tv.voices[0].chosen.dialKHz, 2) + " khz (score " + juce::String (tv.voices[0].chosen.score, 2)
+                + "), atlas " + juce::String ((int) (tv.atlasCoverage * 100)) + "%, retunes " + juce::String (tv.localRetunes) + " local / " + juce::String (tv.serverRetunes) + " server");
+        ns::Editor::snapshot (P, 9, radioLive.getChildFile ("radio-match.png"), 1);
+        // the receiver view again, on the receiver match mode ended on (one whose waterfall runs), back on the dial
+        rx.setMatchMode (false); P.apvts.getParameter ("l1mode")->setValueNotifyingHost (0.0f); rx.setWaterfallZoom (0);
+        run (8.0, false);
+        if (juce::String (rx.waterfallStatus()) == "waterfall on") ns::Editor::snapshot (P, 9, radioLive.getChildFile ("radio-receiver.png"), 0);
+        P.radioUserOn.store (false);
+        P.apvts.getParameter ("l1mode")->setValueNotifyingHost (0.0f);
+        // live weather: the service, the sources into the map slots, the weather radio as the input
+        P.weatherPageOpen.store (true);
+        P.apvts.getParameter ("wxon")->setValueNotifyingHost (1.0f);
+        P.setWeatherMap (0, (int) ns::weather::kPressure, "nebula");
+        run (20.0, false);
+        auto* ws = P.weatherService(); auto snap = ws ? ws->snapshot() : nullptr;
+        check2 (snap && snap->om.valid, "live: open-meteo forecast (" + juce::String (snap ? (int) snap->om.hourly.size() : 0) + " hourly fields)");
+        check2 (snap && (! snap->us || (snap->nws.point.valid && snap->nws.latest.valid)), "live: nws point " + juce::String (snap ? snap->nws.point.office : std::string()) + " and observation "
+                + juce::String (snap ? snap->nws.latest.stationId : std::string()) + " (" + juce::String (snap ? snap->nws.latest.rawMessage : std::string()) + ")");
+        check2 (ws && ws->mods().valid (ns::weather::kPressure) && P.wxValue[(size_t) ns::weather::kPressure].load() > 0, "live: pressure reaches map slot 1 (" + juce::String (P.wxValue[(size_t) ns::weather::kPressure].load(), 3) + ")");
+        // the weather radio: the nearest relay, as the input
+        P.apvts.getParameter ("rdin")->setValueNotifyingHost (P.apvts.getParameter ("rdin")->convertTo0to1 (2.0f));
+        run (8.0, false);
+        if (auto* wr = P.weatherRadio())
+        {
+            const auto near = wr->nearest (P.weatherLocation().lat, P.weatherLocation().lon, 5);
+            for (auto& st2 : near) if (st2.kind == ns::weather::NwrStation::Kind::Stream) { P.nwrUrl = juce::String (st2.url); P.nwrUserOn.store (true); wr->connect (st2); break; }
+            run (20.0, false);
+            const auto rs = wr->status();
+            check2 (rs.state == ns::weather::RadioState::Playing && rs.mp3Frames > 100, "live: noaa weather radio " + juce::String (rs.stationLabel) + " playing (" + juce::String (rs.mp3Bitrate) + " kbps, buffer " + juce::String (rs.bufferSeconds, 2) + " s)");
+        }
+        else check2 (false, "live: the weather radio started");
+        ns::Editor::snapshot (P, 10, radioLive.getChildFile ("weather.png"));
+        P.nwrUserOn.store (false); P.weatherPageOpen.store (false); P.apvts.getParameter ("rdin")->setValueNotifyingHost (0.0f);
+        run (1.0, false);
+        std::cout << (fails2 ? juce::String (fails2) + " FAILED" : juce::String ("all passed")) << "\n";
+        return fails2 ? 1 : 0;
+    }
     int fails = 0;
     auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  ok   " : "  FAIL ") << what << "\n"; if (! ok) ++fails; };
     auto proc = std::make_unique<ns::Processor>();
@@ -175,7 +258,7 @@ int main (int argc, char** argv)
             {
                 for (auto& q : many) { auto t = q->instance().telemetry(); (void) t; }
                 const auto& S = many[0]->brain().acquireUi(); volatile float z = S.som.w.empty() ? 0 : S.som.w[0]; (void) z; many[0]->brain().releaseUi();
-                (void) many[0]->brain().memories(); (void) many[1]->journal();
+                (void) many[0]->brain().memories(); (void) many[1]->journalEntries();
                 std::this_thread::sleep_for (std::chrono::milliseconds (10));
             }
         });
@@ -213,12 +296,163 @@ int main (int argc, char** argv)
         bool fin = std::isfinite (t.synF0) && std::isfinite (t.synLoud) && std::isfinite (t.lucidMix);
         check (fin && std::abs (hs - 1.0) < 0.05 && t.netSteps > 0, "telemetry: decoder -> engines (harmonics sum " + juce::String (hs, 3) + ", f0 " + juce::String (t.synF0, 1) + " hz, network drives: " + (t.netDrives ? "yes" : "no") + ")");
     }
+    // ---- scenes: presets (factory + user), the recall glide, the preset morph, snapshots, the timeline, songs, the journal
+    {
+        auto& P = *proc;
+        auto idx = [&] (const char* id) { return P.paramIndex (id); };
+        auto setReal = [&] (const char* id, float v) { auto* r = P.apvts.getParameter (id); r->setValueNotifyingHost (r->convertTo0to1 (v)); };
+        auto realEff = [&] (const char* id) { return P.apvts.getParameter (id)->convertFrom0to1 (P.effectiveValue (idx (id))); };
+        juce::AudioBuffer<float> sb (2, 512);
+        auto play = [&] (double seconds) { for (int b = 0; b < (int) (seconds * 48000 / 512); ++b) { for (int i = 0; i < 512; ++i) { const float x = 0.2f * std::sin ((float) (b * 512 + i) * 0.02f); sb.setSample (0, i, x); sb.setSample (1, i, x); } P.processBlock (sb, midi); } };
+        setReal ("pmglide", 0.0f); setReal ("notesinf", 0.0f); setReal ("tlon", 0); setReal ("pmon", 0);
+        // user presets: save, list, recall, delete
+        P.presetFolder().deleteRecursively();
+        setReal ("lucid", 0.21f); setReal ("tilt", -0.5f); P.setNotes ("a test preset");
+        check (P.saveUserPreset ("my test sound"), "preset saved");
+        bool listed = false; for (auto& pi : P.presetList()) listed = listed || (pi.user && pi.name == "my test sound");
+        check (listed && P.presetFolder().getChildFile ("my test sound.nspreset").existsAsFile(), "the user preset is listed and on disk");
+        check (P.recallPreset ("first light") && std::abs (P.apvts.getParameter ("lucid")->convertFrom0to1 (P.apvts.getParameter ("lucid")->getValue()) - 0.75f) < 0.01f && P.notes.startsWith ("first light"), "a factory preset recalls its knobs and notes");
+        play (0.1);
+        check (P.recallPreset ("my test sound") && std::abs (P.apvts.getParameter ("lucid")->convertFrom0to1 (P.apvts.getParameter ("lucid")->getValue()) - 0.21f) < 0.01f && P.notes == "a test preset", "the user preset recalls its knobs and notes");
+        // the recall glide: from 0.75 to 0.21 over 1 s, the effective value moves through the middle
+        setReal ("pmglide", 1.0f); P.recallPreset ("first light"); play (0.02);
+        P.recallPreset ("my test sound");
+        play (0.5); const float mid = realEff ("lucid");
+        play (0.7); const float end = realEff ("lucid");
+        check (mid > 0.3f && mid < 0.7f && std::abs (end - 0.21f) < 0.01f, "recall glides: lucidity " + juce::String (mid, 3) + " half way, " + juce::String (end, 3) + " at the end");
+        setReal ("pmglide", 0.0f);
+        // the preset morph: half way between the two
+        P.setMorphEnds ("first light", "my test sound"); setReal ("pmon", 1); setReal ("pmorph", 0.5f); play (0.05);
+        check (std::abs (realEff ("lucid") - 0.48f) < 0.02f, "preset morph at 50%: lucidity " + juce::String (realEff ("lucid"), 3) + " (between 0.75 and 0.21)");
+        setReal ("pmorph", 1.0f); play (0.05);
+        check (std::abs (realEff ("lucid") - 0.21f) < 0.01f, "preset morph at 100% plays b");
+        setReal ("pmon", 0); play (0.05);
+        check (P.deleteUserPreset ("my test sound") && ! P.presetFolder().getChildFile ("my test sound.nspreset").exists(), "a user preset is deleted");
+        // snapshots on the timeline: morph and cut, on the free clock
+        P.snapshots.clear(); P.setMarkers ({});
+        setReal ("lucid", 0.1f); setReal ("l1mode", 0); const int s0 = P.addSnapshot ("low");
+        setReal ("lucid", 0.9f); setReal ("l1mode", 11); const int s1 = P.addSnapshot ("high");
+        check (s0 == 0 && s1 == 1 && P.snapshots.size() == 2, "two snapshots captured");
+        setReal ("lucid", 0.5f);
+        setReal ("tllen", 1); setReal ("tlbpm", 120); setReal ("tlsync", 1); setReal ("tlmode", 0);
+        P.setMarkers ({ { 0.0, 0 }, { 2.0, 1 } });   // one bar of 4 beats: low at 1, high at 3
+        setReal ("tlon", 1); setReal ("tlplay", 0); P.rewindTimeline(); play (0.02);
+        check (std::abs (realEff ("lucid") - 0.1f) < 0.02f, "timeline holding at the start plays the first snapshot");
+        setReal ("tlplay", 1); play (0.5);   // 1 beat at 120 bpm: half way from low to high
+        const float tmid = realEff ("lucid"), tl1 = P.apvts.getParameter ("l1mode")->convertFrom0to1 (P.effectiveValue (idx ("l1mode")));
+        check (tmid > 0.4f && tmid < 0.6f, "timeline morph: lucidity " + juce::String (tmid, 3) + " half way between the markers (beat " + juce::String (P.timelineBeat(), 2) + ")");
+        check (tl1 == 0.0f || tl1 == 11.0f, "timeline morph: an engine choice is one of the two, never in between");
+        setReal ("tlmode", 1); play (0.02);
+        check (std::abs (realEff ("lucid") - 0.1f) < 0.02f, "timeline cut: the first snapshot holds until the next marker");
+        play (0.55);   // (whole blocks: a little past the marker on beat 2)
+        check (std::abs (realEff ("lucid") - 0.9f) < 0.02f && P.apvts.getParameter ("l1mode")->convertFrom0to1 (P.effectiveValue (idx ("l1mode"))) == 11.0f,
+               "timeline cut: hard cut to the second snapshot at its marker (beat " + juce::String (P.timelineBeat(), 2) + ", lucidity " + juce::String (realEff ("lucid"), 3)
+               + ", engine " + juce::String (P.apvts.getParameter ("l1mode")->convertFrom0to1 (P.effectiveValue (idx ("l1mode")))) + ")");
+        play (1.2);   // past the end of the bar: round the loop, back to the first
+        check (std::abs (realEff ("lucid") - 0.1f) < 0.02f, "the timeline loops (beat " + juce::String (P.timelineBeat(), 2) + ")");
+        setReal ("tlon", 0); play (0.05);
+        check (std::abs (realEff ("lucid") - 0.5f) < 0.01f, "timeline off: the knobs play again");
+        // snapshot recall, delete (markers follow)
+        P.recallSnapshot (1); play (0.05);
+        check (std::abs (P.apvts.getParameter ("lucid")->convertFrom0to1 (P.apvts.getParameter ("lucid")->getValue()) - 0.9f) < 0.01f, "a snapshot recalls its knobs");
+        // songs: save, change, recall, delete
+        P.songFolder().deleteRecursively();
+        check (P.saveSong ("test song") && P.songList().contains ("test song"), "a song is saved and listed");
+        P.deleteSnapshot (0);
+        check (P.snapshots.size() == 1 && P.markers.size() == 1 && P.markers[0].snap == 0, "deleting a snapshot takes its markers and renumbers the rest");
+        check (P.recallSong ("test song") && P.snapshots.size() == 2 && P.markers.size() == 2 && P.snapshots[1].name == "high", "a song recalls every snapshot and marker");
+        // the session keeps snapshots, markers, the morph ends
+        { juce::MemoryBlock m2; P.getStateInformation (m2); ns::Processor q; q.setStateInformation (m2.getData(), (int) m2.getSize());
+          check (q.snapshots.size() == 2 && q.markers.size() == 2 && q.morphA == "first light" && q.currentSong == "test song", "the session keeps the snapshots, the timeline and the morph ends"); }
+        check (P.deleteSong ("test song") && P.songList().isEmpty(), "a song is deleted");
+        // the journal: legacy import, save, overwrite, recall, delete, init
+        {
+            auto jdir = juce::File (juce::String (P.brain().folder()));
+            jdir.getChildFile ("journal.xml").deleteFile();
+            jdir.getChildFile ("journal.txt").replaceWithText ("2026-01-01 10:00\t12\tan old entry\n");
+            auto e0 = P.journalEntries();
+            check (e0.size() == 1 && e0[0].notes == "an old entry" && e0[0].steps == 12, "the old journal.txt is read in");
+            setReal ("lucid", 0.33f); P.setNotes ("first page\nsecond line");
+            const auto id = P.journalSave();
+            auto e1 = P.journalEntries();
+            check (id != 0 && e1.size() == 2 && e1[0].id == id && e1[0].title == "first page" && e1[0].sound.isNotEmpty(), "a journal entry is saved with its sound (newest first)");
+            setReal ("lucid", 0.77f); P.setNotes ("changed");
+            check (P.journalRecall (id) && P.notes == "first page\nsecond line" && std::abs (P.apvts.getParameter ("lucid")->convertFrom0to1 (P.apvts.getParameter ("lucid")->getValue()) - 0.33f) < 0.01f,
+                   "a journal entry recalls its notes and its sound");
+            P.setNotes ("rewritten"); setReal ("lucid", 0.6f);
+            check (P.journalOverwrite (id) && P.journalEntries()[0].notes == "rewritten", "a journal entry is overwritten");
+            P.journalInit();
+            check (P.notes.isEmpty() && std::abs (P.apvts.getParameter ("lucid")->getValue() - P.apvts.getParameter ("lucid")->getDefaultValue()) < 1e-6f, "init: a blank page and every knob at its default");
+            check (P.journalDelete (id) && P.journalEntries().size() == 1, "a journal entry is deleted");
+            auto p3 = std::make_unique<ns::Processor>();
+            check (p3->journalEntries().size() == 1, "the journal is shared by every instance");
+        }
+        P.snapshots.clear(); P.setMarkers ({}); setReal ("tlon", 0); setReal ("pmon", 0); setReal ("notesinf", 0.6f);
+    }
+    // ---- the neural convolution: the network writes responses, and they ring in the output after the input stops
+    {
+        auto& P = *proc;
+        auto setReal = [&] (const char* id, float v) { auto* r = P.apvts.getParameter (id); r->setValueNotifyingHost (r->convertTo0to1 (v)); };
+        juce::AudioBuffer<float> sb (2, 512);
+        auto tailAfter = [&] (float mixv)
+        {
+            setReal ("cvmix", mixv); setReal ("cvlen", 2.0f); setReal ("cvrate", 0.5f); setReal ("nebula", 0.0f); setReal ("mix", 1.0f);
+            for (int k = 0; k < 48000 * 3 / 512; ++k) { for (int i = 0; i < 512; ++i) { const float x = 0.3f * std::sin ((float) (k * 512 + i) * 0.04f); sb.setSample (0, i, x); sb.setSample (1, i, x); } P.processBlock (sb, midi); juce::Thread::sleep (1); }
+            double e = 0;   // the input stops: what is left 0.3 .. 0.8 s later
+            for (int k = 0; k < 48000 * 8 / 10 / 512; ++k) { sb.clear(); P.processBlock (sb, midi); if (k > 48000 * 3 / 10 / 512) for (int i = 0; i < 512; ++i) e += sb.getSample (0, i) * sb.getSample (0, i); }
+            return e;
+        };
+        const auto g0 = P.instance().convolution().generationCount();
+        const double dry = tailAfter (0.0f), wet = tailAfter (0.8f);
+        check (P.instance().convolution().generationCount() > g0, "neural convolution: the network wrote " + juce::String ((juce::int64) (P.instance().convolution().generationCount() - g0)) + " responses while playing");
+        check (wet > dry * 4 && wet > 1e-6, "neural convolution: it rings after the input stops (" + juce::String (10 * std::log10 ((wet + 1e-20) / (dry + 1e-20)), 1) + " db more tail than without)");
+        setReal ("cvmix", 0.0f); setReal ("nebula", 0.25f);
+    }
+    // ---- the words: a story moves almost every parameter; read along walks through it
+    {
+        auto& P = *proc;
+        auto setReal = [&] (const char* id, float v) { auto* r = P.apvts.getParameter (id); r->setValueNotifyingHost (r->convertTo0to1 (v)); };
+        auto effN = [&] (const char* id) { return P.effectiveValue (P.paramIndex (id)); };
+        auto knobN = [&] (const char* id) { return P.apvts.getParameter (id)->getValue(); };
+        juce::AudioBuffer<float> sb (2, 512);
+        auto play = [&] (double seconds) { for (int b = 0; b < (int) (seconds * 48000 / 512); ++b) { sb.clear(); P.processBlock (sb, midi); } };
+        setReal ("tlon", 0); setReal ("pmon", 0); setReal ("nrmode", 0); setReal ("notesinf", 1.0f);
+        P.setNotes ("a dark, slow, vast cathedral in the fog");
+        play (0.1);
+        check (effN ("tilt") < knobN ("tilt") - 0.05f && effN ("nebula") > knobN ("nebula") + 0.05f && effN ("width") > knobN ("width") + 0.05f && effN ("drift") < knobN ("drift") + 1e-4f,
+               "words: 'a dark, slow, vast cathedral in the fog' -> tilt " + juce::String (effN ("tilt") - knobN ("tilt"), 2) + ", nebula +" + juce::String (effN ("nebula") - knobN ("nebula"), 2)
+               + ", width +" + juce::String (effN ("width") - knobN ("width"), 2));
+        int moved = 0, total = 0;
+        P.setNotes ("static hiss over the radio, a storm of glass and metal machines rushing through dark water, bells ringing in a vast stone cathedral, "
+                    "a choir of voices, slow drones, sleep, then fast pulses, swirling smoke rising to the stars, wooden strings plucked, a skipping cd, dust");
+        play (0.1);
+        for (auto& pi : P.wordParams()) { const int i = P.paramIndex (pi.id.c_str()); if (i < 0 || ! P.sceneEngine().params()[(size_t) i].morphable) continue;
+            ++total; if (std::abs (P.effectiveValue (i) - P.apvts.getParameter (juce::String (pi.id))->getValue()) > 0.005f) ++moved; }
+        check (moved >= total * 0.6, "words: a dense paragraph moves " + juce::String (moved) + " of " + juce::String (total) + " sound parameters");
+        setReal ("notesinf", 0.0f); play (0.05);
+        bool none = true; for (int i = 0; i < (int) P.wordParams().size(); ++i) if (P.sceneEngine().params()[(size_t) i].morphable && std::abs (P.effectiveValue (i) - P.getParameters()[i]->getValue()) > 1e-6f) none = false;
+        check (none, "words: influence 0 leaves every knob as it is");
+        setReal ("notesinf", 1.0f);
+        // read along: the position advances at the reading speed and moves the sound word by word
+        P.setNotes ("bright glass shimmer in the sun. then darkness, a heavy slow drone under the ground.");
+        setReal ("nrmode", 1); setReal ("nrwpm", 120); setReal ("nrloop", 0); P.restartReading(); play (0.05);
+        const double p0 = P.readingPosition(); play (2.0); const double p1 = P.readingPosition();
+        check (p0 >= 0 && std::abs ((p1 - p0) - 4.0) < 0.3, "read along: 2 s at 120 wpm advance " + juce::String (p1 - p0, 2) + " words");
+        P.restartReading(); play (2.0); const float early = effN ("tilt");
+        play (5.0); const float late = effN ("tilt");
+        check (early > late + 0.05f, "read along: bright then dark -> tilt " + juce::String (early, 2) + " then " + juce::String (late, 2));
+        play (10.0);
+        check (P.readingPosition() < (double) P.story()->size() && P.readingPosition() > P.story()->size() - 1.0, "read along without loop stops at the end");
+        setReal ("nrloop", 1); play (3.0);
+        check (P.readingPosition() < 8, "read along loops back to the start (" + juce::String (P.readingPosition(), 1) + ")");
+        setReal ("nrmode", 0); P.setNotes ("warm tungsten room, dust on the windows, golden light, a slow drift"); setReal ("notesinf", 0.6f);
+    }
     // ---- the editor: every page builds, and clicks on the tab bar reach the editor (not the map underneath)
     {
         ns::Editor ed (*proc);
         ed.setVisible (true);   // (hit tests only answer for visible components)
         bool ok = true;
-        for (int pg : { 0, 1, 2, 3, 4, 5, 6, 7 })
+        for (int pg : { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 })
         {
             if (pg == 5 && ! NS_SPATIAL) continue;
             ed.setPage (pg);
@@ -236,7 +470,30 @@ int main (int argc, char** argv)
     if (shots != juce::File())
     {
         shots.createDirectory();
-        for (int pg : { 0, 1, 2, 3, 4, 5, 6, 7 })
+        // a state that shows the pages in use: a story read along, a journal, snapshots on a timeline, a song, a weather map
+        {
+            auto& P = *proc;
+            auto setReal = [&] (const char* id, float v) { if (auto* r = P.apvts.getParameter (id)) r->setValueNotifyingHost (r->convertTo0to1 (v)); };
+            P.setNotes ("I was on a space expedition, an abandoned ship humming in the dark. Long corridors, a cold draft, water bursting from an ancient shower head. "
+                        "Static and fog, a slow drone under the floor, then the elevator shot into the night sky through trees lit by flashlights.");
+            P.journalSave();
+            setReal ("nrmode", 1); setReal ("nrwpm", 90); setReal ("notesinf", 1.0f);
+            P.snapshots.clear();
+            setReal ("lucid", 0.8f); setReal ("nebula", 0.2f); P.addSnapshot ("corridor");
+            setReal ("lucid", 0.3f); setReal ("nebula", 0.7f); setReal ("temp", 1.2f); P.addSnapshot ("night sky");
+            setReal ("drift", 0.6f); setReal ("tilt", -0.5f); P.addSnapshot ("static, fog");
+            P.setMarkers ({ { 0.0, 0 }, { 8.0, 1 }, { 16.0, 2 }, { 26.0, 1 } });
+            setReal ("tlon", 1); setReal ("tllen", 8); setReal ("tlsync", 1); setReal ("tlplay", 1); setReal ("tlmode", 0); setReal ("pmglide", 1.5f);
+            P.saveSong ("expedition"); P.saveUserPreset ("dream ship");
+            P.setMorphEnds ("first light", "wormhole"); setReal ("pmorph", 0.35f);
+            P.setWeatherMap (0, 6, "nebula"); P.setWeatherMap (1, 8, "drift"); P.setWeatherMap (2, 15, "tilt");
+            P.setWeatherMap (3, 10, "yaw"); P.setWeatherMap (4, 21, "late");
+            setReal ("cvmix", 0.35f);
+            P.addSpaceSnapshot ("wide hall"); setReal ("span", 1.0f); setReal ("room", 2.2f); P.addSpaceSnapshot ("close, dry"); setReal ("wxspace", 0.5f);
+            juce::AudioBuffer<float> sb (2, 512);
+            for (int k = 0; k < 48000 * 6 / 512; ++k) { for (int i = 0; i < 512; ++i) { const float x = 0.2f * std::sin ((float) (k * 512 + i) * 0.03f); sb.setSample (0, i, x); sb.setSample (1, i, x * 0.6f); } P.processBlock (sb, midi); }
+        }
+        for (int pg : { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 })
         {
             if (pg == 5 && ! NS_SPATIAL) continue;
             const auto f = shots.getChildFile ("page" + juce::String (pg) + ".png");

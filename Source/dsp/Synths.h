@@ -37,7 +37,19 @@ struct Control
     float f0 = 220, voicing = 0, loud = -60, centroid = 1000, flatness = 0.1f, flux = 0;
     bool onset = false;
     float gate = 1;            // MIDI / dynamics gate 0..1
+    // the ear tones' own pitch tracking of the input (see EarToneEngine)
+    float earF0 = 0;           // the tracked input pitch (Hz, transposed), 0 = nothing to track
+    int earMode = 0;           // (the instance sets it from the parameter, default: track) 0 follow the pitch source, 1 track the input, 2 track the input + harmonies
+    int earInterval = 0;       // the ear tone against the input: unison, octave below, octave above, fifth, fourth, major third, minor third
+    float earGlideMs = 40;     // how fast the primaries follow
 };
+
+/** the ear tones' intervals against the tracked pitch (ratios) */
+inline float earIntervalRatio (int i)
+{
+    static const float r[] = { 1.0f, 0.5f, 2.0f, 1.5f, 4.0f / 3.0f, 1.25f, 1.2f };
+    return r[std::clamp (i, 0, 6)];
+}
 
 inline float dbToGain (float db) { return std::pow (10.0f, db / 20.0f); }
 
@@ -435,10 +447,16 @@ struct MosaicEngine : Engine
 struct EarToneEngine : Engine
 {
     static constexpr int T = 3;
-    double ph[T][2] {}; float f[T][2] {}, ft[T][2] {}, a[T] {}, at[T] {};
+    double ph[T][2] {}; float f[T][2] {}, ft[T][2] {}, a[T] {}, at[T] {}; float glideMs = 30; float target0 = 0;
     void setControl (const Control& c, float character) override
     {
-        float targets[T] = { c.f0, 0, 0 };
+        // tracking the input: the difference tone sits on the input's pitch (or an interval from it); "+ harmonies"
+        // replaces the two envelope peaks with a fifth and an octave above it. Nothing to track: silence.
+        const bool track = c.earMode >= 1;
+        const float base = track ? c.earF0 * earIntervalRatio (c.earInterval) : c.f0;
+        glideMs = track ? std::max (2.0f, c.earGlideMs) : 30.0f;
+        target0 = base;
+        float targets[T] = { base, 0, 0 };
         // the two strongest formant-ish peaks under 1.2 kHz
         float best[2] = { -200, -200 }; float bhz[2] = { c.f0 * 2, c.f0 * 3 };
         for (int i = 0; i < 120; ++i)
@@ -448,19 +466,22 @@ struct EarToneEngine : Engine
             else if (d > best[1] && std::abs (hz - bhz[0]) > 120) { best[1] = d; bhz[1] = hz; }
         }
         targets[1] = bhz[0]; targets[2] = bhz[1];
-        const float base = 1600 + 1800 * character;   // primaries' region
-        const float amp = dbToGain (std::max (c.loud, -40.0f) + 3) * c.gate * 0.5f;
+        if (c.earMode == 2) { targets[1] = base * 1.5f; targets[2] = base * 2.0f; }
+        const float region = 1600 + 1800 * character;   // primaries' region
+        const float amp = (track && c.earF0 <= 0) ? 0.0f : dbToGain (std::max (c.loud, -40.0f) + 3) * c.gate * 0.5f;
         for (int t = 0; t < T; ++t)
         {
             const float tg = std::clamp (targets[t], 40.0f, 1200.0f);
-            if (t == 1) { ft[t][0] = base * 1.1f; ft[t][1] = 2 * ft[t][0] - tg; }      // cubic: 2f1 - f2
-            else { ft[t][0] = base * (1 + 0.13f * t); ft[t][1] = ft[t][0] + tg; }      // quadratic: f2 - f1
+            if (t == 1) { ft[t][0] = region * 1.1f; ft[t][1] = 2 * ft[t][0] - tg; }      // cubic: 2f1 - f2
+            else { ft[t][0] = region * (1 + 0.13f * t); ft[t][1] = ft[t][0] + tg; }      // quadratic: f2 - f1
             at[t] = amp * (t == 0 ? 1.0f : 0.6f);
         }
     }
+    /** the difference tone the primaries make now (f2 - f1 of the first pair) — for tests and the display */
+    float differenceTone() const { return f[0][1] - f[0][0]; }
     void render (float* L, float* R, int n) override
     {
-        const float sm = 1 - std::exp (-1.0f / (0.03f * sr));
+        const float sm = 1 - std::exp (-1.0f / (glideMs * 0.001f * sr));
         for (int i = 0; i < n; ++i)
         {
             float l = 0, r = 0;
@@ -1162,12 +1183,37 @@ struct SwarmEngine : Engine
     }
 };
 
+// ---------------------------------------------------------------------------------------------------------------
+/** an outside source as an engine: the shortwave receiver, tuned live so its spectrum matches the input's (the plug-in
+    hands each block's radio audio in with setSource). character = how much it follows the decoded loudness. */
+struct ExternalEngine : Engine
+{
+    const float* srcL = nullptr; const float* srcR = nullptr; int srcN = 0, base = 0; float g = 0, gT = 0;
+    void setSource (const float* L, const float* R, int n) { srcL = L; srcR = R ? R : L; srcN = srcL ? n : 0; base = 0; }
+    void advance (int n) { base += n; }
+    void setControl (const Control& c, float character) override
+    {
+        const float follow = std::clamp (character, 0.0f, 1.0f);
+        gT = ((1 - follow) + follow * std::min (2.0f, dbToGain (std::max (c.loud, -60.0f) + 20))) * c.gate;
+    }
+    void render (float* L, float* R, int n) override
+    {
+        const float sm = 1 - std::exp (-1.0f / (0.02f * sr));
+        for (int i = 0; i < n; ++i)
+        {
+            g += (gT - g) * sm;
+            const int k = base + i;
+            if (k < srcN) { L[i] += g * srcL[k]; R[i] += g * srcR[k]; }
+        }
+    }
+};
+
 enum class Mode { Harmonic, Phantom, Partials, Grains, Mosaic, EarTones, Strings, Voice, Gendy, Table, Tape,
-                  Modal, Membrane, FM, Bowed, Scanned, Pulsar, Swarm, Count };
+                  Modal, Membrane, FM, Bowed, Scanned, Pulsar, Swarm, Shortwave, Count };
 inline const char* modeName (int m)
 {
     static const char* n[] = { "harmonic", "phantom", "partials", "grains", "mosaic", "ear tones", "strings", "voice", "gendy", "table", "tape",
-                               "modal", "membrane", "fm", "bowed", "scanned", "pulsar", "swarm" };
+                               "modal", "membrane", "fm", "bowed", "scanned", "pulsar", "swarm", "shortwave" };
     return n[m];
 }
 inline const char* modeLineage (int m)
@@ -1179,7 +1225,8 @@ inline const char* modeLineage (int m)
                                "40 resonant modes, string to bell · Rings", "struck 2-D membrane, tension bends the pitch · Bilbao",
                                "four operators, ratios from the harmonics · Chowning", "bowed waveguide string with friction · McIntyre / Smith",
                                "a ring of masses pushed by the spectrum · Verplank", "pulsarets at the formants · Roads",
-                               "48 partials flocking to the peaks · Reynolds / Blackwell" };
+                               "48 partials flocking to the peaks · Reynolds / Blackwell",
+                               "a shortwave receiver tuned live to match the input's spectrum · KiwiSDR" };
     return n[m];
 }
 
@@ -1274,8 +1321,9 @@ struct Synth
     HarmonicEngine harmonic; PhantomEngine phantom; PartialsEngine partials; GrainEngine grains; MosaicEngine mosaic;
     EarToneEngine ear; StringsEngine strings; VoiceEngine voice; GendyEngine gendy; TableEngine table; TapeEngine tape;
     ModalEngine modal; MembraneEngine membrane; FMEngine fm; BowedEngine bowed; ScannedEngine scanned; PulsarEngine pulsar; SwarmEngine swarm;
+    ExternalEngine shortwave;
     Engine* all[(int) Mode::Count] { &harmonic, &phantom, &partials, &grains, &mosaic, &ear, &strings, &voice, &gendy, &table, &tape,
-                                     &modal, &membrane, &fm, &bowed, &scanned, &pulsar, &swarm };
+                                     &modal, &membrane, &fm, &bowed, &scanned, &pulsar, &swarm, &shortwave };
     struct Layer { int mode = 0; bool on = false; float level = 1, pan = 0, character = 0.3f; };
     std::array<Layer, kLayers> layers;
     std::array<std::vector<float>, kLayers> bufL, bufR;
@@ -1339,6 +1387,7 @@ struct Synth
     void render (float* outL, float* outR, int n, Combine mode, float morph)
     {
         for (int l = 0; l < kLayers; ++l) renderLayer (l, n);
+        shortwave.advance (n);   // (an outside source moves on once per segment, however many layers read it)
         float w[kLayers];
         if (mode == Combine::Stack) for (int l = 0; l < kLayers; ++l) w[l] = layerLive (l) ? 1.0f : 0.0f;
         else morphWeights (morph, w);
@@ -1398,6 +1447,7 @@ struct Synth
         for (int l = 0; l < kLayers; ++l) { std::fill (Ls[l], Ls[l] + n, 0.0f); std::fill (Rs[l], Rs[l] + n, 0.0f); }
         if (mode == Combine::Merge || mode == Combine::Imprint) { render (Ls[0], Rs[0], n, mode, morph); return; }
         for (int l = 0; l < kLayers; ++l) renderLayer (l, n);
+        shortwave.advance (n);
         float w[kLayers];
         if (mode == Combine::Stack) for (int l = 0; l < kLayers; ++l) w[l] = layerLive (l) ? 1.0f : 0.0f;
         else morphWeights (morph, w);

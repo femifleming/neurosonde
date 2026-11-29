@@ -1,0 +1,85 @@
+# Everyday and genre vocabulary: sci-fi, household, work, sounds-as-words, abstract nouns, common verbs.
+
+# ---- onomatopoeia: the sounds themselves
+crash: clatter clang clank bang thud thump wham whack kaboom boom crunch
+ring: jingle jangle tinkle clink ding dong ping chime
+click: tick tock tap clack clip clop knock rap
+hum: whirr whir buzz drone purr thrum
+scream: screech squeal squeak shriek wail
+creature: growl snarl grunt groan moan
+bird: chirp tweet twitter warble cheep caw coo hoot cluck quack
+animal: bark woof meow moo neigh oink bleat howl roar
+drip: plop plip drip splish
+bubble: gurgle glug fizz
+crackle: sizzle hiss pop snap crackle
+wind: swish whoosh whistle rustle flutter whisk
+fast: zoom whizz zip vroom
+water: splash slosh splosh lap
+
+# ---- sci-fi & machines
+space: spaceship spacecraft starship shuttle capsule cosmonaut astronaut alien galaxy nebula wormhole hyperspace orbit planet moonbase
+machine: reactor turbine valve pump piston lever gear cog dial gauge meter console panel cockpit hull hatch airlock thruster engine motor dynamo
+robot: android cyborg drone automaton mech replicant
+computer: console terminal screen display keyboard mouse printer scanner server laptop tablet chip processor hologram interface
+electric: alarm siren buzzer battery charger socket plug wire cable fuse spark generator power outlet
+signal: beacon transmitter receiver antenna satellite dish sonar radar beam
+weapon: laser blaster missile rocket bomb cannon rifle pistol arrow spear shield armour armor helmet
+metal: railing rail girder chain cage grate grille hull plating
+derelict=broken/old/empty helmet=metal/head/shut*.3 cargo=box/ship/heavy*.3 continent=earth/vast/far*.3 schedule=time/order/office*.4 quit=stop/leave/free*.3
+
+# ---- household & work
+home: household kitchen hallway livingroom lounge porch doorstep garage shed
+furniture: bed couch sofa table desk chair stool shelf cabinet wardrobe drawer mirror rug carpet curtain blind cushion
+office: meeting deadline report memo form contract invoice email inbox spreadsheet printer photocopier stapler paperwork boss manager colleague coworker clerk agenda
+work: job shift task chore errand labour labor toil grind commute overtime
+money: bill rent tax salary wage price cost budget bank account debt loan cash wallet receipt
+shop: supermarket store mall market bakery butcher pharmacy kiosk stall counter checkout cashier
+school: homework exam test lesson classroom lecture library campus
+time: schedule calendar diary appointment deadline alarm clock watch timer
+
+# ---- abstract nouns
+joy: happiness bliss delight pleasure fun cheer glee
+love: affection tenderness devotion passion romance kindness mercy compassion
+fear: danger peril threat risk terror horror dread menace
+anger: rage fury wrath hatred spite envy jealousy greed
+calm: peace quiet stillness serenity patience
+free: freedom liberty escape release
+hope: faith trust belief promise wish prayer
+know: truth wisdom knowledge understanding insight
+power: strength might force authority control
+order: justice law rule duty discipline
+chaos: disorder confusion mess trouble havoc
+random: chance luck fate fortune accident coincidence
+beauty=good/wonder/bright*.3 pride=joy/rise*.3/tension*.2 doubt=fear*.5/think*.5 mercy=love/calm*.3 sorrow=sad
+death: mortality grave funeral burial
+memory: nostalgia reminiscence souvenir keepsake
+dream: vision fantasy reverie daydream nightmare
+fear: nightmare
+spirit: soul ghost spirit essence aura
+silence: hush stillness quiet calm
+
+# ---- common verbs
+come: arrive enter return approach appear
+leave: go depart exit quit vanish
+wait: remain linger dwell stay
+begin: start begin commence
+continuous: continue proceed persist carry
+hold: keep retain preserve hold save
+give: give offer provide pass deliver hand lend
+take: take carry grab get collect pick
+create: make build create produce form shape craft
+see: see watch notice spot glimpse view
+think: think believe imagine wonder suppose consider realise realize
+know: know understand recognise recognize learn discover
+feel: feel sense touch notice suffer enjoy
+want: want wish crave desire need long
+speech: speak talk say tell ask answer reply call
+move: move shift turn travel go head
+change: change become grow turn shift alter vary
+find: find discover locate uncover spot detect
+lose: lose miss misplace drop forget
+help: help aid assist support serve rescue
+try: try attempt struggle strive
+win=joy/rise/loud*.3 sell=money/give pay=money/give spend=money/time*.3 buy=money/take borrow=take lend=give serve=give/help
+joy: triumph succeed victory
+leave: resign retire

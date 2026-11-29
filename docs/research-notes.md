@@ -37,7 +37,7 @@ ticks every 10°/30°, stalks to the plane, far half faded. Wormholes: dark sphe
 filaments (golden #bc8957 / teal / blue by mass), dying = darker + wobblier (CCP 2019). Post: vignette 25–35 %,
 grain ±2–3 levels, no chromatic aberration.
 
-## spatial (neurosonde space)
+## spatial (neurogrande)
 - Seitzer, Tavakoli, Antic, Martius (2022), "On the pitfalls of heteroscedastic uncertainty estimation with probabilistic
   neural networks" (ICLR): β-NLL. With plain Gaussian NLL, the spatial net's variance collapsed on deterministic
   features (e.g. the coherence of a panned tone), and its mean predictions stalled at the class mean. β = 0.5 fixed it.

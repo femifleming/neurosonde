@@ -79,6 +79,46 @@ APVTS::ParameterLayout Processor::layout()
     f ("nebula", "nebula", 0, 1, 0.25f);
     f ("decay", "nebula decay", 0, 1, 0.6f);
     f ("learnwidth", "learned width", 0, 1, 0.0f);
+    // the neural convolution reverb on the master: its impulse response is written live by the network (freeze holds it)
+    f ("cvmix", "neural convolution", 0, 1, 0.0f);
+    f ("cvlen", "impulse length", 0.1f, 4, 2, 0.6f, "s");
+    f ("cvrate", "impulse update", 0.25f, 20, 2, 0.5f, "s");
+    f ("cvpre", "impulse pre-delay", 0, 150, 10, 0.6f, "ms");
+    b ("cvfreeze", "freeze impulse", false);
+    // the ear tones (difference tones) track the input's pitch
+    c ("ettrack", "ear tones pitch", { "pitch source", "track input", "track + harmonies" }, 1);
+    c ("etint", "ear tone interval", { "unison", "octave below", "octave above", "fifth", "fourth", "major third", "minor third" }, 0);
+    f ("etglide", "ear tone glide", 2, 1000, 40, 0.4f, "ms");
+    f ("etconf", "tracking confidence", 0, 1, 0.35f);
+    b ("ethold", "hold pitch in silence", true);
+    // the shortwave engine: up to four receivers tuned live so their spectra add up to the target
+    c ("swvoices", "shortwave voices", { "1", "2", "3", "4" }, 0);
+    f ("swtarget", "shortwave target", 0, 1, 0.6f);   // 0 the input's spectrum … 1 the network's decoded spectrum
+    f ("swfollow", "shortwave follow", 0, 1, 0.5f);   // how readily the receivers jump to a better match
+    f ("swjump", "shortwave jump threshold", 0, 1, 0.3f);
+    // scenes: the preset morph, the recall glide, the timeline of snapshots
+    b ("pmon", "preset morph on", false);
+    f ("pmorph", "preset morph", 0, 1, 0);
+    f ("pmglide", "recall glide", 0, 20, 1.5f, 0.45f, "s");
+    b ("tlon", "timeline on", false);
+    c ("tlmode", "timeline", { "morph", "cut" }, 0);
+    c ("tlsync", "timeline clock", { "host", "free" }, 0);
+    b ("tlplay", "timeline play", false);
+    f ("tllen", "timeline length", 1, 64, 8, 0.6f, "bars");
+    f ("tlbpm", "timeline tempo", 20, 300, 120, 0.6f, "bpm");
+    // the patch notes read as a story: the whole text at once, or read along word by word
+    c ("nrmode", "notes reading", { "whole text", "read along" }, 0);
+    f ("nrwpm", "reading speed", 10, 400, 90, 0.5f, "wpm");
+    f ("nrwin", "reading window", 3, 60, 14, 0.6f, "words");
+    b ("nrloop", "reading loops", true);
+    // the radio as an input (a shortwave receiver on the KiwiSDR network)
+    c ("rdin", "listen to", { "input", "shortwave", "weather radio", "input + shortwave", "input + weather radio" }, 0);
+    f ("rdlevel", "radio level", -24, 24, 0, 1, "db");
+    // live weather mapped to parameters: eight slots (source and target are chosen in the editor; the depth is automatable)
+    b ("wxon", "weather mapping", false);
+    f ("wxahead", "forecast look-ahead", 0, 168, 0, 0.5f, "h");
+    f ("wxlapse", "forecast time-lapse", 0, 48, 0, 0.5f, "h/min");
+    for (int k = 0; k < kWxSlots; ++k) f ("wx" + juce::String (k + 1) + "amt", "weather map " + juce::String (k + 1) + " depth", -1, 1, 0.5f);
 #if NS_SPATIAL
     c ("sformat", "output", { "ambix", "binaural", "stereo", "quad", "5.1", "7.1.4" }, 1);
     c ("sorder", "ambisonic order", { "1", "2", "3", "4", "5", "6", "7" }, 2);
@@ -94,6 +134,9 @@ APVTS::ParameterLayout Processor::layout()
     f ("rdecay", "room decay", 0, 1, 0.6f);
     f ("yaw", "scene yaw", -180, 180, 0, 1, "deg");
     f ("stilt", "scene tilt", -90, 90, 0, 1, "deg");
+    f ("roomlearn", "learn the room", 0, 1, 0.7f);     // the room follows the input's (measured, then as the network predicts it)
+    f ("wander", "wander", 0, 1, 0.3f);                // the least the sources move: never quite still
+    f ("wxspace", "weather drives space", 0, 1, 0.0f); // live weather as a spatial tool: wind, gusts, cloud, visibility, pressure, rain
 #endif
     return l;
 }
@@ -107,11 +150,19 @@ Processor::Processor()
 {
     formats.registerBasicFormats();
     inst = std::make_unique<Instance> (holder->brain);
+    buildParamTable();
+    radio = std::make_unique<radio::Radio> (juce::File (juce::String (brain().folder())).getChildFile ("radio"));
+    // the network's decoded spectrum, every hop, is what the radios search for in match mode (non-blocking copy)
+    inst->controlTap = [this] (const Control& c) { if (radioMatchOn.load (std::memory_order_relaxed)) radio->setTargetMel (c.mel, kMel); };
+    housekeeping.startTimerHz (10);
     startThread();
 }
 
 Processor::~Processor()
 {
+    housekeeping.stopTimer();
+    inst->controlTap = nullptr;
+    wxrAudio.store (nullptr);
     if (capturing()) toggleCapture();
     captureThread.stopThread (2000);
     signalThreadShouldExit(); notify();
@@ -148,18 +199,20 @@ void Processor::prepareToPlay (double sr, int block)
     setLatencySamples (inst->latencySamples());   // the output limiter's look-ahead
     silentIn.setSize (2, std::max (block, 8192)); spareSc.setSize (2, std::max (block, 8192));
     silentZero.setSize (1, std::max (block, 8192)); silentZero.clear();
+    const int rb = std::max (block, 8192);
+    radio->prepare (sr, rb);
+    radioL.assign ((size_t) rb, 0.0f); radioR.assign ((size_t) rb, 0.0f); inMixL.assign ((size_t) rb, 0.0f); inMixR.assign ((size_t) rb, 0.0f); monoIn.assign ((size_t) rb, 0.0f);
 
 }
 
 void Processor::readParams (Params& p) const
 {
-    auto v = [&] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    auto vs = [&] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
+    auto v = [&] (const char* id) { return val (id); };
     for (int k = 0; k < Synth::kLayers; ++k)
     {
-        auto& L = p.layer[(size_t) k];
-        L.on = vs (lid (k, "on")) > 0.5f; L.mode = (int) vs (lid (k, "mode")); L.level = vs (lid (k, "level"));
-        L.pan = vs (lid (k, "pan")); L.character = vs (lid (k, "char"));
+        auto& L = p.layer[(size_t) k]; const auto& ix = layerIdx[(size_t) k];
+        L.on = valAt (ix[0]) > 0.5f; L.mode = (int) valAt (ix[1]); L.level = valAt (ix[2]);
+        L.pan = valAt (ix[3]); L.character = valAt (ix[4]);
     }
     p.combine = (int) v ("combine"); p.morph = v ("morph"); p.morphSource = (int) v ("morphsrc"); p.morphRate = v ("morphrate");
     p.lucid = v ("lucid"); p.temperature = v ("temp"); p.drift = v ("drift"); p.dreamEngine = (int) v ("dream");
@@ -170,11 +223,20 @@ void Processor::readParams (Params& p) const
     p.ringSize = v ("ring"); p.pitchFollow = v ("pitchfollow"); p.imprint = v ("imprint"); p.tilt = v ("tilt"); p.notesInfluence = v ("notesinf");
     p.width = v ("width"); p.spin = v ("spin"); p.nebula = v ("nebula"); p.decay = v ("decay");
     p.learnedWidth = v ("learnwidth");
+    p.convMix = v ("cvmix"); p.convLength = v ("cvlen"); p.convRate = v ("cvrate"); p.convPreDelay = v ("cvpre"); p.convFreeze = v ("cvfreeze") > 0.5f;
+    p.earTrack = (int) v ("ettrack"); p.earInterval = (int) v ("etint"); p.earGlide = v ("etglide"); p.earConf = v ("etconf"); p.earHold = v ("ethold") > 0.5f;
 #if NS_SPATIAL
     p.spatial = true; p.format = (int) v ("sformat"); p.order = (int) v ("sorder") + 1;
     p.follow = v ("follow"); p.span = v ("span"); p.elevSpan = v ("elev"); p.orbit = v ("orbit"); p.distance = v ("distance");
     p.layerSpread = v ("lspread"); p.room = v ("room"); p.early = v ("early"); p.late = v ("late"); p.roomDecay = v ("rdecay");
     p.yaw = v ("yaw") * (float) M_PI / 180; p.sceneTilt = v ("stilt") * (float) M_PI / 180;
+    p.roomLearn = v ("roomlearn"); p.wander = v ("wander");
+    p.wxSpace = v ("wxspace");
+    {
+        auto w = [this] (int i) { return wxValue[(size_t) i].load (std::memory_order_relaxed); };
+        p.wxWindDir = w (weather::kWindDir); p.wxWind = w (weather::kWind); p.wxGust = w (weather::kGust); p.wxCloud = w (weather::kCloud);
+        p.wxRain = std::max (w (weather::kPrecip), 0.5f * w (weather::kPrecipProb)); p.wxVis = w (weather::kVisibility); p.wxPressTrend = w (weather::kPressureTrend);
+    }
 #endif
 }
 
@@ -191,6 +253,18 @@ void Processor::paceOfflineRender (bool offlineLearning)
 void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals nd;
+    // what plays: the knobs, through the scenes (preset morph, timeline, recall glide), then the words
+    for (int i = 0; i < nParams; ++i) work[(size_t) i] = plist[(size_t) i]->getValue();
+    {
+        updateTimeline (buf.getNumSamples());
+        TimelinePos tp; tp.active = apvts.getRawParameterValue ("tlon")->load() > 0.5f; tp.cut = (int) apvts.getRawParameterValue ("tlmode")->load() == 1;
+        tp.beat = tlBeat.load(); tp.lengthBeats = tlLength.load();
+        scenes.process (work.data(), buf.getNumSamples() / std::max (1.0, sampleRate), apvts.getRawParameterValue ("pmon")->load() > 0.5f,
+                        apvts.getRawParameterValue ("pmorph")->load(), tp);
+        applyWords (buf.getNumSamples());
+        applyWeather (buf.getNumSamples());
+    }
+    for (int i = 0; i < nParams; ++i) eff[(size_t) i].store (work[(size_t) i]);
     readParams (inst->params);
     auto& s = brain().settings;
     s.plasticity = apvts.getRawParameterValue ("plastic")->load();
@@ -205,6 +279,29 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
     const float* inL = nIn > 0 ? mainIn.getReadPointer (0) : silentIn.getReadPointer (0);
     const float* inR = nIn > 1 ? mainIn.getReadPointer (1) : inL;
     if (nIn == 0) silentIn.clear();
+    // the radio: what it hears (for match mode), what it plays (the shortwave engine, and the input when chosen)
+    {
+        const int nb = std::min (n, (int) radioL.size());
+        if (radioMatchOn.load()) { for (int i = 0; i < nb; ++i) monoIn[(size_t) i] = 0.5f * (inL[i] + inR[i]); radio->pushInput (monoIn.data(), nb, sampleRate); }
+        const int got = radio->isEnabled() ? radio->render (radioL.data(), radioR.data(), nb) : 0;
+        if (got == 0) { std::fill (radioL.begin(), radioL.begin() + nb, 0.0f); std::fill (radioR.begin(), radioR.begin() + nb, 0.0f); }
+        radioGot.store (got);
+        inst->setExternalSource (radioMatchOn.load() ? radioL.data() : nullptr, radioR.data(), radioMatchOn.load() ? nb : 0);
+        const int src = (int) apvts.getRawParameterValue ("rdin")->load();
+        if (src == 2 || src == 4)
+        {
+            // NOAA Weather Radio (an internet relay of the transmitter), decoded and resampled by the weather radio
+            if (auto* w = wxrAudio.load()) { if (w->render (radioL.data(), radioR.data(), nb) == 0) { std::fill (radioL.begin(), radioL.begin() + nb, 0.0f); std::fill (radioR.begin(), radioR.begin() + nb, 0.0f); } }
+            else { std::fill (radioL.begin(), radioL.begin() + nb, 0.0f); std::fill (radioR.begin(), radioR.begin() + nb, 0.0f); }
+        }
+        if (src >= 1)
+        {
+            const float g = juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("rdlevel")->load());
+            const float keep = src >= 3 ? 1.0f : 0.0f;
+            for (int i = 0; i < nb; ++i) { inMixL[(size_t) i] = inL[i] * keep + radioL[(size_t) i] * g; inMixR[(size_t) i] = inR[i] * keep + radioR[(size_t) i] * g; }
+            inL = inMixL.data(); inR = inMixR.data();
+        }
+    }
     // sidechain: when enabled, it is what Neurosonde listens to (learns from, follows)
     const float* scL = nullptr; const float* scR = nullptr;
     if (auto* sc = getBus (true, 1); sc != nullptr && sc->isEnabled() && sc->getNumberOfChannels() > 0)
@@ -304,13 +401,292 @@ void Processor::setCurrentProgram (int i)
 {
     if (! juce::isPositiveAndBelow (i, (int) presets().size())) return;
     currentProgram = i;
-    // start from the defaults, then the preset's values
+    recallPreset (presets()[(size_t) i].name);
+}
+
+// ---- the parameter table: every parameter in order, its steps, whether scenes move it ---------------------------------
+void Processor::buildParamTable()
+{
+    std::vector<ParamMeta> meta;
     for (auto* prm : getParameters())
-        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (prm)) r->setValueNotifyingHost (r->getDefaultValue());
-    for (auto& [id, v] : presets()[(size_t) i].values)
-        if (auto* r = apvts.getParameter (id)) r->setValueNotifyingHost (r->convertTo0to1 (v));
-    setNotes (presets()[(size_t) i].notes);
+        if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (prm))
+        {
+            ParamMeta m; m.id = r->getParameterID();
+            if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (r)) m.steps = c->choices.size();
+            else if (dynamic_cast<juce::AudioParameterBool*> (r)) m.steps = 2;
+            static const juce::StringArray fixed { "learnmode", "epochs", "listen", "plastic", "sleep", "betamax", "sformat", "sorder" };
+            m.morphable = ! fixed.contains (m.id) && ! m.id.startsWith ("pm") && ! m.id.startsWith ("tl") && ! m.id.startsWith ("nr") && ! m.id.startsWith ("rd")
+                       && ! m.id.startsWith ("wx");
+            pindex[m.id.toStdString()] = (int) plist.size();
+            plist.push_back (r); meta.push_back (m);
+        }
+    nParams = (int) plist.size();
+    eff.reset (new std::atomic<float>[(size_t) nParams]);
+    for (int i = 0; i < nParams; ++i) eff[(size_t) i].store (plist[(size_t) i]->getValue());
+    work.assign ((size_t) nParams, 0.0f);
+    scenes.init (std::move (meta));
+    for (int k = 0; k < Synth::kLayers && k < 4; ++k)
+    {
+        int q = 0;
+        for (auto* w : { "on", "mode", "level", "pan", "char" }) layerIdx[(size_t) k][(size_t) q++] = paramIndex (lid (k, w));
+    }
+    for (int k = 0; k < kWxSlots; ++k) { wxSource[(size_t) k].store (-1); wxTarget[(size_t) k].store (-1); wxAmt[(size_t) k] = apvts.getRawParameterValue ("wx" + juce::String (k + 1) + "amt"); }
+    for (auto& v : wxValue) v.store (0.0f);
+    // the word engine's view of the parameters
+    for (int i = 0; i < nParams; ++i)
+    {
+        words::ParamInfo pi; pi.id = plist[(size_t) i]->getParameterID().toStdString();
+        const auto& m = scenes.params()[(size_t) i];
+        pi.kind = m.steps == 2 && dynamic_cast<juce::AudioParameterBool*> (plist[(size_t) i]) ? words::kBoolParam : m.steps > 1 ? words::kChoiceParam : words::kFloatParam;
+        pi.nChoices = std::max (0, m.steps); pi.defaultNorm = plist[(size_t) i]->getDefaultValue();
+        wordParamList.push_back (pi);
+    }
+    wordOffsets.assign ((size_t) nParams, 0.0f); wordChoice.assign ((size_t) nParams, -1);
+}
+
+Sound Processor::knobs() const
+{
+    Sound s ((size_t) nParams);
+    for (int i = 0; i < nParams; ++i) s[(size_t) i] = plist[(size_t) i]->getValue();
+    return s;
+}
+
+void Processor::applySound (const Sound& s, double glideSeconds)
+{
+    if ((int) s.size() != nParams) return;
+    scenes.requestGlide (glideSeconds);   // first: the glide starts from what is playing now
+    const auto& meta = scenes.params();
+    for (int i = 0; i < nParams; ++i)
+        if (meta[(size_t) i].morphable && std::abs (plist[(size_t) i]->getValue() - s[(size_t) i]) > 1e-7f)
+        {
+            plist[(size_t) i]->beginChangeGesture(); plist[(size_t) i]->setValueNotifyingHost (s[(size_t) i]); plist[(size_t) i]->endChangeGesture();
+        }
+}
+
+std::unique_ptr<juce::XmlElement> Processor::soundToXml (const Sound& s) const
+{
+    auto x = std::make_unique<juce::XmlElement> ("SOUND");
+    const auto& meta = scenes.params();
+    for (int i = 0; i < nParams && i < (int) s.size(); ++i)
+        if (meta[(size_t) i].morphable)
+        {
+            auto* p = x->createNewChildElement ("P");
+            p->setAttribute ("id", meta[(size_t) i].id);
+            p->setAttribute ("v", (double) plist[(size_t) i]->convertFrom0to1 (s[(size_t) i]));
+        }
+    return x;
+}
+
+Sound Processor::soundFromXml (const juce::XmlElement& x) const
+{
+    Sound s ((size_t) nParams);
+    for (int i = 0; i < nParams; ++i) s[(size_t) i] = plist[(size_t) i]->getDefaultValue();
+    for (auto* p : x.getChildWithTagNameIterator ("P"))
+    {
+        const int i = paramIndex (p->getStringAttribute ("id"));
+        if (i >= 0) s[(size_t) i] = juce::jlimit (0.0f, 1.0f, plist[(size_t) i]->convertTo0to1 ((float) p->getDoubleAttribute ("v")));
+    }
+    return s;
+}
+
+// ---- presets: the factory's (in the code) and the user's (files) ------------------------------------------------------
+Sound Processor::factorySound (int index) const
+{
+    Sound s ((size_t) nParams);
+    for (int i = 0; i < nParams; ++i) s[(size_t) i] = plist[(size_t) i]->getDefaultValue();
+    if (juce::isPositiveAndBelow (index, (int) presets().size()))
+        for (auto& [id, v] : presets()[(size_t) index].values)
+            if (const int i = paramIndex (id); i >= 0) s[(size_t) i] = plist[(size_t) i]->convertTo0to1 (v);
+    return s;
+}
+
+std::vector<Processor::PresetInfo> Processor::presetList() const
+{
+    std::vector<PresetInfo> v;
+    for (auto& p : presets()) v.push_back ({ p.name, false });
+    auto files = presetFolder().findChildFiles (juce::File::findFiles, false, "*.nspreset");
+    files.sort();
+    for (auto& f : files) v.push_back ({ f.getFileNameWithoutExtension(), true });
+    return v;
+}
+
+Sound Processor::presetSound (const juce::String& name) const
+{
+    for (size_t i = 0; i < presets().size(); ++i) if (name == presets()[i].name) return factorySound ((int) i);
+    if (auto x = juce::XmlDocument::parse (presetFolder().getChildFile (juce::File::createLegalFileName (name) + ".nspreset")))
+        if (auto* snd = x->getChildByName ("SOUND")) return soundFromXml (*snd);
+    return {};
+}
+
+bool Processor::recallPreset (const juce::String& name)
+{
+    juce::String text; bool found = false;
+    for (size_t i = 0; i < presets().size(); ++i)
+        if (name == presets()[i].name) { text = presets()[i].notes; currentProgram = (int) i; found = true; }
+    if (! found)
+    {
+        auto x = juce::XmlDocument::parse (presetFolder().getChildFile (juce::File::createLegalFileName (name) + ".nspreset"));
+        if (! x) return false;
+        text = x->getStringAttribute ("notes"); found = true;
+    }
+    const auto s = presetSound (name);
+    if (s.empty()) return false;
+    applySound (s, apvts.getRawParameterValue ("pmglide")->load());
+    setNotes (text);
+    currentPresetName = name;
     if (auto* ed = dynamic_cast<Editor*> (getActiveEditor())) ed->notesChangedExternally();
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
+    return true;
+}
+
+bool Processor::saveUserPreset (const juce::String& name)
+{
+    const auto clean = juce::File::createLegalFileName (name.trim());
+    if (clean.isEmpty()) return false;
+    presetFolder().createDirectory();
+    juce::XmlElement x ("NSPRESET");
+    x.setAttribute ("name", name.trim()); x.setAttribute ("notes", notes); x.setAttribute ("version", 1);
+    x.addChildElement (soundToXml (knobs()).release());
+    const bool ok = x.writeTo (presetFolder().getChildFile (clean + ".nspreset"));
+    if (ok) currentPresetName = name.trim();
+    return ok;
+}
+
+bool Processor::deleteUserPreset (const juce::String& name)
+{
+    auto f = presetFolder().getChildFile (juce::File::createLegalFileName (name) + ".nspreset");
+    return f.existsAsFile() && f.deleteFile();
+}
+
+void Processor::setMorphEnds (const juce::String& a, const juce::String& b)
+{
+    morphA = a; morphB = b;
+    scenes.publishAB (presetSound (a), presetSound (b));
+}
+
+// ---- snapshots, the timeline, songs -------------------------------------------------------------------------------------
+int Processor::addSnapshot (const juce::String& name)
+{
+    if ((int) snapshots.size() >= SceneEngine::kMaxSnaps) return -1;
+    snapshots.push_back ({ name.isNotEmpty() ? name : "snapshot " + juce::String ((int) snapshots.size() + 1), knobs() });
+    publishScenes();
+    return (int) snapshots.size() - 1;
+}
+void Processor::deleteSnapshot (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) snapshots.size())) return;
+    snapshots.erase (snapshots.begin() + index);
+    std::vector<Marker> keep;
+    for (auto m : markers) { if (m.snap == index) continue; if (m.snap > index) --m.snap; keep.push_back (m); }
+    markers = keep;
+    publishScenes();
+}
+void Processor::recallSnapshot (int index)
+{
+    if (juce::isPositiveAndBelow (index, (int) snapshots.size())) applySound (snapshots[(size_t) index].sound, apvts.getRawParameterValue ("pmglide")->load());
+}
+void Processor::renameSnapshot (int index, const juce::String& name) { if (juce::isPositiveAndBelow (index, (int) snapshots.size())) snapshots[(size_t) index].name = name; }
+void Processor::setMarkers (std::vector<Marker> m)
+{
+    std::sort (m.begin(), m.end(), [] (const Marker& a, const Marker& b) { return a.beat < b.beat; });
+    markers = m; publishScenes();
+}
+void Processor::publishScenes()
+{
+    std::vector<Sound> s; for (auto& sn : snapshots) s.push_back (sn.sound);
+    scenes.publishSnapshots (s);
+    std::vector<Marker> m; for (auto& mk : markers) if (juce::isPositiveAndBelow (mk.snap, (int) snapshots.size())) m.push_back (mk);
+    scenes.publishMarkers (m);
+}
+
+/** the timeline's clock: the host's (quarter notes, its bars) or its own (the timeline tempo, or the host's tempo) */
+void Processor::updateTimeline (int numSamples)
+{
+    double bpm = apvts.getRawParameterValue ("tlbpm")->load(), ppq = -1; bool hostPlaying = false; int num = 4, den = 4;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm()) if (*b > 1) bpm = *b;
+            if (auto q = pos->getPpqPosition()) ppq = *q;
+            if (auto ts = pos->getTimeSignature()) { num = std::max (1, ts->numerator); den = std::max (1, ts->denominator); }
+            hostPlaying = pos->getIsPlaying();
+        }
+    const double barQ = num * 4.0 / den;
+    tlLength.store (std::max (1.0, (double) apvts.getRawParameterValue ("tllen")->load()) * barQ);
+    const bool hostSync = (int) apvts.getRawParameterValue ("tlsync")->load() == 0 && ppq >= 0;
+    if (hostSync) { tlBeat.store (ppq); tlRunning.store (hostPlaying); }
+    else
+    {
+        const bool run = apvts.getRawParameterValue ("tlplay")->load() > 0.5f;
+        if (rewindReq.exchange (false)) freeBeat = 0;
+        if (run) freeBeat += numSamples / std::max (1.0, sampleRate) * bpm / 60.0;
+        freeBeat = std::fmod (freeBeat, tlLength.load());
+        tlBeat.store (freeBeat); tlRunning.store (run);
+    }
+}
+void Processor::rewindTimeline() { rewindReq.store (true); }
+
+std::unique_ptr<juce::XmlElement> Processor::songToXml() const
+{
+    auto x = std::make_unique<juce::XmlElement> ("NSSONG");
+    x->setAttribute ("version", 1);
+    for (auto* id : { "tllen", "tlmode", "tlsync", "tlbpm" }) x->setAttribute (id, (double) apvts.getRawParameterValue (id)->load());
+    for (auto& s : snapshots) { auto* e = x->createNewChildElement ("SNAP"); e->setAttribute ("name", s.name); e->addChildElement (soundToXml (s.sound).release()); }
+    for (auto& m : markers) { auto* e = x->createNewChildElement ("MARK"); e->setAttribute ("beat", m.beat); e->setAttribute ("snap", m.snap); }
+    for (auto& sp : spaceSnaps)
+    {
+        auto* e = x->createNewChildElement ("SPACE"); e->setAttribute ("name", sp.name);
+        for (auto& [id, v] : sp.values) { auto* p = e->createNewChildElement ("P"); p->setAttribute ("id", id); p->setAttribute ("v", (double) v); }
+    }
+    return x;
+}
+void Processor::songFromXml (const juce::XmlElement& x)
+{
+    snapshots.clear(); markers.clear();
+    for (auto* e : x.getChildWithTagNameIterator ("SNAP"))
+        if (auto* snd = e->getChildByName ("SOUND")) snapshots.push_back ({ e->getStringAttribute ("name"), soundFromXml (*snd) });
+    for (auto* e : x.getChildWithTagNameIterator ("MARK")) markers.push_back ({ e->getDoubleAttribute ("beat"), e->getIntAttribute ("snap") });
+    spaceSnaps.clear();
+    for (auto* e : x.getChildWithTagNameIterator ("SPACE"))
+    {
+        SpaceSnapshot sp; sp.name = e->getStringAttribute ("name");
+        for (auto* p : e->getChildWithTagNameIterator ("P")) sp.values.push_back ({ p->getStringAttribute ("id"), (float) p->getDoubleAttribute ("v") });
+        spaceSnaps.push_back (sp);
+    }
+    for (auto* id : { "tllen", "tlmode", "tlsync", "tlbpm" })
+        if (x.hasAttribute (id)) if (auto* r = apvts.getParameter (id)) r->setValueNotifyingHost (r->convertTo0to1 ((float) x.getDoubleAttribute (id)));
+    setMarkers (markers);
+}
+juce::StringArray Processor::songList() const
+{
+    juce::StringArray s;
+    for (auto& f : songFolder().findChildFiles (juce::File::findFiles, false, "*.nssong")) s.add (f.getFileNameWithoutExtension());
+    s.sort (true);
+    return s;
+}
+bool Processor::saveSong (const juce::String& name)
+{
+    const auto clean = juce::File::createLegalFileName (name.trim());
+    if (clean.isEmpty()) return false;
+    songFolder().createDirectory();
+    auto x = songToXml(); x->setAttribute ("name", name.trim());
+    const bool ok = x->writeTo (songFolder().getChildFile (clean + ".nssong"));
+    if (ok) currentSong = name.trim();
+    return ok;
+}
+bool Processor::recallSong (const juce::String& name)
+{
+    auto x = juce::XmlDocument::parse (songFolder().getChildFile (juce::File::createLegalFileName (name) + ".nssong"));
+    if (! x || ! x->hasTagName ("NSSONG")) return false;
+    songFromXml (*x); currentSong = name;
+    return true;
+}
+bool Processor::deleteSong (const juce::String& name)
+{
+    auto f = songFolder().getChildFile (juce::File::createLegalFileName (name) + ".nssong");
+    if (! f.existsAsFile()) return false;
+    if (currentSong == name) currentSong = {};
+    return f.deleteFile();
 }
 
 // ---- capture -------------------------------------------------------------------------------------------------------
@@ -354,12 +730,34 @@ void Processor::getStateInformation (juce::MemoryBlock& dest)
     juce::StringArray r; for (int x : route) r.add (juce::String (x));
     st.setProperty ("route", r.joinIntoString (","), nullptr);
     st.setProperty ("program", currentProgram, nullptr);   // the preset's name comes back with the session
-    if (auto xml = st.createXml()) copyXmlToBinary (*xml, dest);
+    st.setProperty ("presetName", currentPresetName, nullptr);
+    st.setProperty ("morphA", morphA, nullptr); st.setProperty ("morphB", morphB, nullptr);
+    st.setProperty ("song", currentSong, nullptr);
+    auto xml = st.createXml();
+    if (! xml) return;
+    xml->addChildElement (songToXml().release());          // the snapshots and the timeline live in the session
+    xml->addChildElement (new juce::XmlElement (radioStateXml()));
+    {
+        auto* wm = xml->createNewChildElement ("WXMAP");
+        for (int k = 0; k < kWxSlots; ++k)
+        { auto* e = wm->createNewChildElement ("SLOT"); e->setAttribute ("source", wxSource[(size_t) k].load()); e->setAttribute ("target", wxTargetId[(size_t) k]); }
+    }
+    copyXmlToBinary (*xml, dest);
 }
 void Processor::setStateInformation (const void* d, int size)
 {
     if (auto xml = getXmlFromBinary (d, size))
     {
+        std::unique_ptr<juce::XmlElement> song, radioXml;
+        if (auto* e = xml->getChildByName ("NSSONG")) { song = std::make_unique<juce::XmlElement> (*e); xml->removeChildElement (e, true); }
+        if (auto* e = xml->getChildByName ("RADIO")) { radioXml = std::make_unique<juce::XmlElement> (*e); xml->removeChildElement (e, true); }
+        for (int k = 0; k < kWxSlots; ++k) setWeatherMap (k, -1, {});
+        if (auto* e = xml->getChildByName ("WXMAP"))
+        {
+            int k = 0;
+            for (auto* sl : e->getChildWithTagNameIterator ("SLOT")) { if (k < kWxSlots) setWeatherMap (k, sl->getIntAttribute ("source", -1), sl->getStringAttribute ("target")); ++k; }
+            xml->removeChildElement (e, true);
+        }
         auto st = juce::ValueTree::fromXml (*xml);
         if (! st.isValid()) return;
         setNotes (st.getProperty ("notes").toString());
@@ -367,28 +765,135 @@ void Processor::setStateInformation (const void* d, int size)
         setRoute (r);
         // only the index: the parameters in the state already hold the sound (applying the preset would undo edits)
         currentProgram = juce::jlimit (0, std::max (0, getNumPrograms() - 1), (int) st.getProperty ("program", 0));
-        st.removeProperty ("notes", nullptr); st.removeProperty ("route", nullptr); st.removeProperty ("program", nullptr);
+        currentPresetName = st.getProperty ("presetName").toString();
+        const juce::String a = st.getProperty ("morphA").toString(), b = st.getProperty ("morphB").toString();
+        currentSong = st.getProperty ("song").toString();
+        for (auto* id : { "notes", "route", "program", "presetName", "morphA", "morphB", "song" }) st.removeProperty (id, nullptr);
         apvts.replaceState (st);
+        if (song) songFromXml (*song); else { snapshots.clear(); markers.clear(); publishScenes(); }
+        if (radioXml) setRadioStateXml (*radioXml);
+        setMorphEnds (a, b);
+        if (auto* ed = dynamic_cast<Editor*> (getActiveEditor())) ed->notesChangedExternally();
         updateHostDisplay (ChangeDetails().withProgramChanged (true));
     }
 }
 
-// ---- journal ----------------------------------------------------------------------------------------------------
-void Processor::logJournal()
+// ---- journal: journal.xml next to the brain (the old journal.txt is taken in once) ----------------------------------
+namespace
 {
-    if (notes.trim().isEmpty()) return;
-    auto f = juce::File (juce::String (brain().folder())).getChildFile ("journal.txt");
-    const auto line = juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M") + "\t" + juce::String ((juce::int64) brain().stats.vaeSteps.load())
-                    + "\t" + notes.replaceCharacters ("\t\n\r", "   ") + "\n";
-    f.appendText (line, false, false, "\n");
-    brain().remember (notes.upToFirstOccurrenceOf ("\n", false, false).substring (0, 60).toStdString());
+struct JournalFile
+{
+    juce::File file;
+    juce::InterProcessLock ipl { "neurosonde-journal" };
+    std::unique_ptr<juce::XmlElement> load (const juce::File& legacy)
+    {
+        if (auto x = juce::XmlDocument::parse (file); x && x->hasTagName ("JOURNAL")) return x;
+        auto x = std::make_unique<juce::XmlElement> ("JOURNAL");
+        if (legacy.existsAsFile())
+        {
+            juce::StringArray lines; legacy.readLines (lines); lines.removeEmptyStrings();
+            juce::int64 id = 1;
+            for (auto& l : lines)
+            {
+                auto p = juce::StringArray::fromTokens (l, "\t", "");
+                auto* e = x->createNewChildElement ("ENTRY");
+                e->setAttribute ("id", juce::String (id++)); e->setAttribute ("time", p[0]); e->setAttribute ("steps", p[1]);
+                e->createNewChildElement ("NOTES")->addTextElement (p[2]);
+            }
+        }
+        return x;
+    }
+};
 }
-juce::StringArray Processor::journal() const
+
+std::vector<Processor::JournalEntry> Processor::journalEntries() const
 {
-    auto f = juce::File (juce::String (holder->brain->folder())).getChildFile ("journal.txt");
-    juce::StringArray lines; f.readLines (lines); lines.removeEmptyStrings();
-    juce::StringArray out; for (int i = lines.size(); --i >= 0;) out.add (lines[i]);
-    return out;
+    JournalFile jf; jf.file = juce::File (juce::String (brain().folder())).getChildFile ("journal.xml");
+    const juce::InterProcessLock::ScopedLockType l (jf.ipl);
+    auto x = jf.load (jf.file.getSiblingFile ("journal.txt"));
+    std::vector<JournalEntry> v;
+    for (auto* e : x->getChildWithTagNameIterator ("ENTRY"))
+    {
+        JournalEntry j; j.id = e->getStringAttribute ("id").getLargeIntValue(); j.time = e->getStringAttribute ("time");
+        j.steps = e->getStringAttribute ("steps").getLargeIntValue();
+        if (auto* nn = e->getChildByName ("NOTES")) j.notes = nn->getAllSubText();
+        j.title = j.notes.upToFirstOccurrenceOf ("\n", false, false).trim().substring (0, 80);
+        if (auto* snd = e->getChildByName ("SOUND")) j.sound = snd->toString (juce::XmlElement::TextFormat().singleLine().withoutHeader());
+        v.push_back (j);
+    }
+    std::reverse (v.begin(), v.end());
+    return v;
+}
+
+juce::int64 Processor::journalSave()
+{
+    JournalFile jf; jf.file = juce::File (juce::String (brain().folder())).getChildFile ("journal.xml");
+    juce::int64 id = 0;
+    {
+        const juce::InterProcessLock::ScopedLockType l (jf.ipl);
+        auto x = jf.load (jf.file.getSiblingFile ("journal.txt"));
+        id = juce::Time::currentTimeMillis();
+        for (auto* e : x->getChildWithTagNameIterator ("ENTRY")) id = std::max (id, e->getStringAttribute ("id").getLargeIntValue() + 1);
+        auto* e = x->createNewChildElement ("ENTRY");
+        e->setAttribute ("id", juce::String (id)); e->setAttribute ("time", juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M"));
+        e->setAttribute ("steps", juce::String ((juce::int64) brain().stats.vaeSteps.load()));
+        e->createNewChildElement ("NOTES")->addTextElement (notes);
+        e->addChildElement (soundToXml (knobs()).release());
+        if (! x->writeTo (jf.file)) return 0;
+    }
+    if (notes.trim().isNotEmpty()) brain().remember (notes.upToFirstOccurrenceOf ("\n", false, false).substring (0, 60).toStdString());
+    return id;
+}
+
+bool Processor::journalOverwrite (juce::int64 id)
+{
+    JournalFile jf; jf.file = juce::File (juce::String (brain().folder())).getChildFile ("journal.xml");
+    const juce::InterProcessLock::ScopedLockType l (jf.ipl);
+    auto x = jf.load (jf.file.getSiblingFile ("journal.txt"));
+    for (auto* e : x->getChildWithTagNameIterator ("ENTRY"))
+        if (e->getStringAttribute ("id").getLargeIntValue() == id)
+        {
+            e->deleteAllChildElements();
+            e->setAttribute ("time", juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M"));
+            e->setAttribute ("steps", juce::String ((juce::int64) brain().stats.vaeSteps.load()));
+            e->createNewChildElement ("NOTES")->addTextElement (notes);
+            e->addChildElement (soundToXml (knobs()).release());
+            return x->writeTo (jf.file);
+        }
+    return false;
+}
+
+bool Processor::journalDelete (juce::int64 id)
+{
+    JournalFile jf; jf.file = juce::File (juce::String (brain().folder())).getChildFile ("journal.xml");
+    const juce::InterProcessLock::ScopedLockType l (jf.ipl);
+    auto x = jf.load (jf.file.getSiblingFile ("journal.txt"));
+    for (auto* e : x->getChildWithTagNameIterator ("ENTRY"))
+        if (e->getStringAttribute ("id").getLargeIntValue() == id) { x->removeChildElement (e, true); return x->writeTo (jf.file); }
+    return false;
+}
+
+bool Processor::journalRecall (juce::int64 id)
+{
+    for (auto& j : journalEntries())
+        if (j.id == id)
+        {
+            if (j.sound.isNotEmpty())
+                if (auto snd = juce::XmlDocument::parse (j.sound)) applySound (soundFromXml (*snd), apvts.getRawParameterValue ("pmglide")->load());
+            setNotes (j.notes);
+            if (auto* ed = dynamic_cast<Editor*> (getActiveEditor())) ed->notesChangedExternally();
+            return true;
+        }
+    return false;
+}
+
+void Processor::journalInit()
+{
+    Sound s ((size_t) nParams);
+    for (int i = 0; i < nParams; ++i) s[(size_t) i] = plist[(size_t) i]->getDefaultValue();
+    applySound (s, apvts.getRawParameterValue ("pmglide")->load());
+    setNotes ({});
+    if (auto* ed = dynamic_cast<Editor*> (getActiveEditor())) ed->notesChangedExternally();
 }
 
 // ---- files ------------------------------------------------------------------------------------------------------
@@ -580,3 +1085,232 @@ void Processor::processFile (FileJob& job)
 } // namespace ns
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ns::Processor(); }
+
+namespace ns
+{
+// ---- weather mapping: offset = depth × source (0..1), on top of everything else, clamped ----------------------------------
+void Processor::applyWeather (int)
+{
+    if (apvts.getRawParameterValue ("wxon")->load() < 0.5f) return;
+    for (int k = 0; k < kWxSlots; ++k)
+    {
+        const int src = wxSource[(size_t) k].load(), tgt = wxTarget[(size_t) k].load();
+        if (src < 0 || src >= kWxMaxSources || tgt < 0 || tgt >= nParams) continue;
+        const float amt = wxAmt[(size_t) k]->load();
+        const float v = wxValue[(size_t) src].load();
+        work[(size_t) tgt] = juce::jlimit (0.0f, 1.0f, work[(size_t) tgt] + amt * v);
+    }
+}
+void Processor::setWeatherMap (int slot, int source, const juce::String& targetId)
+{
+    if (! juce::isPositiveAndBelow (slot, kWxSlots)) return;
+    wxSource[(size_t) slot].store (source);
+    wxTarget[(size_t) slot].store (targetId.isEmpty() ? -1 : paramIndex (targetId));
+    wxTargetId[(size_t) slot] = targetId;
+}
+int Processor::weatherMapFor (const juce::String& targetId) const
+{
+    for (int k = 0; k < kWxSlots; ++k) if (wxTargetId[(size_t) k] == targetId && wxSource[(size_t) k].load() >= 0) return k;
+    return -1;
+}
+// ---- spatial snapshots -------------------------------------------------------------------------------------------------
+const juce::StringArray& Processor::spatialIds()
+{
+    static const juce::StringArray ids { "follow", "span", "elev", "orbit", "distance", "lspread", "room", "early", "late", "rdecay", "yaw", "stilt", "roomlearn", "wander", "width", "spin" };
+    return ids;
+}
+int Processor::addSpaceSnapshot (const juce::String& name)
+{
+    SpaceSnapshot s; s.name = name.isNotEmpty() ? name : "space " + juce::String ((int) spaceSnaps.size() + 1);
+    for (auto& id : spatialIds()) if (auto* r = apvts.getParameter (id)) s.values.push_back ({ id, r->convertFrom0to1 (r->getValue()) });
+    if (s.values.empty()) return -1;
+    spaceSnaps.push_back (s);
+    return (int) spaceSnaps.size() - 1;
+}
+void Processor::recallSpaceSnapshot (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) spaceSnaps.size())) return;
+    auto s = knobs();
+    for (auto& [id, v] : spaceSnaps[(size_t) index].values)
+        if (const int i = paramIndex (id); i >= 0) s[(size_t) i] = plist[(size_t) i]->convertTo0to1 (v);
+    applySound (s, apvts.getRawParameterValue ("pmglide")->load());   // (the wander and the network keep moving it afterwards)
+}
+void Processor::deleteSpaceSnapshot (int index) { if (juce::isPositiveAndBelow (index, (int) spaceSnaps.size())) spaceSnaps.erase (spaceSnaps.begin() + index); }
+
+// ---- the words -------------------------------------------------------------------------------------------------------
+void Processor::setNotes (const juce::String& t)
+{
+    notes = t; inst->setNotes (t.toStdString());
+    auto c = words::compile (t.toStdString(), wordParamList);
+    storyUi = c;
+    {
+        const juce::SpinLock::ScopedLockType l (storyLock);
+        storyKeep.push_back (c);
+        // drop old ones, never the one the audio thread is reading (it must not be the last owner)
+        while (storyKeep.size() > 6 && storyKeep.front().get() != storyInUse.load()) storyKeep.pop_front();
+    }
+    storyVersion.fetch_add (1);
+}
+
+/** the words' offsets and choices on top of the scenes; reading along advances at words per minute */
+void Processor::applyWords (int numSamples)
+{
+    if (const int v = storyVersion.load(); v != storySeen)
+    {
+        const juce::SpinLock::ScopedTryLockType l (storyLock);
+        if (l.isLocked() && ! storyKeep.empty()) { storyLive = storyKeep.back(); storyInUse.store (storyLive.get()); storySeen = v; storyState.reset(); readAcc = std::min (readAcc, (double) storyLive->size()); }
+    }
+    const auto* c = storyLive.get();
+    if (readRestart.exchange (false)) readAcc = 0;
+    const float influence = apvts.getRawParameterValue ("notesinf")->load();
+    if (c == nullptr || c->size() == 0 || influence <= 0.001f) { readPos.store (-1.0); for (auto& a : storyAxes) a.store (0.0f); return; }
+    double pos = -1.0;
+    if ((int) apvts.getRawParameterValue ("nrmode")->load() == 1)
+    {
+        readAcc += numSamples / std::max (1.0, sampleRate) * apvts.getRawParameterValue ("nrwpm")->load() / 60.0;
+        if (readAcc >= c->size()) readAcc = apvts.getRawParameterValue ("nrloop")->load() > 0.5f ? std::fmod (readAcc, (double) c->size()) : c->size() - 1e-3;
+        pos = readAcc;
+    }
+    readPos.store (pos);
+    words::evaluate (*c, pos, apvts.getRawParameterValue ("nrwin")->load(), influence, wordOffsets.data(), wordChoice.data(), axesTmp, nullptr, &storyState);
+    for (int a = 0; a < words::kAxes; ++a) storyAxes[(size_t) a].store (axesTmp[a]);
+    const auto& meta = scenes.params();
+    for (int i = 0; i < nParams; ++i)
+    {
+        if (wordChoice[(size_t) i] >= 0 && meta[(size_t) i].steps > 1) work[(size_t) i] = juce::jlimit (0.0f, 1.0f, (float) wordChoice[(size_t) i] / (float) (meta[(size_t) i].steps - 1));
+        else if (wordOffsets[(size_t) i] != 0.0f) work[(size_t) i] = juce::jlimit (0.0f, 1.0f, work[(size_t) i] + wordOffsets[(size_t) i]);
+    }
+}
+void Processor::restartReading() { readRestart.store (true); }
+
+// (filled in with the radio and the weather)
+juce::StringArray Processor::weatherSourceNames() const
+{
+    juce::StringArray n;
+    for (auto& m : weather::modSources()) n.add (juce::String::fromUTF8 (m.name) + (juce::String (m.unit).isNotEmpty() ? juce::String (" (") + juce::String::fromUTF8 (m.unit) + ")" : juce::String()));
+    return n;
+}
+juce::XmlElement Processor::radioStateXml() const
+{
+    juce::XmlElement x ("RADIO");
+    x.setAttribute ("on", radioUserOn.load() ? 1 : 0);
+    x.setAttribute ("state", radio->getStateJson());
+    x.setAttribute ("wxlat", wxLoc.lat); x.setAttribute ("wxlon", wxLoc.lon); x.setAttribute ("wxname", juce::String::fromUTF8 (wxLoc.name.c_str()));
+    x.setAttribute ("wxadmin", juce::String::fromUTF8 (wxLoc.admin1.c_str())); x.setAttribute ("wxcc", juce::String (wxLoc.countryCode)); x.setAttribute ("wxtz", juce::String (wxLoc.timezone));
+    x.setAttribute ("nwr", nwrUrl); x.setAttribute ("nwrlabel", nwrLabel); x.setAttribute ("nwron", nwrUserOn.load() ? 1 : 0);
+    return x;
+}
+void Processor::setRadioStateXml (const juce::XmlElement& x)
+{
+    radioUserOn.store (x.getIntAttribute ("on") != 0);
+    if (x.hasAttribute ("state")) radio->setStateJson (x.getStringAttribute ("state"));
+    if (x.hasAttribute ("wxlat"))
+    {
+        weather::Location l; l.lat = x.getDoubleAttribute ("wxlat"); l.lon = x.getDoubleAttribute ("wxlon"); l.name = x.getStringAttribute ("wxname").toStdString();
+        l.admin1 = x.getStringAttribute ("wxadmin").toStdString(); l.countryCode = x.getStringAttribute ("wxcc").toStdString(); l.timezone = x.getStringAttribute ("wxtz").toStdString();
+        setWeatherLocation (l);
+    }
+    nwrUrl = x.getStringAttribute ("nwr"); nwrLabel = x.getStringAttribute ("nwrlabel"); nwrUserOn.store (x.getIntAttribute ("nwron") != 0);
+}
+
+// ---- the radio's housekeeping (message thread) ------------------------------------------------------------------------
+bool Processor::matchWanted() const
+{
+    for (int k = 0; k < Synth::kLayers; ++k)
+        if (effectiveValue (layerIdx[(size_t) k][0]) > 0.5f && (int) std::lround (valAt (layerIdx[(size_t) k][1])) == (int) Mode::Shortwave) return true;
+    return false;
+}
+bool Processor::radioWanted() const
+{
+    const int src = (int) apvts.getRawParameterValue ("rdin")->load();
+    return src == 1 || src == 3 || matchWanted();
+}
+void Processor::setWeatherLocation (const weather::Location& l)
+{
+    if (! l.valid()) return;
+    wxLoc = l;
+    if (wxs) wxs->setLocation (l);
+}
+
+void Processor::housekeep()
+{
+    // weather: the service while the mapping, the page or the weather radio needs it; its sources into the map slots
+    {
+        const int src = (int) apvts.getRawParameterValue ("rdin")->load();
+        const bool wantNwr = src == 2 || src == 4 || nwrUserOn.load();
+        const bool wantWx = apvts.getRawParameterValue ("wxon")->load() > 0.5f || weatherPageOpen.load() || wantNwr
+                         || (NS_SPATIAL && apvts.getRawParameterValue ("wxspace") != nullptr && apvts.getRawParameterValue ("wxspace")->load() > 0.001f);
+        if (wantWx && ! wxs) { wxs = std::make_unique<weather::WeatherService> (juce::File (juce::String (brain().folder())).getChildFile ("weather")); wxs->setLocation (wxLoc); }
+        if (wantNwr && ! wxr)
+        {
+            wxr = std::make_unique<weather::WeatherRadio> (juce::File (juce::String (brain().folder())).getChildFile ("weather"));
+            wxr->prepare (sampleRate, 8192);
+            wxr->refreshStations();
+            if (nwrUrl.isNotEmpty()) wxr->connectUrl (nwrUrl.toStdString(), nwrLabel.toStdString());
+            wxrAudio.store (wxr.get());
+        }
+        if (wxs)
+        {
+            weather::TimeControl tc;
+            const float ahead = apvts.getRawParameterValue ("wxahead")->load(), lapse = apvts.getRawParameterValue ("wxlapse")->load();
+            if (lapse > 0.01f) { tc.mode = weather::TimeControl::Mode::Lapse; tc.lapseHours = 48; tc.lapseSeconds = 48.0 / lapse * 60.0; }
+            else if (ahead > 0.01f) { tc.mode = weather::TimeControl::Mode::Offset; tc.offsetHours = ahead; }
+            const auto cur = wxs->getTimeControl();
+            if (cur.mode != tc.mode || std::abs (cur.offsetHours - tc.offsetHours) > 1e-3 || std::abs (cur.lapseSeconds - tc.lapseSeconds) > 1e-3) wxs->setTimeControl (tc);
+            const auto& bank = wxs->mods();
+            for (int i = 0; i < std::min ((int) weather::kNumModSources, kWxMaxSources); ++i) wxValue[(size_t) i].store (bank.valid (i) ? bank.get (i) : weather::modSources()[(size_t) i].neutral);
+        }
+    }
+    const bool match = matchWanted(), on = radioUserOn.load() || radioWanted();
+    if (radio->isEnabled() != on) { radio->setEnabled (on); radioBadSinceMs = 0; radioTried.clear(); }
+    // a receiver that does not answer (down, full, refusing) for 15 s: move to the nearest other one with room that
+    // covers the frequency, never back to one already tried this time
+    if (on)
+    {
+        const auto st = radio->linkState(); const auto now = juce::Time::currentTimeMillis();
+        // match mode needs the waterfall (its atlas of the band): a receiver that refuses it (all its waterfall
+        // channels busy) is left for another after 20 s
+        const bool noWf = match && st == radio::LinkState::Connected && juce::String (radio->waterfallStatus()) != "waterfall on";   // (refused, or hanging)
+        if (noWf) { if (wfBadSinceMs == 0) wfBadSinceMs = now; } else wfBadSinceMs = 0;
+        if (st == radio::LinkState::Connected && ! (noWf && now - wfBadSinceMs > 20000)) { radioBadSinceMs = 0; if (! noWf) radioTried.clear(); }
+        else if (noWf)
+        {
+            radioTried.addIfNotAlreadyThere (radio->getReceiverUrl());
+            if (auto list = radio->stations())
+            {
+                radio::StationQuery q; q.sort = radio::StationSort::Distance; q.hideFull = true; q.coversKHz = radio->getFrequency();
+                for (int i : radio->findStations (q)) if (! radioTried.contains (juce::String ((*list)[(size_t) i].url))) { radio->connectToStation (i); break; }
+            }
+            wfBadSinceMs = 0;
+        }
+        else
+        {
+            if (radioBadSinceMs == 0) radioBadSinceMs = now;
+            if (now - radioBadSinceMs > 15000)
+            {
+                radioTried.addIfNotAlreadyThere (radio->getReceiverUrl());
+                if (auto list = radio->stations())
+                {
+                    radio::StationQuery q; q.sort = radio::StationSort::Distance; q.hideFull = true; q.coversKHz = radio->getFrequency();
+                    for (int i : radio->findStations (q))
+                        if (! radioTried.contains (juce::String ((*list)[(size_t) i].url))) { radio->connectToStation (i); break; }
+                }
+                radioBadSinceMs = now;
+            }
+        }
+    }
+    if (radio->isMatchMode() != match) radio->setMatchMode (match);
+    radioMatchOn.store (match && on);
+    if (match)
+    {
+        auto o = radio->getMatchOptions();
+        o.voices = (int) apvts.getRawParameterValue ("swvoices")->load() + 1;
+        o.targetMix = apvts.getRawParameterValue ("swtarget")->load();
+        o.followSpeed = apvts.getRawParameterValue ("swfollow")->load();
+        o.minScore = 0.15f + 0.5f * apvts.getRawParameterValue ("swjump")->load();
+        const auto cur = radio->getMatchOptions();
+        if (cur.voices != o.voices || std::abs (cur.targetMix - o.targetMix) > 1e-3f || std::abs (cur.followSpeed - o.followSpeed) > 1e-3f || std::abs (cur.minScore - o.minScore) > 1e-3f)
+            radio->setMatchOptions (o);
+    }
+}
+} // namespace ns

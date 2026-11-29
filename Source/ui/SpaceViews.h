@@ -1,4 +1,4 @@
-// Neurosonde Space — the space page: the sound field as a probe-scanner sphere (sources, their stereo pairs,
+// Neurogrande — the space page: the sound field as a probe-scanner sphere (sources, their stereo pairs,
 // image-source reflections, the measured intensity vector), the input's goniometer, and the spatial network's
 // prediction against what it measures.
 #pragma once

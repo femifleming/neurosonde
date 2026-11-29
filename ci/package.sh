@@ -33,7 +33,7 @@ product() {   # folder target file-name
 }
 
 product "Neurosonde" Neurosonde "Neurosonde"
-product "Neurosonde Space" NeurosondeSpace "Neurosonde Space"
+product "Neurogrande" Neurogrande "Neurogrande"
 cp "$ROOT/README.md" "$ROOT/LICENSE" "$OUT/"
 [ -f "$ROOT/docs/Neurosonde-Manual.pdf" ] && cp "$ROOT/docs/Neurosonde-Manual.pdf" "$OUT/"
 

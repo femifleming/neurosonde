@@ -4,7 +4,7 @@ One chapter per page / topic of README.md. Each chapter is a title card
 followed by segments; a segment is one spoken paragraph with what the camera
 looks at while it is spoken:
 
-  shot     which screenshot (page0..page6, from NeuroTest / NeuroSpaceTest --shots)
+  shot     which screenshot (page0..page6, from NeuroTest / NeurograndeTest --shots)
   focus    (x, y, w, h) in screenshot pixels (1280 x 800); None = the whole window
   marks    hairline bracket callouts: (x, y, w, h, "label", side) with side n / s / e / w
   point    the short lowercase line that lights up in the chapter list while it is spoken
@@ -19,9 +19,15 @@ N = "page1"  # network
 Y = "page2"  # synthesis
 P = "page3"  # patch notes
 C = "page4"  # corpus
-SP = "space/page5"  # space (NeuroSpaceTest)
+SP = "space/page5"  # space (NeurograndeTest)
 L = "page6"  # lab
 G = "page7"  # gain staging (1.1)
+T = "page8"  # timeline (1.2)
+RX = "radio-receiver"   # the radio (live, from NeuroTest --radio-live)
+MT = "radio-match"      # the shortwave engine's match view (live)
+ST = "radio-stations"   # the station browser (live)
+SW = "space-weather"    # N0NBH and NOAA space weather (live)
+WX = "weather"          # the weather page (live)
 
 MAP = (408, 106, 464, 464)          # the 16 x 16 SOM grid
 HUD = (420, 640, 440, 128)
@@ -294,26 +300,47 @@ CHAPTERS = [
                  "clipped."),
     ]),
 
-    dict(title="patch notes", sub="what the notes say | the notes | journal", segs=[
-        dict(shot=P, focus=(320, 40, 640, 130), point="words about the sound",
-             marks=[(334, 74, 400, 30, "the notes", "s")],
-             say="Patch notes are words you write about the sound. They are not just comments: they condition the network."),
-        dict(shot=P, focus=(320, 690, 640, 90), point="a 32-d vector",
-             marks=[(328, 752, 624, 18, "hashed character n-grams + 8 lexicon axes", "n")],
-             say="The text becomes a thirty-two dimensional vector: hashed character n-grams, in the style of fast text, "
-                 "through a random projection, plus eight lexicon axes."),
-        dict(shot=P, focus=(10, 60, 300, 210), point="eight axes, with negation",
-             marks=[(92, 74, 206, 16, "bright", "e"), (92, 98, 206, 16, "warm", "e"), (92, 146, 206, 16, "motion: negative", "e"),
-                    (92, 242, 206, 16, "dream", "e")],
-             say="The axes are bright, warm, dense, motion, rough, wide, wet and dream, and they understand negation. "
-                 "A bar to the right is positive, a grey bar to the left negative: here, motion comes out negative."),
-        dict(shot=P, focus=(10, 260, 300, 160), point="conditions, names, steers",
-             marks=[(18, 284, 274, 46, "recognised words", "s"), (95, 376, 130, 30, "log entry", "s")],
-             say="The words it recognised are listed below. The vector conditions the encoder and decoder through film "
-                 "layers, names the stars on the constellation, and steers the sound directly."),
-        dict(shot=P, focus=(640, 40, 640, 400), point="the journal",
-             marks=[(974, 66, 292, 20, "journal", "s")],
-             say="Log entry writes the notes into the journal, which is shared by every instance and the app."),
+    dict(title="the words", sub="new in 1.2: a story moves the sound | the notes | the journal", segs=[
+        dict(shot=P, focus=(320, 40, 640, 200), point="write a story",
+             marks=[(334, 74, 600, 40, "the notes: a story", "s")],
+             say="The notes are where you write. A story, a dream, a room. In one point two, almost every word you write "
+                 "moves the sound, not only the network's conditioning."),
+        dict(shot=P, focus=(10, 40, 300, 500), point="five thousand words, thirty-five axes",
+             marks=[(18, 92, 280, 40, "the sentence being read", "e"), (18, 150, 280, 230, "35 axes of meaning", "e"),
+                    (18, 400, 280, 110, "what the words push, and why", "e")],
+             say="A lexicon of over five thousand words, built from the author's own dream journal and log and a wide "
+                 "story vocabulary, reads every word into thirty-five axes: light and dark, warm, dense, slow, rough, "
+                 "vast, wet, dreaming, heavy, metal, glass, stone, static, fire, memory, tension, sleep, pulse, drone, and more. "
+                 "It understands negation, very and slightly, and plurals and tenses."),
+        dict(shot=P, focus=(10, 400, 300, 130), point="the controls it pushes",
+             marks=[(18, 410, 280, 100, "nebula +0.53 because of fog, cathedral", "e")],
+             say="The panel lists the controls the text pushes hardest, and the words responsible. The words choose the "
+                 "engines for the four layers, and steer dreaming, the probe, the grains, the stereo field, the reverbs, and, "
+                 "in neurogrande, the whole scene. Hollow marks on every page show where each control really is."),
+        dict(shot=P, focus=(10, 548, 300, 230), point="read along",
+             marks=[(18, 580, 284, 22, "whole text / read along", "e"), (18, 616, 284, 36, "speed, words per minute", "e"),
+                    (18, 656, 284, 36, "attention, in words", "e")],
+             say="Read the whole text at once, or read along: a cursor walks through the story at a reading speed, and the "
+                 "sound follows it word by word, gliding, changing engines only at the end of a sentence."),
+        dict(shot=P, focus=(970, 40, 300, 620), point="the journal",
+             marks=[(978, 66, 284, 40, "an entry: notes and sound", "w"), (978, 582, 284, 64, "save, recall, overwrite, delete, init", "w")],
+             say="The journal keeps entries: the notes and the sound they were written with. Save, recall, which glides "
+                 "back to that sound, overwrite, delete, and init, a blank page with every control at its default."),
+    ]),
+
+    dict(title="presets and the timeline", sub="new in 1.2: presets, a morph, snapshots on a timeline, songs", segs=[
+        dict(shot=T, focus=(10, 40, 300, 740), point="presets, and a morph",
+             marks=[(18, 70, 284, 240, "the factory's and yours", "e"), (18, 578, 284, 28, "a and b", "e"), (18, 652, 284, 36, "a to b", "e")],
+             say="Presets: the factory's and your own, saved as files. Every recall glides to the new sound over the "
+                 "recall glide time. The preset morph blends any two presets, a to b, on one control you can automate."),
+        dict(shot=T, focus=(320, 40, 640, 740), point="snapshots on a timeline",
+             marks=[(330, 236, 120, 22, "a marker", "s"), (330, 578, 410, 34, "snapshots: drag them up", "n"),
+                    (546, 450, 194, 18, "morph or cut", "s")],
+             say="Snapshots capture the knobs. Drag them onto the timeline, and as it plays, on the host's clock or its "
+                 "own, it morphs from one marker to the next, or cuts between them."),
+        dict(shot=T, focus=(970, 40, 300, 740), point="songs",
+             marks=[(978, 70, 284, 22, "a song", "w"), (978, 614, 284, 100, "what it holds", "w")],
+             say="A song is every snapshot and the whole timeline, saved as one file, and recalled whole."),
     ]),
 
     dict(title="corpus", sub="memory | files | offline training", segs=[
@@ -400,11 +427,11 @@ CHAPTERS = [
                  "output: which parts of the sound it has learned."),
     ]),
 
-    dict(title="space", sub="neurosonde space: the same instrument, rendered into space", segs=[
+    dict(title="space", sub="neurogrande: the same instrument, rendered into space", segs=[
         dict(shot=SP, focus=None, point="the same brain, in space",
              marks=[(10, 40, 340, 410, "scene", "s"), (360, 40, 560, 735, "field", "s"), (930, 40, 340, 410, "spatial network", "s"),
                     (930, 460, 340, 315, "input image", "n")],
-             say="Neurosonde Space is the same instrument rendered into space, sharing the same brain."),
+             say="Neurogrande is the same instrument rendered into space, sharing the same brain."),
         dict(shot=SP, focus=(930, 40, 340, 410), point="24 stereo features",
              marks=[(938, 120, 326, 108, "level difference, 8 bands", "w"), (938, 228, 326, 106, "coherence, 8 bands", "w"),
                     (938, 334, 326, 108, "width, azimuth, diffuseness, motion", "w")],
@@ -430,7 +457,105 @@ CHAPTERS = [
                     (18, 572, 324, 26, "late field", "e"), (18, 610, 324, 26, "room decay", "e")],
              say="Room: its size, early reflections from an image-source shoebox, the late field, and its decay. "
                  "Binaural output goes through a structural head model, after Brown and Duda."),
+        dict(shot=SP, focus=(360, 490, 370, 290), point="it learns the input's room",
+             marks=[(368, 540, 350, 200, "measured / the network / used", "n")],
+             say="New in one point two: a room network. It measures the input's room blind, from its decays, onsets and "
+                 "reflections: reverb time per band, clarity, the first reflection, the size. It learns that room from the "
+                 "latent, and learn the room recreates it: the late field gets that reverb time, its treble, a pre-delay, a size."),
+        dict(shot=SP, focus=(10, 450, 340, 330), point="wander, weather drives space",
+             marks=[(18, 648, 324, 26, "learn the room", "e"), (18, 686, 324, 26, "wander: never still", "e"),
+                    (18, 724, 324, 26, "weather drives space", "e")],
+             say="Wander keeps every source drifting with the latent's own motion, so it is never quite still. And live "
+                 "weather drives space: the wind turns the scene so the sound comes from where the wind does, its speed spins "
+                 "it, fog pushes it away, and rain makes the room longer."),
+        dict(shot=SP, focus=(730, 490, 195, 290), point="spatial snapshots",
+             marks=[(740, 520, 176, 100, "spatial snapshots", "s")],
+             say="Spatial snapshots keep only the spatial controls. Recall one, and it glides there, and then keeps "
+                 "wandering with the network."),
     ]),
+
+    dict(title="the radio", sub="new in 1.2: a shortwave receiver on the KiwiSDR network", segs=[
+        dict(shot=RX, focus=None, point="a receiver, inside",
+             marks=[(14, 40, 460, 22, "receiver, match, stations, space weather", "s")],
+             say="Neurosonde has a shortwave receiver built in. It listens through the public KiwiSDR network, eight "
+                 "hundred receivers around the world, and it can be the input: learned from, resynthesised."),
+        dict(shot=RX, focus=(10, 70, 290, 330), point="tuning, modes, passband",
+             marks=[(18, 98, 274, 40, "the frequency", "e"), (88, 174, 204, 20, "am, sync, lsb, usb, cw, fm", "e"), (18, 290, 274, 22, "the passband", "e")],
+             say="Type a frequency, or step with the arrows. Two V.F.O.s, A.M., synchronous A.M., the sidebands, C.W. and "
+                 "F.M., and the passband. The demodulation, A.G.C., squelch, noise reduction, the autonotch and the noise "
+                 "blanker all run inside the plug-in."),
+        dict(shot=RX, focus=(310, 70, 660, 700), point="the waterfall",
+             marks=[(318, 118, 644, 30, "the receiver's station labels", "s"), (318, 150, 644, 90, "spectrum", "e"), (318, 700, 644, 10, "band plan", "n")],
+             say="The waterfall covers zero to thirty megahertz, down to the finest zoom. Click to tune, drag the passband "
+                 "edges, scroll to zoom. Over it, the stations the receiver knows; under it, the band plan."),
+        dict(shot=RX, focus=(980, 70, 290, 700), point="s-meter, memories, logbook",
+             marks=[(988, 96, 274, 60, "the receiver", "w"), (988, 420, 274, 160, "memories", "w"), (988, 610, 274, 140, "logbook", "w")],
+             say="The S-meter and its plot, the receiver's details, memories, a logbook with times and call signs, and "
+                 "recording."),
+        dict(shot=ST, focus=None, point="every receiver",
+             marks=[(18, 96, 874, 30, "search", "s"), (18, 160, 874, 560, "by distance, users, free slots", "e"), (918, 96, 344, 30, "websdr.org", "s")],
+             say="The stations view lists every public receiver, sorted by distance, users, free slots or signal, with "
+                 "favourites. If one is down or full, neurosonde moves to the next. The websdr.org directory opens in your "
+                 "browser, with the nearest KiwiSDR offered instead."),
+        dict(shot=SW, focus=None, point="space weather",
+             marks=[(18, 100, 304, 340, "the sun and the field", "e"), (330, 100, 300, 80, "hf conditions", "s"), (957, 100, 306, 650, "kp, solar wind", "w")],
+             say="Space weather: the N zero N B H solar-terrestrial data in full, solar flux, sunspots, the A and K indices, "
+                 "x-rays, aurora, the solar wind, the band conditions by day and night, and NOAA's planetary K and solar wind as plots."),
+    ]),
+
+    dict(title="the shortwave engine", sub="new in 1.2: radios tuned live to match the sound", segs=[
+        dict(shot=MT, focus=(10, 70, 960, 700), point="the input against the radios",
+             marks=[(18, 120, 337, 520, "what it searches for", "e"), (365, 120, 337, 520, "what the radios make", "e")],
+             say="The shortwave engine is a synthesis engine. It compares the spectrum of the sound with the band, live, "
+                 "and tunes up to four receivers so that what they play adds up to it. Left, the target; right, the radios."),
+        dict(shot=MT, focus=(10, 640, 960, 140), point="the score over the band",
+             marks=[(18, 650, 944, 115, "match score over the search range", "n")],
+             say="The band is scanned through the receiver's waterfall, and every frequency and sideband is scored. Inside a "
+                 "receiver's own slice it retunes at once, with no network round trip; further away, the receiver is retuned "
+                 "and the new sound crossfades in."),
+        dict(shot=MT, focus=(712, 120, 560, 520), point="four voices, the network",
+             marks=[(712, 124, 250, 126, "voice 1", "w"), (712, 254, 250, 126, "voice 2: the residual", "w"), (988, 230, 274, 40, "target: input to network", "w")],
+             say="Each further voice matches what the others leave, and each is shaped toward its share. The target can be "
+                 "the input, or what the network decodes, so dreaming, the probe and your words change what the radios hunt for."),
+    ]),
+
+    dict(title="live weather", sub="new in 1.2: the weather as data, a weather radio, weather on any control", segs=[
+        dict(shot=WX, focus=(10, 40, 320, 740), point="now, in detail",
+             marks=[(18, 100, 300, 40, "the place, the nws grid", "e"), (18, 200, 300, 40, "now", "e"), (18, 256, 300, 240, "and what follows from it", "e")],
+             say="The weather page: the National Weather Service and Open-Meteo in technical detail. The observation and its "
+                 "METAR, dew point, wet bulb, pressure and its tendency, cloud base, potential temperature, air density, CAPE, "
+                 "the sun and the moon."),
+        dict(shot=WX, focus=(330, 40, 620, 740), point="the week, the sounding",
+             marks=[(338, 66, 604, 310, "a week of forecast", "s"), (338, 430, 196, 330, "the sounding", "e"), (552, 430, 390, 330, "forecast, alerts, discussion", "w")],
+             say="A week of forecast as strips, the sounding from the ground to two hundred and fifty hectopascals, the forecast "
+                 "in words, alerts, and the forecasters' own discussion."),
+        dict(shot=WX, focus=(960, 40, 310, 300), point="noaa weather radio",
+             marks=[(968, 70, 294, 90, "the nearest transmitters", "w"), (968, 190, 294, 70, "playing, alert decoder", "w")],
+             say="NOAA Weather Radio, from the nearest transmitter, can be the input. Its emergency alert tones, the SAME "
+                 "headers and the warning tone, are decoded as they play."),
+        dict(shot=WX, focus=(960, 350, 310, 320), point="weather on any control",
+             marks=[(968, 380, 160, 22, "weather mapping", "w"), (968, 480, 294, 170, "eight maps", "w")],
+             say="And the weather can play the instrument: forty-five live sources, pressure, wind, cloud, humidity, CAPE, "
+                 "the sun's height, onto any control, live, hours ahead in the forecast, or as a time-lapse. Right-click any "
+                 "control to map live weather there."),
+    ]),
+
+    dict(title="the neural convolution", sub="new in 1.2: a reverb whose impulse response the network writes", segs=[
+        dict(shot=Y, focus=(962, 410, 308, 370), point="written by the network",
+             marks=[(970, 440, 292, 82, "the response, as written", "w"), (970, 526, 292, 150, "mix, length, update, pre-delay", "w"), (970, 690, 292, 26, "freeze, write, save", "w")],
+             say="On the master, next to the nebula, a convolution reverb whose impulse response nobody recorded. The "
+                 "network writes it as it trains: its spectrum is the decoded sound, its decay is shaped band by band by "
+                 "the latent, a voiced sound rings at its pitch, and the early reflections are placed by the latent."),
+        dict(shot=Y, focus=(962, 410, 308, 370), point="freeze, save",
+             marks=[(970, 690, 292, 26, "freeze", "w")],
+             say="A new response every few seconds, crossfaded. Freeze holds the one you like; save it as a wav. In "
+                 "neurogrande it is written in four channels, a first-order Ambisonic field."),
+        dict(shot=Y, focus=(327, 280, 308, 500), point="ear tones track the input",
+             marks=[(335, 430, 292, 24, "track input", "e"), (335, 460, 292, 24, "the interval", "e"), (335, 490, 292, 80, "glide, confidence, hold", "e")],
+             say="And the ear tones, the difference tones made in the ear, now track the input's own pitch: an interval "
+                 "above or below it, gliding, held through silence."),
+    ]),
+
 
     dict(title="learning and sharing", sub="online or offline, one shared brain, memories", segs=[
         dict(shot=N, focus=(10, 40, 300, 100), point="online by default",
@@ -450,7 +575,7 @@ CHAPTERS = [
              say="And memories are named snapshots of the brain to go back to, the way Empty Set built tracks from "
                  "earlier, rougher stages."),
         dict(shot=S, focus=None, point="neurosonde", marks=[],
-             say="That is neurosonde, version one point one, for the Mac, Windows and Linux: a network that learns from "
-                 "what it hears, and plays it back."),
+             say="That is neurosonde, version one point two, and neurogrande, for the Mac, Windows and Linux: a network "
+                 "that learns from what it hears, and from the radio, the weather and your words, and plays it back."),
     ]),
 ]

@@ -15,7 +15,7 @@ plug-in's lists), a minimap with the view, and a data line at the bottom like
 the plug-in's footer.
 
 Inputs (all regenerated if missing):
-  build/video/shots, build/video/shots-space   NeuroTest / NeuroSpaceTest --shots
+  build/video/shots, build/video/shots-space   NeuroTest / NeurograndeTest --shots
   build/video/tts/*.wav                        Kokoro "Emma", cached by text hash
   build/video/bed.wav                          sound made by Neurosonde (render_bed.py)
 
@@ -440,7 +440,7 @@ def frame(c, ci, chapters, starts, dur, t0, env, base, mini_cache, t):
     corners(d, (VX - 1, VY - 1, VX + VW, VY + VH), 0.7, 6)
     page = {"page0": "constellation", "page1": "network", "page2": "synthesis", "page3": "patch notes",
             "page4": "corpus", "space/page5": "space", "page6": "lab", "page7": "gain"}[name]
-    d.text((VX, VY - 34), "page %s  %s%s" % (name[-1], page, "   (neurosonde space)" if name.startswith("space") else ""),
+    d.text((VX, VY - 34), "page %s  %s%s" % (name[-1], page, "   (neurogrande)" if name.startswith("space") else ""),
            font=F_MONO_S, fill=TEXT2)
     zoom = SW / v[2]
     d.text((VX + VW, VY - 34), "zoom %.2fx   x %4d  y %4d   %4d x %3d" % (zoom, v[0], v[1], v[2], v[3]),
@@ -538,7 +538,7 @@ def ensure_inputs(seconds, want_bed):
         subprocess.run([os.path.join(ROOT, "build/NeuroTest_artefacts/Release/NeuroTest"), "--shots", SHOTS], check=False)
     if not os.path.exists(os.path.join(SHOTS_SPACE, "page5.png")):
         os.makedirs(SHOTS_SPACE, exist_ok=True)
-        subprocess.run([os.path.join(ROOT, "build/NeuroSpaceTest_artefacts/Release/NeuroSpaceTest"), "--shots", SHOTS_SPACE], check=False)
+        subprocess.run([os.path.join(ROOT, "build/NeurograndeTest_artefacts/Release/NeurograndeTest"), "--shots", SHOTS_SPACE], check=False)
     bed = os.path.join(WORK, "bed.wav")
     if want_bed:
         ok = False

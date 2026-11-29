@@ -1,0 +1,957 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "@vocab": "https://api.weather.gov/ontology#"
+        }
+    ],
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.003.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.003.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.003.1",
+                "areaDesc": "Jackson County",
+                "geocode": {
+                    "SAME": [
+                        "041029"
+                    ],
+                    "UGC": [
+                        "ORZ026"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ026"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.6995a712a8c4d08fc0bd2f85fb31424a5d09dfba.003.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.6995a712a8c4d08fc0bd2f85fb31424a5d09dfba.003.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T03:20:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.4f6746d1847115653a80c5fb3eb0018de75e91d7.003.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.4f6746d1847115653a80c5fb3eb0018de75e91d7.003.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T09:47:00-08:00"
+                    }
+                ],
+                "sent": "2026-11-29T11:29:00-08:00",
+                "effective": "2026-11-29T11:29:00-08:00",
+                "onset": "2026-11-29T11:29:00-08:00",
+                "expires": "2026-11-30T04:30:00-08:00",
+                "ends": "2026-11-30T07:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Medford OR",
+                "headline": "Wind Advisory issued November 29 at 11:29AM PST until November 30 at 7:00AM PST by NWS Medford OR",
+                "description": "* WHAT...Southeast winds 15 to 30 mph with gusts up to 45 mph.\n\n* WHERE...South and southeast portions of Jackson County. This\nincludes Ashland, Talent, Phoenix, Medford, and Central Point. This\nincludes portions of Interstate 5, Highway 66, and Highway 62.\n\n* WHEN...Until 7 AM PST Monday.\n\n* IMPACTS...Gusty winds will blow around unsecured objects and\nespecially holiday decorations. Tree limbs could be blown down and\na few power outages may result.",
+                "instruction": "Winds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.\n\nSecure outdoor objects.\n\nSecure large or inflatable holiday decorations. Winds this strong\nwill be capable of damaging these items.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWMFR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KMFR 291929"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY REMAINS IN EFFECT UNTIL 7 AM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KMFR.WI.Y.0026.000000T0000Z-261130T1500Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T07:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ce341e6c8085ea451731a2bba5de72bf4fda2ed7.005.1,2026-11-28T20:13:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.c189e7c8c1888e0b34c08b271e4a8052d7b8990e.001.1,2026-11-28T12:52:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.7478cb89c25376a41784dc01a6338551315877c1.001.2,2026-11-28T08:55:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.c5e8b1677e778e1fcea584ee9ea9f20fe5aa2f34.003.1,2026-11-28T01:05:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.86e78d33b6ec3cd7e91b9e33da65fdc3d2399790.002.1,2026-11-27T14:49:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.1cc88861b88f8fdf1952c02700a96bf780fb99aa.002.1,2026-11-27T19:47:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.005.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.005.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.005.1",
+                "areaDesc": "Central Douglas County; Eastern Curry County and Josephine County",
+                "geocode": {
+                    "SAME": [
+                        "041011",
+                        "041019",
+                        "041015",
+                        "041033"
+                    ],
+                    "UGC": [
+                        "ORZ023",
+                        "ORZ024"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ023",
+                    "https://api.weather.gov/zones/forecast/ORZ024"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.6995a712a8c4d08fc0bd2f85fb31424a5d09dfba.005.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.6995a712a8c4d08fc0bd2f85fb31424a5d09dfba.005.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T03:20:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.4f6746d1847115653a80c5fb3eb0018de75e91d7.005.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.4f6746d1847115653a80c5fb3eb0018de75e91d7.005.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T09:47:00-08:00"
+                    }
+                ],
+                "sent": "2026-11-29T11:29:00-08:00",
+                "effective": "2026-11-29T11:29:00-08:00",
+                "onset": "2026-11-29T22:00:00-08:00",
+                "expires": "2026-11-30T04:30:00-08:00",
+                "ends": "2026-11-30T13:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Medford OR",
+                "headline": "Wind Advisory issued November 29 at 11:29AM PST until November 30 at 1:00PM PST by NWS Medford OR",
+                "description": "* WHAT...South to southwest winds 20 to 30 mph with gusts up to 55\nmph expected.\n\n* WHERE...The coastal mountain ranges of Josephine, eastern Curry,\nand western Douglas counties, including the Interstate 5 passes\nbetween Grants Pass and Roseburg, and highway 42 west of Camas\nValley. Strong winds gusts are possible in the Illinois Valley late\ntonight and Monday morning as winds shift to southwest.\n\n* WHEN...From 10 PM this evening to 1 PM PST Monday.\n\n* IMPACTS...Gusty winds will blow around unsecured objects and\nespecially holiday decorations. Tree limbs could be blown down and\na few power outages may result.",
+                "instruction": "Winds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.\n\nSecure outdoor objects.\n\nSecure large or inflatable holiday decorations. Winds this strong\nwill be capable of damaging these items.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWMFR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KMFR 291929"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY REMAINS IN EFFECT FROM 10 PM THIS EVENING TO 1 PM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KMFR.WI.Y.0026.261130T0600Z-261130T2100Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T13:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ce341e6c8085ea451731a2bba5de72bf4fda2ed7.003.1,2026-11-28T20:13:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.002.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.002.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.002.1",
+                "areaDesc": "South Central Oregon Coast; Curry County Coast",
+                "geocode": {
+                    "SAME": [
+                        "041011",
+                        "041015",
+                        "041019"
+                    ],
+                    "UGC": [
+                        "ORZ021",
+                        "ORZ022"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ021",
+                    "https://api.weather.gov/zones/forecast/ORZ022"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.6995a712a8c4d08fc0bd2f85fb31424a5d09dfba.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.6995a712a8c4d08fc0bd2f85fb31424a5d09dfba.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T03:20:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.4f6746d1847115653a80c5fb3eb0018de75e91d7.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.4f6746d1847115653a80c5fb3eb0018de75e91d7.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T09:47:00-08:00"
+                    }
+                ],
+                "sent": "2026-11-29T11:29:00-08:00",
+                "effective": "2026-11-29T11:29:00-08:00",
+                "onset": "2026-11-29T22:00:00-08:00",
+                "expires": "2026-11-30T04:30:00-08:00",
+                "ends": "2026-11-30T13:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "High Wind Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Medford OR",
+                "headline": "High Wind Warning issued November 29 at 11:29AM PST until November 30 at 1:00PM PST by NWS Medford OR",
+                "description": "* WHAT...South to southwest winds 30 to 40 mph with gusts up to 65\nmph expected. Winds remain strong and shift to the west to\nsouthwest Monday morning.\n\n* WHERE...The coastlines of Douglas, Coos, and Curry counties,\nincluding Brookings, Port Orford, Gold Beach, Bandon, Coos Bay,\nNorth Bend, all headlands, capes, and beaches, and exposed portions\nof Highway 101.\n\n* WHEN...From 10 PM this evening to 1 PM PST Monday. Winds will be\nstrongest early Monday morning.\n\n* IMPACTS...Damaging winds could blow down trees and cause power\noutages, and blow around or damage unsecured objects, including\nholiday decorations. Travel will be difficult, especially for high\nprofile vehicles.",
+                "instruction": "Winds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.\n\nSecure outdoor objects.\n\nSecure large or inflatable holiday decorations. Winds this strong\nwill be capable of damaging these items.",
+                "response": "Prepare",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWMFR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KMFR 291929"
+                    ],
+                    "NWSheadline": [
+                        "HIGH WIND WARNING REMAINS IN EFFECT FROM 10 PM THIS EVENING TO 1 PM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KMFR.HW.W.0009.261130T0600Z-261130T2100Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T13:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ce341e6c8085ea451731a2bba5de72bf4fda2ed7.001.1,2026-11-28T20:13:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "HWW"
+                    ],
+                    "NationalWeatherService": [
+                        "HWW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.004.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.004.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.0b2a829bf44e4142eab65693c2b9c3bb0719a823.004.1",
+                "areaDesc": "Modoc County; Northern and Eastern Klamath County and Western Lake County; Central and Eastern Lake County",
+                "geocode": {
+                    "SAME": [
+                        "006049",
+                        "041035",
+                        "041037"
+                    ],
+                    "UGC": [
+                        "CAZ085",
+                        "ORZ030",
+                        "ORZ031"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/CAZ085",
+                    "https://api.weather.gov/zones/forecast/ORZ030",
+                    "https://api.weather.gov/zones/forecast/ORZ031"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.6995a712a8c4d08fc0bd2f85fb31424a5d09dfba.004.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.6995a712a8c4d08fc0bd2f85fb31424a5d09dfba.004.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T03:20:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.4f6746d1847115653a80c5fb3eb0018de75e91d7.004.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.4f6746d1847115653a80c5fb3eb0018de75e91d7.004.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-11-29T09:47:00-08:00"
+                    }
+                ],
+                "sent": "2026-11-29T11:29:00-08:00",
+                "effective": "2026-11-29T11:29:00-08:00",
+                "onset": "2026-11-29T22:00:00-08:00",
+                "expires": "2026-11-30T04:30:00-08:00",
+                "ends": "2026-11-30T16:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Medford OR",
+                "headline": "Wind Advisory issued November 29 at 11:29AM PST until November 30 at 4:00PM PST by NWS Medford OR",
+                "description": "* WHAT...Southwest winds 25 to 35 mph with gusts up to 55 mph\nexpected.\n\n* WHERE...Portions of Modoc County in California and Lake and eastern\nKlamath counties on Oregon, including Davis Creek, Lakeview, Valley\nFalls, Paisley, Summer Lake, Silver Lake, Christmas Valley, and\nportions of highways 395, 31, 140, and 299.\n\n* WHEN...From 10 PM this evening to 4 PM PST Monday.\n\n* IMPACTS...Gusty winds will blow around unsecured objects, including\nholiday decorations. Tree limbs could be blown down and a few power\noutages may result.",
+                "instruction": "Winds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.\n\nSecure outdoor objects.\n\nSecure large or inflatable holiday decorations. Winds this strong\nwill be capable of damaging these items.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWMFR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KMFR 291929"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY REMAINS IN EFFECT FROM 10 PM THIS EVENING TO 4 PM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KMFR.WI.Y.0026.261130T0600Z-261201T0000Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T16:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.ce341e6c8085ea451731a2bba5de72bf4fda2ed7.002.1,2026-11-28T20:13:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.002.2",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.002.2",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.002.2",
+                "areaDesc": "Tillamook County Coast; Central Coast of Oregon; Central Oregon Coast Range",
+                "geocode": {
+                    "SAME": [
+                        "041057",
+                        "041041",
+                        "041039",
+                        "041003",
+                        "041053"
+                    ],
+                    "UGC": [
+                        "ORZ102",
+                        "ORZ103",
+                        "ORZ107"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ102",
+                    "https://api.weather.gov/zones/forecast/ORZ103",
+                    "https://api.weather.gov/zones/forecast/ORZ107"
+                ],
+                "references": [],
+                "sent": "2026-11-29T11:02:00-08:00",
+                "effective": "2026-11-29T11:02:00-08:00",
+                "onset": "2026-11-30T01:00:00-08:00",
+                "expires": "2026-11-30T01:15:00-08:00",
+                "ends": "2026-11-30T13:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "High Wind Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Portland OR",
+                "headline": "High Wind Warning issued November 29 at 11:02AM PST until November 30 at 1:00PM PST by NWS Portland OR",
+                "description": "* WHAT...South winds 20 to 30 mph with gusts up to 60 mph expected.\n\n* WHERE...Tillamook County Coast, Central Coast of Oregon, and\nCentral Oregon Coast Range.\n\n* WHEN...From 1 AM to 1 PM PST Monday.\n\n* IMPACTS...Damaging winds will blow down trees and power lines.\nWidespread power outages are expected. Travel will be difficult,\nespecially for high profile vehicles.",
+                "instruction": "People are urged to secure loose objects that could be blown around\nor damaged by the wind.\n\nWinds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.",
+                "response": "Prepare",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWPQR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KPQR 291902"
+                    ],
+                    "NWSheadline": [
+                        "HIGH WIND WARNING IN EFFECT FROM 1 AM TO 1 PM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.NEW.KPQR.HW.W.0004.261130T0900Z-261130T2100Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T13:00:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "HWW"
+                    ],
+                    "NationalWeatherService": [
+                        "HWW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.002.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.002.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.002.1",
+                "areaDesc": "Tillamook County Coast; Central Coast of Oregon; Central Oregon Coast Range",
+                "geocode": {
+                    "SAME": [
+                        "041057",
+                        "041041",
+                        "041039",
+                        "041003",
+                        "041053"
+                    ],
+                    "UGC": [
+                        "ORZ102",
+                        "ORZ103",
+                        "ORZ107"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ102",
+                    "https://api.weather.gov/zones/forecast/ORZ103",
+                    "https://api.weather.gov/zones/forecast/ORZ107"
+                ],
+                "references": [],
+                "sent": "2026-11-29T11:02:00-08:00",
+                "effective": "2026-11-29T11:02:00-08:00",
+                "onset": "2026-11-30T01:00:00-08:00",
+                "expires": "2026-11-29T11:17:22-08:00",
+                "ends": "2026-11-30T16:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Observed",
+                "urgency": "Past",
+                "event": "High Wind Watch",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Portland OR",
+                "headline": "The High Wind Watch has been replaced. Please see the latest information from NWS Portland OR on this developing situation.",
+                "description": "The High Wind Watch has been replaced. Please see the latest information from NWS Portland OR on this developing situation.",
+                "instruction": "People are urged to secure loose objects that could be blown around\nor damaged by the wind.\n\nWinds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.",
+                "response": "Monitor",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWPQR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KPQR 291902"
+                    ],
+                    "NWSheadline": [
+                        "HIGH WIND WARNING IN EFFECT FROM 1 AM TO 1 PM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.UPG.KPQR.HW.A.0003.261130T0900Z-261201T0000Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T16:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.63923a561432d639c2fe526964b0f02a265d8b50.001.1,2026-11-28T20:38:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a08a86c4f5721f42daa49b56cc9efc05b21e53a6.001.1,2026-11-28T13:30:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "HWA"
+                    ],
+                    "NationalWeatherService": [
+                        "HWA"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.004.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.004.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.004.1",
+                "areaDesc": "Central Oregon Coast Range Lowlands; Tualatin Valley; West Hills and Chehalem Mountains; Inner Portland Metro; East Portland Metro; Outer Southeast Portland Metro; West Central Willamette Valley; East Central Willamette Valley; Benton County Lowlands; Linn County Lowlands; Lane County Lowlands; Clackamas County Cascade Foothills; Cascade Foothills of Marion and Linn Counties; Lane County Cascade Foothills; North Clark County Lowlands; Inner Vancouver Metro; East Clark County Lowlands",
+                "geocode": {
+                    "SAME": [
+                        "041039",
+                        "041041",
+                        "041003",
+                        "041053",
+                        "041067",
+                        "041051",
+                        "041005",
+                        "041071",
+                        "041047",
+                        "041043",
+                        "053011"
+                    ],
+                    "UGC": [
+                        "ORZ105",
+                        "ORZ109",
+                        "ORZ110",
+                        "ORZ111",
+                        "ORZ112",
+                        "ORZ113",
+                        "ORZ114",
+                        "ORZ115",
+                        "ORZ116",
+                        "ORZ117",
+                        "ORZ118",
+                        "ORZ123",
+                        "ORZ124",
+                        "ORZ125",
+                        "WAZ205",
+                        "WAZ206",
+                        "WAZ207"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ105",
+                    "https://api.weather.gov/zones/forecast/ORZ109",
+                    "https://api.weather.gov/zones/forecast/ORZ110",
+                    "https://api.weather.gov/zones/forecast/ORZ111",
+                    "https://api.weather.gov/zones/forecast/ORZ112",
+                    "https://api.weather.gov/zones/forecast/ORZ113",
+                    "https://api.weather.gov/zones/forecast/ORZ114",
+                    "https://api.weather.gov/zones/forecast/ORZ115",
+                    "https://api.weather.gov/zones/forecast/ORZ116",
+                    "https://api.weather.gov/zones/forecast/ORZ117",
+                    "https://api.weather.gov/zones/forecast/ORZ118",
+                    "https://api.weather.gov/zones/forecast/ORZ123",
+                    "https://api.weather.gov/zones/forecast/ORZ124",
+                    "https://api.weather.gov/zones/forecast/ORZ125",
+                    "https://api.weather.gov/zones/forecast/WAZ205",
+                    "https://api.weather.gov/zones/forecast/WAZ206",
+                    "https://api.weather.gov/zones/forecast/WAZ207"
+                ],
+                "references": [],
+                "sent": "2026-11-29T11:02:00-08:00",
+                "effective": "2026-11-29T11:02:00-08:00",
+                "onset": "2026-11-30T04:00:00-08:00",
+                "expires": "2026-11-30T01:15:00-08:00",
+                "ends": "2026-11-30T16:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Portland OR",
+                "headline": "Wind Advisory issued November 29 at 11:02AM PST until November 30 at 4:00PM PST by NWS Portland OR",
+                "description": "* WHAT...South winds 15 to 25 mph with gusts up to 50 mph expected.\n\n* WHERE...Portions of northwest and west central Oregon and southwest\nWashington.\n\n* WHEN...From 4 AM to 4 PM PST Monday.\n\n* IMPACTS...Gusty winds will blow around unsecured objects. Tree\nlimbs could be blown down and a few power outages may result.",
+                "instruction": "Use extra caution when driving, especially if operating a high\nprofile vehicle. Secure outdoor objects such as garbage cans and\nother objects that can easily blow around.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWPQR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KPQR 291902"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY IN EFFECT FROM 4 AM TO 4 PM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.NEW.KPQR.WI.Y.0006.261130T1200Z-261201T0000Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T16:00:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.001.1",
+                "areaDesc": "Clatsop County Coast; South Washington Coast",
+                "geocode": {
+                    "SAME": [
+                        "041007",
+                        "053049"
+                    ],
+                    "UGC": [
+                        "ORZ101",
+                        "WAZ201"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ101",
+                    "https://api.weather.gov/zones/forecast/WAZ201"
+                ],
+                "references": [],
+                "sent": "2026-11-29T11:02:00-08:00",
+                "effective": "2026-11-29T11:02:00-08:00",
+                "onset": "2026-11-30T04:00:00-08:00",
+                "expires": "2026-11-29T11:17:22-08:00",
+                "ends": "2026-11-30T19:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Minor",
+                "certainty": "Observed",
+                "urgency": "Past",
+                "event": "High Wind Watch",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Portland OR",
+                "headline": "The High Wind Watch has been cancelled.",
+                "description": "The High Wind Watch has been cancelled and is no longer in effect.",
+                "instruction": null,
+                "response": "AllClear",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWPQR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KPQR 291902"
+                    ],
+                    "NWSheadline": [
+                        "HIGH WIND WATCH IS CANCELLED"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.CAN.KPQR.HW.A.0003.261130T1200Z-261201T0300Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T19:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.63923a561432d639c2fe526964b0f02a265d8b50.002.1,2026-11-28T20:38:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a08a86c4f5721f42daa49b56cc9efc05b21e53a6.002.1,2026-11-28T13:30:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "HWA"
+                    ],
+                    "NationalWeatherService": [
+                        "HWA"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.003.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.003.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.003.1",
+                "areaDesc": "North Oregon Coast Range; Willapa Hills",
+                "geocode": {
+                    "SAME": [
+                        "041057",
+                        "041007",
+                        "041009",
+                        "041067",
+                        "041071",
+                        "053049",
+                        "053069",
+                        "053015"
+                    ],
+                    "UGC": [
+                        "ORZ106",
+                        "WAZ203"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ106",
+                    "https://api.weather.gov/zones/forecast/WAZ203"
+                ],
+                "references": [],
+                "sent": "2026-11-29T11:02:00-08:00",
+                "effective": "2026-11-29T11:02:00-08:00",
+                "onset": "2026-11-30T04:00:00-08:00",
+                "expires": "2026-11-29T11:17:22-08:00",
+                "ends": "2026-11-30T19:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Observed",
+                "urgency": "Past",
+                "event": "High Wind Watch",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Portland OR",
+                "headline": "The High Wind Watch has been replaced. Please see the latest information from NWS Portland OR on this developing situation.",
+                "description": "The High Wind Watch has been replaced. Please see the latest information from NWS Portland OR on this developing situation.",
+                "instruction": "Use extra caution when driving, especially if operating a high\nprofile vehicle. Secure outdoor objects such as garbage cans and\nother objects that can easily blow around.",
+                "response": "Monitor",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWPQR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KPQR 291902"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY IN EFFECT FROM 4 AM TO 7 PM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.UPG.KPQR.HW.A.0003.261130T1200Z-261201T0300Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T19:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.63923a561432d639c2fe526964b0f02a265d8b50.002.1,2026-11-28T20:38:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a08a86c4f5721f42daa49b56cc9efc05b21e53a6.002.1,2026-11-28T13:30:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "HWA"
+                    ],
+                    "NationalWeatherService": [
+                        "HWA"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.003.2",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.003.2",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.ef3db51bc3fef11cc99cb76c8887caa5cb11b2f6.003.2",
+                "areaDesc": "North Oregon Coast Range; Willapa Hills",
+                "geocode": {
+                    "SAME": [
+                        "041057",
+                        "041007",
+                        "041009",
+                        "041067",
+                        "041071",
+                        "053049",
+                        "053069",
+                        "053015"
+                    ],
+                    "UGC": [
+                        "ORZ106",
+                        "WAZ203"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ106",
+                    "https://api.weather.gov/zones/forecast/WAZ203"
+                ],
+                "references": [],
+                "sent": "2026-11-29T11:02:00-08:00",
+                "effective": "2026-11-29T11:02:00-08:00",
+                "onset": "2026-11-30T04:00:00-08:00",
+                "expires": "2026-11-30T01:15:00-08:00",
+                "ends": "2026-11-30T19:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Portland OR",
+                "headline": "Wind Advisory issued November 29 at 11:02AM PST until November 30 at 7:00PM PST by NWS Portland OR",
+                "description": "* WHAT...South winds 15 to 25 mph with gusts up to 45 mph expected.\n\n* WHERE...In Oregon, North Oregon Coast Range. In Washington, Willapa\nHills.\n\n* WHEN...From 4 AM to 7 PM PST Monday.\n\n* IMPACTS...Gusty winds will blow around unsecured objects. Tree\nlimbs could be blown down and a few power outages may result.",
+                "instruction": "Use extra caution when driving, especially if operating a high\nprofile vehicle. Secure outdoor objects such as garbage cans and\nother objects that can easily blow around.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWPQR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KPQR 291902"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY IN EFFECT FROM 4 AM TO 7 PM PST MONDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.NEW.KPQR.WI.Y.0006.261130T1200Z-261201T0300Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-11-30T19:00:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        }
+    ],
+    "title": "Current watches, warnings, and advisories for Oregon",
+    "updated": "2026-11-29T19:32:46+00:00"
+}

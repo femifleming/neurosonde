@@ -3,10 +3,15 @@
 #include "ui/MapView.h"
 #include "ui/SpaceViews.h"
 #include "ui/LabView.h"
+#include "ui/ScenesView.h"
+#include "ui/StoryView.h"
+#include "ui/RoomView.h"
+#include "ui/RadioView.h"
+#include "ui/WeatherView.h"
 
 namespace ns
 {
-class Editor : public juce::AudioProcessorEditor, private juce::Timer, public juce::FileDragAndDropTarget
+class Editor : public juce::AudioProcessorEditor, private juce::Timer, public juce::FileDragAndDropTarget, public juce::DragAndDropContainer
 {
 public:
     explicit Editor (Processor&);
@@ -23,7 +28,7 @@ public:
     void setPage (int p);
     void notesChangedExternally() { if (notesEd) notesEd->setText (proc.notes, false); }
     /** render the window into a PNG (tests / docs) */
-    static bool snapshot (Processor&, int page, const juce::File& png);
+    static bool snapshot (Processor&, int page, const juce::File& png, int radioView = -1);
 
 private:
     void timerCallback() override;
@@ -36,11 +41,19 @@ private:
 
     Processor& proc;
     int page = 0;
-    static constexpr int kPages = 8;
+    static constexpr int kPages = 11;
     static constexpr int kLab = 6;   // the lab page (the training, measured)
     static constexpr int kGain = 7;  // gain staging: meters at every stage, the limiter
-    /** the tabs, in order: gain after synthesis; the space page only in Neurosonde Space */
-    static std::vector<int> tabOrder() { std::vector<int> t { 0, 1, 2, kGain, 3, 4 }; if (NS_SPATIAL) t.push_back (5); t.push_back (kLab); return t; }
+    static constexpr int kTime = 8;  // presets, the preset morph, snapshots, the timeline, songs
+    static constexpr int kRadio = 9; // the shortwave receiver (an input)
+public:
+    static constexpr int kWeather = 10; // live weather: data, the weather radio, the weather → parameter maps
+    void refreshBadges();
+private:
+    /** the tabs, in order: gain after synthesis; the space page only in Neurogrande */
+    static std::vector<int> tabOrder() { std::vector<int> t { 0, 1, 2, kGain, 3, kTime, 4, kRadio, kWeather }; if (NS_SPATIAL) t.push_back (5); t.push_back (kLab); return t; }
+    void presetMenu (juce::Component* target);
+    void refreshScenes();
     std::vector<juce::Component*> pages[kPages];
     std::vector<std::unique_ptr<juce::Component>> owned;
     juce::Rectangle<int> tabArea[kPages];
@@ -57,13 +70,25 @@ private:
     // notes page
     juce::TextEditor* notesEd = nullptr;
     struct AxesView; AxesView* axes = nullptr;
-    struct JournalList; JournalList* journalList = nullptr;
+    ui::TextList* journalList = nullptr; std::vector<Processor::JournalEntry> journalCache;
+    juce::Component* storyView = nullptr;
+    // scenes page
+    ui::TextList* presetList = nullptr; ui::TextList* songList = nullptr; ui::SnapshotStrip* snapStrip = nullptr; ui::TimelineView* timeline = nullptr;
+    juce::Component* morphEnds = nullptr;
+    // radio page
+    juce::Component* radioView = nullptr;
+    juce::Component* weatherView = nullptr;
+    juce::Component* impulseView = nullptr;
+    // every control bound to a parameter, with its index: the ghost marks (what actually plays)
+    struct Ghost { juce::Component* c; int index; int kind; };
+    std::vector<Ghost> ghosts;
     // corpus page
     struct JobList; JobList* jobList = nullptr; juce::Component* offlineView = nullptr;
     // gain page
     struct GainView; GainView* gainView = nullptr;
     float outHold = -120; int outHoldAge = 0;
-    // space page (Neurosonde Space)
+    // space page (Neurogrande)
+    ui::TextList* spaceList = nullptr; juce::Component* roomView = nullptr;
     ui::SphereView* sphere = nullptr; ui::Goniometer* gonio = nullptr; ui::SpatialFeatures* spatFeat = nullptr;
     bool dragOver = false, built = false;
     std::unique_ptr<juce::Component> captureButton, presetButton;
