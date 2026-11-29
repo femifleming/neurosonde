@@ -9,7 +9,7 @@ WEAK_MAKER(makePartials)
 WEAK_MAKER(makeGrainfield)
 WEAK_MAKER(makeTantri)
 WEAK_MAKER(makeOneiro)
-WEAK_MAKER(makeSondu)
+WEAK_MAKER(makeKit)
 WEAK_MAKER(makeConvo)
 WEAK_MAKER(makeOpenproc)
 WEAK_MAKER(makeCassetter)
@@ -26,14 +26,14 @@ Module* createModule(int id)
         case M_GRAINFIELD: return makeGrainfield();
         case M_TANTRI: return makeTantri();
         case M_ONEIRO: return makeOneiro();
-        case M_SONDU: return makeSondu();
+        case M_SONDU: return makeKit(); // slot 5 = faltung kt1 (was Sondugrande; spatial apps dropped: stereo-only tablet)
         case M_CONVO: return makeConvo();
         case M_OPENPROC: return makeOpenproc();
         case M_CASSETTER: return makeCassetter();
         case M_NEURO: return makeNeuro();
         case M_OBLIQ: return makeObliq();
         case M_SEAFLAKE: return makeSeaflake();
-        case M_GAME: return makeGame();
+        case M_GAME: return makeGame(); // slot 12 = Balloon Shop (stereo port of the user's plug-in)
         default: return nullptr;
     }
 }

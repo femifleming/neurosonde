@@ -86,13 +86,21 @@ public class BrowserActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUserAgentString(s.getUserAgentString() + " Tafel");
+        uaString = s.getUserAgentString();
         web.addJavascriptInterface(new Bridge(), "tafel");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
-            @Override public void onPageFinished(WebView v, String url) { urlBar.setText(url); scan(); }
+            @Override public void onPageFinished(WebView v, String url) { android.util.Log.i("tafel", "page finished " + url); urlBar.setText(url); scan(); }
+            @Override public void onReceivedError(WebView v, int code, String desc, String url) { android.util.Log.w("tafel", "page error " + code + " " + desc + " " + url); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, String url) {
-                if (looksMedia(url)) add(url, null);
+                if (looksMedia(url)) { add(url, null); if (!url.startsWith("https://")) return null; }
+                // KitKat's WebView can't do modern TLS / roots: fetch https ourselves (TLS 1.2 + current roots)
+                if (url.startsWith("https://")) return fetch(url);
                 return null;
+            }
+            @Override public void onReceivedSslError(WebView v, android.webkit.SslErrorHandler h, android.net.http.SslError e) {
+                // only reached for requests we did not intercept; never proceed on a bad certificate
+                h.cancel();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
                 if (looksMedia(url) && !url.toLowerCase().contains(".htm")) { add(url, null); play(url, label(url)); return true; }
@@ -103,7 +111,11 @@ public class BrowserActivity extends Activity {
         tray = new Tray(this);
         root.addView(tray, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) Theme.px(96)));
         setContentView(root);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        urlBar.clearFocus();
+        web.requestFocus();
         String start = TafelApp.prefs.getString("browserHome", "https://somafm.com/");
+        if (start == null || !start.startsWith("http")) start = "https://somafm.com/";
         go(start);
     }
 
@@ -118,6 +130,35 @@ public class BrowserActivity extends Activity {
         v.setOnClickListener(l);
         return v;
     }
+
+    /** GET through Net (modern TLS), with the page's cookies; returns null to let the WebView try itself */
+    WebResourceResponse fetch(String url) {
+        try {
+            java.net.HttpURLConnection c = Net.open(url);
+            String ck = android.webkit.CookieManager.getInstance().getCookie(url);
+            if (ck != null) c.setRequestProperty("Cookie", ck);
+            String ua = web == null ? null : uaString;
+            if (ua != null) c.setRequestProperty("User-Agent", ua);
+            int code = c.getResponseCode();
+            java.util.List<String> set = c.getHeaderFields().get("Set-Cookie");
+            if (set != null) for (String sc : set) android.webkit.CookieManager.getInstance().setCookie(url, sc);
+            String ct = c.getContentType();
+            String mime = "application/octet-stream", enc = "UTF-8";
+            if (ct != null) {
+                String[] parts = ct.split(";");
+                mime = parts[0].trim();
+                for (String p : parts) { p = p.trim(); if (p.toLowerCase().startsWith("charset=")) enc = p.substring(8).replace("\"", ""); }
+            }
+            java.io.InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (in == null) in = new java.io.ByteArrayInputStream(new byte[0]);
+            return new WebResourceResponse(mime, enc, in);
+        } catch (Exception e) {
+            android.util.Log.w("tafel", "fetch failed " + url + ": " + e);
+            return null;
+        }
+    }
+
+    volatile String uaString;
 
     void go(String u) {
         u = u.trim();
@@ -173,7 +214,7 @@ public class BrowserActivity extends Activity {
     }
 
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else finish(); }
-    @Override protected void onPause() { super.onPause(); web.onPause(); TafelApp.prefs.edit().putString("browserHome", String.valueOf(web.getUrl())).apply(); }
+    @Override protected void onPause() { super.onPause(); web.onPause(); String cu = web.getUrl(); if (cu != null && cu.startsWith("http")) TafelApp.prefs.edit().putString("browserHome", cu).apply(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 

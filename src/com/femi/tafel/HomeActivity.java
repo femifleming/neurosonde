@@ -22,14 +22,14 @@ public class HomeActivity extends BaseActivity {
         { Native.GRAINFIELD, "Grainfield", "fingers are grain clouds", "com.femi.tafel.apps.GrainfieldActivity" },
         { Native.TANTRI, "Tantri", "sitar · tabla · tanpura", "com.femi.tafel.apps.TantriActivity" },
         { Native.ONEIRO, "Oneirophone", "the ear plays the third tone", "com.femi.tafel.apps.OneiroActivity" },
-        { Native.SONDU, "Sondugrande", "draw where the sound flies", "com.femi.tafel.apps.SonduActivity" },
+        { Native.SONDU, "faltung kt1", "microhouse drum machine", "com.femi.tafel.apps.KitActivity" },
         { Native.CONVO, "ConvoSolution", "put the Tap in a room", "com.femi.tafel.apps.ConvoActivity" },
         { Native.OPENPROC, "openprocess", "loops you throw around", "com.femi.tafel.apps.OpenprocActivity" },
         { Native.CASSETTER, "Cassetter", "16 tapes, grains, reels", "com.femi.tafel.apps.CassetterActivity" },
         { Native.NEURO, "Neurosonde", "a map of timbres to roam", "com.femi.tafel.apps.NeuroActivity" },
         { Native.OBLIQ, "ObliqSound", "synth with a pin matrix", "com.femi.tafel.apps.ObliqActivity" },
         { Native.SEAFLAKE, "Seaflake Grid", "live-coded sequencer grid", "com.femi.tafel.apps.SeaflakeActivity" },
-        { Native.GAME, "Balloon Palace", "the multi-effect you play as balloons", "com.femi.tafel.apps.BalloonActivity" },
+        { Native.GAME, "Balloon Shop", "the multi-effect you play as balloons", "com.femi.tafel.apps.BalloonActivity" },
     };
 
     @Override public int mod() { return Native.MASTER; }
