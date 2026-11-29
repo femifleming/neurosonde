@@ -6,7 +6,7 @@ import android.view.MotionEvent;
 import com.femi.tafel.Param;
 
 /**
- * The faltung slider for touch, bound to a Param: label · thin rule · slanted fill · 2 px edge · value.
+ * The faltung slider for touch, bound to a Param: label · thin rule · rectangular fill · 2 px edge · value.
  * Drag anywhere on it (relative, so a touch never jumps the value). Double-tap = default. A second finger
  * while dragging makes it 5x finer. Bipolar params fill from zero. Vertical variant for tall cells.
  */
@@ -53,10 +53,7 @@ public class Fader extends TView {
             float a = Math.min(y, y0), b = Math.max(y, y0);
             if (b - a > 1) {
                 pFill.setColor(Theme.alpha(accent, dragging ? 1f : 0.92f));
-                float o = bw * 0.55f;
-                path.reset();
-                path.moveTo(cx - bw / 2 + o, a); path.lineTo(cx + bw / 2, a); path.lineTo(cx + bw / 2 - o, b); path.lineTo(cx - bw / 2, b); path.close();
-                c.drawPath(path, pFill);
+                c.drawRect(cx - bw / 2, a, cx + bw / 2, b, pFill);
             }
             pFill.setColor(f.edge);
             c.drawRect(cx - bw / 2 - Theme.px(4), y - Theme.px(1), cx + bw / 2 + Theme.px(4), y + Theme.px(1), pFill);
@@ -75,7 +72,7 @@ public class Fader extends TView {
         c.drawRect(l, cy - 0.5f, r, cy + 0.5f, pFill);
         float x = l + n * (r - l), x0 = l + z * (r - l);
         float a = Math.min(x, x0), b = Math.max(x, x0);
-        if (b - a > 1) skewFill(c, a, cy - barH / 2, b + barH * 0.55f * (b >= r - 1 ? 0 : 1), cy + barH / 2, 0.55f, Theme.alpha(accent, dragging ? 1f : 0.92f));
+        if (b - a > 1) skewFill(c, a, cy - barH / 2, b, cy + barH / 2, 0, Theme.alpha(accent, dragging ? 1f : 0.92f));
         pFill.setColor(f.edge);
         c.drawRect(x - Theme.px(1), cy - barH / 2 - Theme.px(3), x + Theme.px(1), cy + barH / 2 + Theme.px(3), pFill);
         String v = p.format(p.get());

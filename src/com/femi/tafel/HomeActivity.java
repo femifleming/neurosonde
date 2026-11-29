@@ -113,7 +113,7 @@ public class HomeActivity extends BaseActivity {
             this.idx = idx;
             id = (Integer) a[0]; name = lc((String) a[1]); what = lc((String) a[2]); cls = (String) a[3];
             af = Theme.FIELD[id];
-            tn = Theme.text(af.ink, 19, true);
+            tn = Theme.text(af.ink, 17, true);
             tc = Theme.mono(af.dim, 12, false);
             tw = Theme.mono(f.ink, 11, false);
         }

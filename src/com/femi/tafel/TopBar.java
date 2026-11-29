@@ -12,7 +12,7 @@ import com.femi.tafel.ui.Theme;
  * The header of every screen, faltung style, on the screen's own colour field:
  *   [‹ home]  gf2 grainfield  · preset ▾ ......  tap · mac  ● 110 bpm  ● rec  cpu 23%  [?]  (polyhedron)
  * Code in mono above the title, everything lowercase, chips are mono text in skewed outlines, a 25% ink
- * rule underneath. The wireframe polyhedron spins only while sound is coming out.
+ * rule underneath. A square on the right fills with the output level. Nothing is slanted.
  * Tap chip -> Tap screen. bpm: tap in time / drag sideways. rec: record the master.
  */
 public class TopBar extends TView {
@@ -78,7 +78,7 @@ public class TopBar extends TView {
         long now = System.currentTimeMillis();
         if (playing > 0.003f && lastFrame > 0) spin += (now - lastFrame) * 0.0012f;
         lastFrame = now;
-        polyhedron(c, r - h * 0.45f, h / 2, h * 0.36f, spin);
+        levelSquare(c, r - h * 0.42f, h / 2, h * 0.3f, playing);
         r -= h * 0.95f;
         rHelp.set(r - Theme.px(40), top, r, bot);
         chip(c, rHelp, "?", false);
@@ -107,7 +107,18 @@ public class TopBar extends TView {
         if (lvl > 0.001f) skewFill(c, rTap.left + Theme.px(10), rTap.bottom - Theme.px(5), rTap.left + Theme.px(10) + (rTap.width() - Theme.px(24)) * lvl, rTap.bottom - Theme.px(2), 0.5f, f.ink);
     }
 
-    // a thin wireframe octahedron with one white face (the Fell sleeves)
+    /** a square outline that fills from the bottom with the output level (replaces the spinning polyhedron: nothing slanted) */
+    void levelSquare(Canvas c, float cx, float cy, float half, float level) {
+        float n = Math.min(1f, level);
+        if (n > 0.002f) { pFill.setColor(f.edge); c.drawRect(cx - half, cy + half - 2 * half * n, cx + half, cy + half, pFill); }
+        pLine.setColor(f.ink);
+        pLine.setStrokeWidth(Theme.px(1.2f));
+        c.drawRect(cx - half, cy - half, cx + half, cy + half, pLine);
+        pLine.setStrokeWidth(Theme.px(1));
+        pLine.setColor(f.rule35);
+    }
+
+    // (unused) a thin wireframe octahedron with one white face (the Fell sleeves)
     final float[][] V = { {0,1,0}, {0,-1,0}, {1,0,0}, {-1,0,0}, {0,0,1}, {0,0,-1} };
     final int[][] E = { {0,2},{0,3},{0,4},{0,5},{1,2},{1,3},{1,4},{1,5},{2,4},{4,3},{3,5},{5,2} };
     final float[] sx = new float[6], sy = new float[6], sz = new float[6];

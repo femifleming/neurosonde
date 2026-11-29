@@ -10,8 +10,8 @@ import android.graphics.Typeface;
  *  - one flat colour field per screen (ground + accent from palette.json), no gradients, shadows or rounded cards
  *  - ink picked by brightness (> 0.42 -> #1d1c15 else #f6f6f0), dim = ink 62%, hairlines = ink 35/25/15%
  *  - everything lowercase; words in Inter, anything measured/clickable/coded in IBM Plex Mono
- *  - the parallelogram is the house shape (bars 0.55, buttons 0.5, checks 0.6 of the height)
- *  - slider = label · thin rule · slanted fill · 2 px white edge · value (edge turns ink on very pale grounds)
+ *  - NO slants on the tablet: every bar, button, tab, check and fill is a plain rectangle (user's rule)
+ *  - slider = label · thin rule · rectangular fill · 2 px white edge · value (edge turns ink on very pale grounds)
  *  - codes like record catalogue numbers (gf2, tn3 ...)
  */
 public final class Theme {
@@ -148,15 +148,11 @@ public final class Theme {
         return p;
     }
 
-    /** the house shape: a parallelogram leaning right, offset = height x skew */
+    /** the house shape on the tablet: a plain RECTANGLE (the user wants nothing slanted, anywhere).
+     *  The skew argument is kept for call sites and ignored. */
     public static Path skew(Path p, float l, float t, float r, float b, float skew) {
-        float o = (b - t) * skew;
         p.reset();
-        p.moveTo(l + o, t);
-        p.lineTo(r, t);
-        p.lineTo(r - o, b);
-        p.lineTo(l, b);
-        p.close();
+        p.addRect(l, t, r, b, Path.Direction.CW);
         return p;
     }
 

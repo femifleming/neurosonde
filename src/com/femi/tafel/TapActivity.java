@@ -229,10 +229,9 @@ public class TapActivity extends BaseActivity {
             c.drawText("from ↓   to →", Theme.px(10), Theme.px(28), d);
             for (int j = 0; j < dsts.length; j++) {
                 t.setColor(f.ink);
-                c.save();
-                c.rotate(-30, L + j * cw + cw * 0.3f, T - Theme.px(6));
-                c.drawText(fit(dstN[j], t, Theme.px(110)), L + j * cw + cw * 0.3f, T - Theme.px(6), t);
-                c.restore();
+                // horizontal labels, alternating two rows so long names fit
+                float ly = T - Theme.px(j % 2 == 0 ? 30 : 8);
+                c.drawText(fit(dstN[j], t, cw * 1.9f), L + j * cw + Theme.px(4), ly, t);
             }
             for (int i = 0; i < srcs.length; i++) {
                 t.setColor(f.ink);

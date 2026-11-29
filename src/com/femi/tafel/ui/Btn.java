@@ -6,11 +6,11 @@ import android.view.MotionEvent;
 import com.femi.tafel.Param;
 
 /**
- * Button: mono lowercase text in a skewed outline (faltung). Lit / toggled / held = filled with ink,
+ * Button: mono lowercase text in a rectangular outline (faltung, no slants). Lit / toggled / held = filled with ink,
  * text in the ground colour ("primary"). Kinds:
  *  - action: runs onTap          - toggle bound to a BOOL Param (or a free toggle)
  *  - momentary: onPress/onRelease while held     - onLong: long-press action
- * check = true draws the faltung checkbox (small parallelogram + label) instead of a full button.
+ * check = true draws the faltung checkbox (small square + label) instead of a full button.
  */
 public class Btn extends TView {
     public String text, sub;
@@ -47,7 +47,7 @@ public class Btn extends TView {
         String t = lc(text);
         if (check) {
             // [▱] label  — the checkbox parallelogram, filled when on
-            float bh = Math.min(h * 0.5f, Theme.px(20)), bw = bh * 1.9f, cy = h / 2;
+            float bh = Math.min(h * 0.5f, Theme.px(20)), bw = bh, cy = h / 2;
             if (held) zone(c, 0, 0, w, h, false);
             if (on) skewFill(c, Theme.px(4), cy - bh / 2, Theme.px(4) + bw, cy + bh / 2, 0.6f, f.ink);
             else skewLine(c, Theme.px(4), cy - bh / 2, Theme.px(4) + bw, cy + bh / 2, 0.6f, f.ink, 1.5f);
