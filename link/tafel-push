@@ -1,0 +1,14 @@
+#!/bin/bash
+# tafel-push: copy audio files onto the tablet over USB, into Tafel/Sounds (or another folder).
+#   tafel-push file1.wav file2.mp3 ...         -> /sdcard/Tafel/Sounds
+#   tafel-push --irs room.wav                    -> /sdcard/Tafel/IRs (convosolution)
+#   tafel-push --grids song.orca                 -> /sdcard/Tafel/Grids (seaflake)
+# (or over WiFi: open the address shown on the tablet's home screen, http://<tablet>:8080, and drag files in)
+DEST=/sdcard/Tafel/Sounds
+case "$1" in --irs) DEST=/sdcard/Tafel/IRs; shift;; --grids) DEST=/sdcard/Tafel/Grids; shift;; --spreekbuis) DEST=/sdcard/Tafel/Spreekbuis; shift;; esac
+[ $# -eq 0 ] && { sed -n 2,6p "$0"; exit 1; }
+adb shell mkdir -p "$DEST" >/dev/null
+for f in "$@"; do
+  [ -f "$f" ] || { echo "skip (not a file): $f"; continue; }
+  adb push "$f" "$DEST/$(basename "$f")" >/dev/null && echo "→ $DEST/$(basename "$f")" || echo "failed: $f"
+done

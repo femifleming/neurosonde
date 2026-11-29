@@ -355,7 +355,7 @@ public abstract class BaseActivity extends Activity {
 
     public void pickFile(final FilePick cb) {
         final ArrayList<File> files = audioFiles();
-        if (files.isEmpty()) { toast("no audio files in Tafel/Sounds, Recordings, Music or Download"); return; }
+        if (files.isEmpty()) { toast("no sounds yet: open " + Upload.address() + " on your computer and drop files in"); return; }
         String[] names = new String[files.size()];
         File sd = android.os.Environment.getExternalStorageDirectory();
         for (int i = 0; i < names.length; i++) names[i] = files.get(i).getAbsolutePath().replace(sd.getAbsolutePath() + "/", "");

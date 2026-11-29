@@ -65,6 +65,7 @@ public class SetupActivity extends BaseActivity {
                 "3. On the tablet: TAP → Mac link. The chip in the top bar says MAC when audio is flowing.",
                 "",
                 "Tablet address for WiFi: " + Tap.ip() + "  port " + Tap.LINK_PORT,
+                "YOUR OWN SOUNDS: open " + Upload.address() + " on the Mac (same WiFi) and drag files in, or: ~/tafel/link/tafel-push file.wav",
                 "Files: put sounds in /sdcard/Tafel/Sounds, impulse responses in /sdcard/Tafel/IRs.",
                 "Recordings land in /sdcard/Tafel/Recordings (adb pull /sdcard/Tafel/Recordings).",
             };

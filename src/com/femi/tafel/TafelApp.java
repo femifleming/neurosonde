@@ -36,5 +36,6 @@ public class TafelApp extends Application {
         Session.restore();
         startService(new Intent(this, AudioService.class));
         SysMon.start(this);
+        Upload.start();
     }
 }

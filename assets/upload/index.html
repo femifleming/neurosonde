@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tafel · upload</title>
+<style>
+@font-face{font-family:Inter;src:url(/fonts/Inter-Regular.ttf)}
+@font-face{font-family:Inter;font-weight:500;src:url(/fonts/Inter-Medium.ttf)}
+@font-face{font-family:Plex;src:url(/fonts/IBMPlexMono-Regular.ttf)}
+@font-face{font-family:Plex;font-weight:500;src:url(/fonts/IBMPlexMono-Medium.ttf)}
+:root{--g:#dfe9ed;--ink:#1d1c15;--dim:rgba(29,28,21,.62);--r35:rgba(29,28,21,.35);--r15:rgba(29,28,21,.15);--acc:#8fa9b5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--g);color:var(--ink);font:15px Inter,system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:40px 28px 80px}
+.code{font:12px Plex,monospace;color:var(--dim)}
+h1{font:500 34px Inter;letter-spacing:-.6px;margin:4px 0 4px}
+.sub{color:var(--dim);margin:0 0 28px}
+.tabs{display:flex;gap:6px;margin:0 0 16px;border-bottom:1px solid var(--r35)}
+.tabs button{font:500 14px Plex,monospace;background:none;border:0;padding:10px 16px;cursor:pointer;color:var(--ink)}
+.tabs button.on{background:var(--acc)}
+#drop{border:1.5px solid var(--ink);padding:44px 20px;text-align:center;font:14px Plex,monospace;cursor:pointer;background:rgba(255,255,255,.25)}
+#drop.over{background:var(--acc)}
+#drop b{font:500 18px Inter;display:block;margin-bottom:6px}
+.row{display:grid;grid-template-columns:1fr 110px 220px;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--r15);font:13px Plex,monospace}
+.row .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .size{color:var(--dim);text-align:right}
+.row .act{display:flex;gap:6px;justify-content:flex-end}
+.btn{font:500 12px Plex,monospace;border:1.2px solid var(--ink);background:none;padding:6px 12px;cursor:pointer;color:var(--ink)}
+.btn.primary{background:var(--ink);color:var(--g)}
+.bar{height:10px;border-bottom:1px solid var(--r35);position:relative;margin-top:6px}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:var(--acc)}
+.prog{font:12px Plex,monospace;color:var(--dim);margin:10px 0}
+h2{font:500 15px Inter;margin:30px 0 6px;padding-bottom:6px;border-bottom:1px solid var(--r35);display:flex;justify-content:space-between}
+h2 span{font:12px Plex,monospace;color:var(--dim)}
+.hint{font:12px Plex,monospace;color:var(--dim);line-height:1.7;margin-top:28px}
+</style></head><body><main>
+<div class="code">tf0 · upload</div>
+<h1>tafel</h1>
+<p class="sub">drop your own sounds onto the tablet. they show up straight away in every app's sound picker (load → from a file).</p>
+<div class="tabs" id="tabs"></div>
+<div id="drop"><b>drop files here</b>or click to choose · any audio: wav mp3 m4a aac ogg flac</div>
+<input type="file" id="pick" multiple style="display:none">
+<div id="progress"></div>
+<h2><span id="where"></span><span id="free"></span></h2>
+<div id="list"></div>
+<div class="btn" style="display:inline-block;margin-top:14px" onclick="post('/stop').then(load)">stop the tap</div>
+<p class="hint">play = plays it into the tap (every effect app hears it) · files go to /sdcard/Tafel/&lt;folder&gt;<br>
+irs = impulse responses for convosolution · grids = seaflake .orca files · spreekbuis = word recordings<br>
+over usb instead: ~/tafel/link/tafel-push file1.wav file2.mp3 …</p>
+</main>
+<script>
+const DIRS=[["sounds","sounds"],["irs","irs · convosolution"],["grids","grids · seaflake"],["recordings","recordings"],["spreekbuis","spreekbuis"]];
+let dir="sounds";
+const $=s=>document.querySelector(s);
+function tabs(){$("#tabs").innerHTML=DIRS.map(([d,l])=>`<button class="${d==dir?"on":""}" onclick="dir='${d}';tabs();load()">${l}</button>`).join("")}
+function mb(n){return n>1e9?(n/1e9).toFixed(2)+" gb":n>1e6?(n/1e6).toFixed(1)+" mb":Math.round(n/1e3)+" kb"}
+function post(u){return fetch(u,{method:"POST"}).then(r=>r.json())}
+async function load(){
+  const r=await fetch("/files?dir="+dir).then(r=>r.json());
+  $("#where").textContent="tafel/"+dir+" · "+r.files.length+" file"+(r.files.length==1?"":"s");
+  $("#free").textContent=mb(r.free)+" free";
+  $("#list").innerHTML=r.files.map(f=>`<div class="row"><div class="name">${f.name.replace(/</g,"&lt;")}</div><div class="size">${mb(f.size)}</div>
+   <div class="act"><button class="btn" onclick="post('/play?dir=${dir}&name='+encodeURIComponent(${JSON.stringify(f.name)}))">play</button>
+   <button class="btn" onclick="if(confirm('delete '+${JSON.stringify(f.name)}+'?'))post('/delete?dir=${dir}&name='+encodeURIComponent(${JSON.stringify(f.name)})).then(load)">delete</button></div></div>`).join("")||`<div class="row"><div class="name" style="color:var(--dim)">nothing here yet</div></div>`;
+}
+function send(file){
+  return new Promise(res=>{
+    const id="p"+Math.random().toString(36).slice(2);
+    $("#progress").insertAdjacentHTML("beforeend",`<div class="prog" id="${id}">${file.name.replace(/</g,"&lt;")} <span>0%</span><div class="bar"><i style="width:0"></i></div></div>`);
+    const x=new XMLHttpRequest();
+    x.open("POST","/upload?dir="+dir+"&name="+encodeURIComponent(file.name));
+    x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);document.querySelector("#"+id+" span").textContent=p+"%";document.querySelector("#"+id+" i").style.width=p+"%"}};
+    x.onload=()=>{document.querySelector("#"+id+" span").textContent=x.status==200?"done":"failed";setTimeout(()=>document.getElementById(id).remove(),2500);res()};
+    x.onerror=()=>{document.querySelector("#"+id+" span").textContent="failed";res()};
+    x.send(file);
+  });
+}
+async function sendAll(files){for(const f of files)await send(f);load()}
+const drop=$("#drop");
+drop.onclick=()=>$("#pick").click();
+$("#pick").onchange=e=>sendAll([...e.target.files]);
+["dragenter","dragover"].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add("over")}));
+["dragleave","drop"].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove("over")}));
+drop.addEventListener("drop",e=>sendAll([...e.dataTransfer.files]));
+tabs();load();
+</script></body></html>

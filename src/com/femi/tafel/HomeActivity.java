@@ -105,7 +105,7 @@ public class HomeActivity extends BaseActivity {
             c.drawRect(0, 0, getWidth(), getHeight(), pFill);
             c.drawText("tf0", Theme.px(16), Theme.px(38), big);
             c.drawText("tafel", Theme.px(16), Theme.px(64), mid);
-            c.drawText("14 instruments for the touch", Theme.px(16), getHeight() - Theme.px(30), pLabel);
+            c.drawText("add your sounds: " + Upload.address(), Theme.px(16), getHeight() - Theme.px(30), pLabel);
             c.drawText("kindle fire hd 7 · 44.1 khz", Theme.px(16), getHeight() - Theme.px(12), pLabel);
         }
     }
