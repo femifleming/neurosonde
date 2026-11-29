@@ -1,0 +1,13 @@
+shell am force-stop com.femi.tafel
+start apps.KitActivity
+sleep 4
+tap 320 220
+sleep 1
+tap 800 109
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/kt-fx3.png
+tap 308 44
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/kt-dialog.png
+key 4
+sleep 1

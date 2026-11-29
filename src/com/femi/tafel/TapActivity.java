@@ -99,7 +99,7 @@ public class TapActivity extends BaseActivity {
         final EditText e = new EditText(this);
         e.setSingleLine();
         e.setHint("http://… (mp3, aac, ogg, m3u/pls playlists)");
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Play a URL into the Tap").setView(e)
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Play a URL into the Tap").setView(e)
             .setPositiveButton("Play", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 String u = e.getText().toString().trim();
                 if (u.length() > 0) playUrl(u, u);
@@ -119,7 +119,7 @@ public class TapActivity extends BaseActivity {
         String[] names = new String[st.size() + 1];
         names[0] = "🔍 Search stations…";
         for (int i = 0; i < st.size(); i++) names[i + 1] = st.get(i)[0];
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Radio").setItems(names, new DialogInterface.OnClickListener() {
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Radio").setItems(names, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 if (w == 0) { searchRadio(); return; }
                 String[] s = st.get(w - 1);
@@ -132,7 +132,7 @@ public class TapActivity extends BaseActivity {
         final EditText e = new EditText(this);
         e.setSingleLine();
         e.setHint("name, genre or country");
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Search radio-browser.info").setView(e)
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Search radio-browser.info").setView(e)
             .setPositiveButton("Search", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 final String q = e.getText().toString().trim();
                 toast("searching…");
@@ -142,7 +142,7 @@ public class TapActivity extends BaseActivity {
                         if (res.isEmpty()) { toast("nothing found"); return; }
                         String[] n = new String[res.size()];
                         for (int i = 0; i < n.length; i++) n[i] = res.get(i)[0];
-                        new AlertDialog.Builder(TapActivity.this, AlertDialog.THEME_HOLO_DARK).setTitle("Results").setItems(n, new DialogInterface.OnClickListener() {
+                        new com.femi.tafel.ui.Immersive.Builder(TapActivity.this, AlertDialog.THEME_HOLO_DARK).setTitle("Results").setItems(n, new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface dd, int k) { playUrl(res.get(k)[1], res.get(k)[0]); }
                         }).show();
                     } });

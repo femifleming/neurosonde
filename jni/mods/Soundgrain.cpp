@@ -352,7 +352,8 @@ public:
 
     void spawn(int ti, float x, float y, float amp)
     {
-        const int maxG = clampi((int)p(P_GRAINS), 8, kMaxGrains);
+        // under CPU pressure (quality < 1) fewer grains may sound at once
+        const int maxG = clampi((int)(p(P_GRAINS) * qual), 4, kMaxGrains);
         int slot = -1, live = 0;
         for (int i = 0; i < kMaxGrains; ++i) { if (grains[i].on) ++live; else if (slot < 0) slot = i; }
         if (slot < 0 || live >= maxG) return;
@@ -416,6 +417,7 @@ public:
         std::memset(outL, 0, sizeof(float) * n);
         std::memset(outR, 0, sizeof(float) * n);
         const float dt = (float)n / 44100.0f;
+        qual += (clampf(EngineApi::quality(), 0.3f, 1.0f) - qual) * 0.05f; // follow the guard smoothly
         const bool play = p(P_PLAY) > 0.5f, frozen = p(P_FREEZE) > 0.5f;
         const float msPerPoint = p(P_SPEED);
         const int step = clampi((int)p(P_STEP), 1, 8);
@@ -466,7 +468,7 @@ public:
             if (amp <= 0.001f) continue;
             float dens = p(P_DENSITY);
             if (yt == Y_DENSITY) dens *= std::pow(4.0f, yAmount(y));
-            t.timer += dt * dens * (0.75f + 0.5f * rng.uni());
+            t.timer += dt * dens * (0.5f + 0.5f * qual) * (0.75f + 0.5f * rng.uni());
             while (t.timer >= 1.0f) { t.timer -= 1.0f; spawn(ti, x, y, amp); }
         }
 
@@ -560,7 +562,7 @@ private:
     Grain grains[kMaxGrains];
     SampleBuf* sample = nullptr;
     Svf lp[2];
-    float lastCut = -1;
+    float lastCut = -1, qual = 1;
     float hann[1025];
     Rng rng { 0x5d6e };
     uint32_t ageCounter = 0;

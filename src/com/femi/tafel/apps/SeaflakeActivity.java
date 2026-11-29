@@ -157,7 +157,7 @@ public class SeaflakeActivity extends BaseActivity {
                 } });
             }
         } catch (Exception ignored) {}
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("grids")
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("grids")
             .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) { acts.get(w).run(); }
             }).show();
@@ -191,7 +191,7 @@ public class SeaflakeActivity extends BaseActivity {
     void saveGrid() {
         final EditText e = new EditText(this);
         e.setSingleLine();
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("grid name").setView(e)
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("grid name").setView(e)
             .setPositiveButton("save", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 String n = e.getText().toString().trim().replaceAll("[^A-Za-z0-9 _\\-]", "_");
                 if (n.length() == 0) return;

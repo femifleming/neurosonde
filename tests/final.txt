@@ -1,0 +1,17 @@
+shell am force-stop com.femi.tafel
+start apps.KitActivity
+sleep 5
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/f-kit.png
+tap 800 109
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/f-kitfx.png
+tap 308 44
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/f-dialog.png
+key 4
+sleep 1
+start apps.NeuroActivity
+sleep 4
+tap 1137 109
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/f-notes.png

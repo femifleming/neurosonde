@@ -364,7 +364,7 @@ public class ConvoActivity extends BaseActivity {
         String[] names = new String[files.size()];
         String sd = android.os.Environment.getExternalStorageDirectory().getAbsolutePath() + "/";
         for (int i = 0; i < names.length; i++) names[i] = files.get(i).getAbsolutePath().replace(sd, "");
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("response for room " + (slot == 0 ? "a" : "b"))
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("response for room " + (slot == 0 ? "a" : "b"))
             .setItems(names, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 final File f = files.get(w);
                 toast("loading " + f.getName() + "…");

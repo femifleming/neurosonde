@@ -282,7 +282,8 @@ public class BrowserActivity extends Activity {
 
     @Override public void onBackPressed() { if (!goBack()) finish(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); String cu = current != null ? current : web.getUrl(); if (cu != null && cu.startsWith("http")) TafelApp.prefs.edit().putString("browserHome", cu).apply(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); com.femi.tafel.ui.Immersive.apply(getWindow()); }
+    @Override public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if (focus) com.femi.tafel.ui.Immersive.apply(getWindow()); }
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 
     /** horizontal tray of caught media; tap to play into the Tap, drag to scroll */
