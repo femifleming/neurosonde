@@ -114,6 +114,11 @@ public:
     virtual const char* name() const = 0;
     virtual const ParamSpec* specs(int& count) const = 0;
     virtual bool takesInput() const { return false; } // effects: routed audio arrives in inL/inR
+    // false: the input is only recorded / analysed, not heard through this module (e.g. Cassetter), so
+    // routing the Tap into it doesn't auto-mute the Tap's dry sound
+    virtual bool passesInput() const { return true; }
+    // whether a fresh session routes the Tap into this module (effects: yes; recorders: no)
+    virtual bool tapByDefault() const { return takesInput(); }
     virtual void prepare() {}                          // called once (not audio thread), after params set to defaults
     // inL/inR: routed input (zeros if none). Write outL/outR (overwrite, not add).
     virtual void process(const float* inL, const float* inR, float* outL, float* outR, int n) = 0;

@@ -80,6 +80,9 @@ int main(int argc, char** argv)
     for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--wav" && i + 1 < argc) wavDir = argv[i + 1];
     Engine& e = Engine::get();
     e.start(512);
+    // --quality q: start under the overload guard's reduced quality (it recovers on its own as load is low)
+    for (int i = 1; i < argc; ++i)
+        if (std::string(argv[i]) == "--quality" && i + 1 < argc) e.quality.store((float)std::atof(argv[i + 1]));
     int failures = 0;
     for (int id = 1; id < M_COUNT; ++id)
     {

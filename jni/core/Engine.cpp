@@ -108,7 +108,7 @@ bool Engine::initModules()
         mods[id] = m;
         // default routes: every module to master; effects listen to the Tap
         route[id][M_MASTER].store(1.0f);
-        if (m->takesInput()) route[M_TAP][id].store(1.0f);
+        if (m->takesInput() && m->tapByDefault()) route[M_TAP][id].store(1.0f);
     }
     return true;
 }
@@ -560,7 +560,7 @@ void Engine::processBlock(float* L, float* R, int n)
             continue;
         }
         wasOn[id] = true;
-        if (m->takesInput() && route[M_TAP][id].load(std::memory_order_relaxed) > 0.0001f) tapConsumed = true;
+        if (m->takesInput() && m->passesInput() && route[M_TAP][id].load(std::memory_order_relaxed) > 0.0001f) tapConsumed = true;
         if (id == M_SEAFLAKE) runModule(id, n, inL, inR);
         else list[nl++] = id;
     }

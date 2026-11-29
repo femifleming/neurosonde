@@ -100,6 +100,7 @@ public:
     int liveGrains = 0;
     double offset = 0;      // seconds (play head, for the UI)
     bool reverse = false;
+    int maxGrains = 48;     // lowered by the overload guard
 
     bool hasSound() const { return playing || liveGrains > 0; }
 
@@ -214,6 +215,7 @@ private:
         double start = offset;
         if (start >= r.end) start = std::fmod(start - r.start, r.end - r.start) + r.start;
         if (start * kSR >= sample->frames) return;
+        if (liveGrains >= maxGrains) return; // overload guard: let the ringing grains finish first
         for (Grain& g : grains)
         {
             if (g.active) continue;
@@ -594,7 +596,9 @@ const ParamSpec kSpecs[NPARAMS] = {
 
 // commands
 enum Cmd { C_TRIGGER = 1, C_STOP = 2, C_STEP = 3, C_LFO = 4, C_MODE = 5, C_CLEAR = 6, C_STOPALL = 7, C_SELECT = 8,
-           C_SCRUB = 9, C_RESETKNOBS = 10 };
+           C_SCRUB = 9, C_RESETKNOBS = 10, C_REC_FREEZE = 11, C_REC_RESUME = 12 };
+constexpr int kRec = 44100 * 30;     // input history (stereo)
+constexpr int kChunk = 8192;         // frames per readArray chunk when exporting it
 } // namespace
 
 class Cassetter : public Module
@@ -603,9 +607,12 @@ public:
     int id() const override { return M_CASSETTER; }
     const char* name() const override { return "cassetter"; }
     const ParamSpec* specs(int& n) const override { n = NPARAMS; return kSpecs; }
-    // tapes are recorded from the Tap history (Java: tapSave -> load), not from the routed input, so it doesn't
-    // claim the Tap: you keep hearing the source dry while you record from it
-    bool takesInput() const override { return false; }
+    // it hears what the effects rack routes into it (any app, or the Tap) and keeps the last 30 s of that, to
+    // record tapes from. Its input is not heard through it, so it never claims the Tap's dry sound, and a
+    // fresh session doesn't route the Tap into it (tapes can be grabbed from the Tap history anyway).
+    bool takesInput() const override { return true; }
+    bool passesInput() const override { return false; }
+    bool tapByDefault() const override { return false; }
 
     void prepare() override
     {
@@ -620,6 +627,9 @@ public:
             stateChar[t] = -1;
         }
         reverb.prepare();
+        recL.assign(kRec, 0.0f);
+        recR.assign(kRec, 0.0f);
+        recW = 0; recFill = 0; recFrozen = false; recLen = 0;
         scratchT.assign(SpectralSmear::N, 0.0f);
         scratchS.assign(SpectralSmear::N + 2, 0.0f);
     }
@@ -699,6 +709,11 @@ public:
                     case C_RESETKNOBS:
                         for (int k = 1; k <= knobs::count; ++k) { steps[t][k] = (float)knobs::get(k).defaultStep; lfoSet[t][k][2] = 0; }
                         break;
+                    case C_REC_FREEZE: // hold the input history still and mark the last x seconds for export
+                        recFrozen = true;
+                        recLen = clampi((int)(e.x * kSR), 0, std::min(recFill, kRec - 1));
+                        break;
+                    case C_REC_RESUME: recFrozen = false; recLen = 0; break;
                     default: break;
                 }
                 break;
@@ -742,6 +757,22 @@ public:
             }
             return n * 2;
         }
+        if (which >= 1000 && recFrozen)
+        {
+            // export of the frozen input history, oldest first, kChunk stereo frames per chunk (interleaved)
+            const int chunk = which - 1000, first = chunk * kChunk;
+            const int n = std::min(std::min(kChunk, recLen - first), max / 2);
+            if (n <= 0) return 0;
+            int k = recW - recLen + first;
+            while (k < 0) k += kRec;
+            for (int i = 0; i < n; ++i)
+            {
+                out[2 * i] = recL[k];
+                out[2 * i + 1] = recR[k];
+                if (++k >= kRec) k = 0;
+            }
+            return n * 2;
+        }
         if (which == 1)
         {
             // steps[16][19], live[16][19], lfo[16][19][3], modes[16]
@@ -760,6 +791,24 @@ public:
     {
         std::memset(outL, 0, sizeof(float) * n);
         std::memset(outR, 0, sizeof(float) * n);
+        // input history (what the rack routes in), for recording tapes from any app
+        float ipk = inPeak * 0.92f;
+        if (!recFrozen)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                recL[recW] = inL[i];
+                recR[recW] = inR[i];
+                if (++recW >= kRec) recW = 0;
+                ipk = std::max(ipk, std::max(std::fabs(inL[i]), std::fabs(inR[i])));
+            }
+            recFill = std::min(kRec - 1, recFill + n);
+        }
+        inPeak = ipk;
+        // overload guard: fewer grains per tape, and the FFT smear fades out below 3/4 quality
+        const float q = EngineApi::quality();
+        const int maxGrains = 16 + (int)(32.0f * clampf((q - 0.5f) * 2.0f, 0.0f, 1.0f));
+        smearAllowed = q >= 0.75f;
         float work[2][64];
         for (int done = 0; done < n;)
         {
@@ -769,7 +818,9 @@ public:
             {
                 if (!samples[t] && !tapes[t].busy()) continue;
                 updateTapeLfos(t, (double)m / kSR);
-                const TapeSettings s = settingsFor(t);
+                tapes[t].player.maxGrains = maxGrains;
+                TapeSettings s = settingsFor(t);
+                if (!smearAllowed) s.smear = 0; // the smear's own crossfade makes this a fade, not a cut
                 tapes[t].process(outL + done, outR + done, sL, sR, m, s, work[0], work[1], scratchT.data(), scratchS.data());
             }
             reverb.setDecay(knobs::reverbSeconds(p(REVERB_DECAY)));
@@ -791,6 +842,10 @@ public:
             if (!tc.player.hasSound() && stateChar[t] >= 0 && !tc.player.playing) stateChar[t] = -1;
         }
         setState(80, (float)lastNote);
+        setState(101, recFrozen ? 1.0f : 0.0f);
+        setState(102, inPeak);
+        setState(103, (float)recLen);
+        setState(104, (float)recFill / kSR);
         setState(97, (float)selected);
         setState(98, tapes[selected].scrubbing ? tapes[selected].scrubPos : -1.0f);
         // loop region of the selected tape (0..1)
@@ -820,6 +875,10 @@ private:
     float win[SpectralSmear::N];
     std::vector<float> scratchT, scratchS;
     int selected = 0, lastNote = -1;
+    std::vector<float> recL, recR;
+    int recW = 0, recFill = 0, recLen = 0;
+    bool recFrozen = false, smearAllowed = true;
+    float inPeak = 0;
     int noteTag[32] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
                         -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     int noteTape[32] = {};
