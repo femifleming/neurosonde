@@ -72,13 +72,13 @@ public abstract class BaseActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Theme.init(this);
-        Theme.cur = Theme.FIELD[fieldIndex() & 15];
+        Theme.cur = Theme.FIELD[fieldIndex()];
         int m = mod();
         if (m > 0 && m < 15 && Native.exists(m)) Native.power(m, true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Theme.cur.ground);
-        bar = new TopBar(this, m, title(), Theme.CODE[fieldIndex() & 15]);
+        bar = new TopBar(this, m, title(), Theme.CODE[fieldIndex()]);
         if (!(this instanceof HomeActivity)) bar.onHome = new Runnable() { public void run() { goHome(); } };
         bar.onTap = new Runnable() { public void run() { if (!(BaseActivity.this instanceof TapActivity)) startActivity(new Intent(BaseActivity.this, TapActivity.class)); } };
         bar.onHelp = new Runnable() { public void run() { toggleHelp(); } };
@@ -93,7 +93,7 @@ public abstract class BaseActivity extends Activity {
 
     /** Rebuild the grid (after a page change or a structural change). */
     public void rebuild() {
-        Theme.cur = Theme.FIELD[fieldIndex() & 15];
+        Theme.cur = Theme.FIELD[fieldIndex()];
         content.removeAllViews();
         grid = new Grid(this);
         content.addView(grid);
@@ -139,7 +139,7 @@ public abstract class BaseActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         int m = mod();
-        Theme.cur = Theme.FIELD[fieldIndex() & 15];
+        Theme.cur = Theme.FIELD[fieldIndex()];
         if (m > 0 && m < 15 && Native.exists(m)) Native.power(m, true);
         running = true;
         h.post(ticker);
@@ -236,7 +236,7 @@ public abstract class BaseActivity extends Activity {
                 c.drawColor(Theme.alpha(f.ground, 0.97f));
                 android.graphics.Paint code = Theme.mono(f.dim, 12, false), h1 = Theme.text(f.ink, 30, true), t = Theme.text(f.ink, 16, false), g = Theme.mono(f.ink, 14, true);
                 float x = Theme.px(36), y = Theme.px(34);
-                c.drawText(Theme.CODE[fieldIndex() & 15], x, y, code);
+                c.drawText(Theme.CODE[fieldIndex()], x, y, code);
                 y += Theme.px(34);
                 c.drawText(lc(title()) + " — how to play", x, y, h1);
                 y += Theme.px(14);

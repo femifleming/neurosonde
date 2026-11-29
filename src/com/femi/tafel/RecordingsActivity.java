@@ -15,7 +15,7 @@ import java.util.Comparator;
 /** Recordings + saved sounds: tap to play into the Tap, long-press to rename/delete. */
 public class RecordingsActivity extends BaseActivity {
     @Override public int mod() { return Native.MASTER; }
-    @Override public int fieldIndex() { return 14; }
+    @Override public int fieldIndex() { return Theme.F_SETUP; }
     @Override public String title() { return "recordings & sounds"; }
     @Override public boolean hasPresets() { return false; }
 

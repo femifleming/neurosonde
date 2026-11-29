@@ -58,14 +58,15 @@ public final class Theme {
     public static final Field TEAL = new Field("teal", 0xFF2F4A52, 0xFF7FD3C8);
     public static final Field NIGHT = new Field("night", 0xFF1A242C, 0xFF5AAAD8);
 
-    /** field per module id (index = Native module id); 13 = home, 14 = setup/library, 15 = master */
+    public static final int F_HOME = 16, F_SETUP = 17;
+    /** field per module id (index = Native module id); 15 = master, 16 = home, 17 = setup/library */
     public static final Field[] FIELD = {
         SKY,        // 0 tap
         PAPER,      // 1 partials (oval: coloured lines on white)
         SAGE,       // 2 grainfield
         OCHRE,      // 3 tantri
         INDIGO,     // 4 oneirophone
-        MUSTARD,    // 5 faltung kt1 (its own field)
+        MOSS,       // 5 soundgrain
         FROST,      // 6 convosolution (room)
         PAPER_WARM, // 7 openprocess (oval)
         APRICOT,    // 8 cassetter
@@ -73,16 +74,18 @@ public final class Theme {
         STEEL,      // 10 obliqsound
         ACID,       // 11 seaflake grid
         CORAL,      // 12 balloon palace
-        MIST,       // 13 home
-        ICE,        // 14 setup / recordings
+        MUSTARD,    // 13 faltung kt1 (its own field)
+        PERIWINKLE, // 14 (spare)
         NIGHT,      // 15 master
+        MIST,       // 16 home
+        ICE,        // 17 setup / recordings
     };
     /** catalogue codes, like the sleeves */
-    public static final String[] CODE = { "tp0", "pa1", "gf2", "tn3", "on4", "kt1", "cv6", "op7", "cs8", "ns9", "oq0", "sf1", "bs2", "tf0", "st4", "ms0" };
+    public static final String[] CODE = { "tp0", "pa1", "gf2", "tn3", "on4", "sg5", "cv6", "op7", "cs8", "ns9", "oq0", "sf1", "bs2", "kt1", "sp4", "ms0", "tf0", "st7" };
 
     /** accent per module (kept for code that wants a colour per app: the field's ground reads as the app colour) */
-    public static final int[] ACCENT = new int[16];
-    static { for (int i = 0; i < 16; i++) ACCENT[i] = FIELD[i].ground; }
+    public static final int[] ACCENT = new int[18];
+    static { for (int i = 0; i < 18; i++) ACCENT[i] = FIELD[i].ground; }
 
     /** the field of the screen being built (widgets take it at construction) */
     public static Field cur = MUSTARD;

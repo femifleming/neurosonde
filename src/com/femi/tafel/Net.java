@@ -36,9 +36,22 @@ public final class Net {
             KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
             ks.load(null, null);
             CertificateFactory cf = CertificateFactory.getInstance("X.509");
-            Collection<? extends java.security.cert.Certificate> certs = cf.generateCertificates(TafelApp.app.getAssets().open("cacert.pem"));
-            int i = 0;
-            for (java.security.cert.Certificate c : certs) ks.setCertificateEntry("b" + (i++), c);
+            String pem = Presets.read(TafelApp.app.getAssets().open("cacert.pem"));
+            int i = 0, at = 0;
+            while (true) {
+                int a = pem.indexOf("-----BEGIN CERTIFICATE-----", at);
+                if (a < 0) break;
+                int b = pem.indexOf("-----END CERTIFICATE-----", a);
+                if (b < 0) break;
+                b += "-----END CERTIFICATE-----".length();
+                at = b;
+                try {
+                    String body = pem.substring(a + 27, b - 25).replaceAll("\\s", "");
+                    byte[] der = android.util.Base64.decode(body, android.util.Base64.DEFAULT);
+                    ks.setCertificateEntry("b" + (i++), cf.generateCertificate(new java.io.ByteArrayInputStream(der)));
+                } catch (Exception ignored) {}
+            }
+            android.util.Log.i("tafel", "tls: " + i + " bundled roots");
             // plus the system roots
             KeyStore sys = KeyStore.getInstance("AndroidCAStore");
             sys.load(null, null);
@@ -63,6 +76,7 @@ public final class Net {
                 public Socket createSocket(InetAddress h, int p, InetAddress l, int lp) throws java.io.IOException { return fix(base.createSocket(h, p, l, lp)); }
             };
         } catch (Exception e) {
+            android.util.Log.w("tafel", "tls setup failed", e);
             factory = HttpsURLConnection.getDefaultSSLSocketFactory();
         }
         return factory;
