@@ -1,0 +1,10 @@
+{
+ "name": "dp spectrum comb",
+ "params": {
+  "mode": 5,
+  "qdt": 180,
+  "f1": 1500,
+  "partials": 8,
+  "spread": 0.6
+ }
+}

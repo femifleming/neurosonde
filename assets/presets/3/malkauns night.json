@@ -1,0 +1,12 @@
+{
+ "name": "malkauns night",
+ "params": {
+  "scale": 11,
+  "sa": 130.81,
+  "s_jawari": 0.9,
+  "s_taraf": 0.75,
+  "n_jawari": 0.95,
+  "room": 0.7,
+  "s_room": 0.4
+ }
+}

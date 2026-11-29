@@ -17,7 +17,7 @@ adb shell am force-stop com.femi.tafel
 adb shell am start -n "com.femi.tafel/com.femi.tafel.$ACT" >/dev/null
 sleep 3
 if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
-  while read -r cmd a b c d e; do
+  while read -r cmd a b c d e <&3; do
     [ -z "$cmd" ] && continue
     case "$cmd" in
       \#*) ;;
@@ -28,7 +28,7 @@ if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
       key) adb shell input keyevent "$a" ;;
       shot) adb shell screencap -p /sdcard/t.png; adb pull /sdcard/t.png "$a" >/dev/null 2>&1; sips -r 90 "$a" >/dev/null 2>&1 ;;
     esac
-  done < "$SCRIPT"
+  done 3< "$SCRIPT"
 fi
 sleep "$SECS"
 adb shell screencap -p /sdcard/t.png; adb pull /sdcard/t.png "$SHOT" >/dev/null 2>&1; sips -r 90 "$SHOT" >/dev/null 2>&1

@@ -1,0 +1,12 @@
+{
+ "name": "bhairav dawn",
+ "params": {
+  "scale": 1,
+  "sa": 146.83,
+  "n_on": 1,
+  "n_mode": 1,
+  "n_voicing": 1,
+  "s_gamak": 0.5,
+  "room": 0.6
+ }
+}

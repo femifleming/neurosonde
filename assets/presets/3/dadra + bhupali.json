@@ -1,0 +1,10 @@
+{
+ "name": "dadra + bhupali",
+ "params": {
+  "scale": 12,
+  "k_on": 1,
+  "k_taal": 4,
+  "k_div": 1,
+  "k_human": 0.5
+ }
+}

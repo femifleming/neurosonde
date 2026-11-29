@@ -1,0 +1,11 @@
+{
+ "name": "teentaal practice",
+ "params": {
+  "scale": 0,
+  "k_on": 1,
+  "k_taal": 0,
+  "k_div": 1,
+  "k_fill": 0.4,
+  "n_on": 1
+ }
+}

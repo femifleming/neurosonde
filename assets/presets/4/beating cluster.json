@@ -1,0 +1,10 @@
+{
+ "name": "beating cluster",
+ "params": {
+  "mode": 1,
+  "ratio": 1.22,
+  "cluster": 4,
+  "clusterhz": 3,
+  "keytarget": 4
+ }
+}

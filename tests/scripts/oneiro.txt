@@ -1,0 +1,22 @@
+sleep 1
+swipe 100 400 700 300 2500
+tap 200 720
+tap 420 720
+swipe 150 720 600 720 1500
+tap 906 109
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/on/play.png
+tap 280 109
+sleep 1
+tap 548 154
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/on/ear.png
+tap 466 109
+sleep 1
+swipe 100 250 900 250 800
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/on/dream.png
+tap 653 109
+sleep 1
+swipe 50 500 400 500 500
+sleep 2

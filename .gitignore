@@ -4,3 +4,4 @@ debug.keystore
 *.wav
 .claude/
 link/tafel-link
+.DS_Store
