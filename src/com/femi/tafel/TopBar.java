@@ -65,21 +65,21 @@ public class TopBar extends TView {
         rHelp.set(r - Theme.px(40), top, r, bot);
         chip(c, rHelp, "?", false);
         r = rHelp.left - Theme.px(10);
-        rSys.set(r - Theme.px(150), top, r, bot);
+        rSys.set(r - Theme.px(128), top, r, bot);
         meters(c, rSys);
         r = rSys.left - Theme.px(10);
         boolean rec = Recorder.active();
-        rRec.set(r - Theme.px(86), top, r, bot);
+        rRec.set(r - Theme.px(76), top, r, bot);
         chip(c, rRec, rec ? "● " + Recorder.timeText(ms[Native.MS_REC_SECONDS]) : "● rec", rec);
         r = rRec.left - Theme.px(8);
         float bpm = Native.getParam(Native.MASTER, Native.MP_BPM);
-        rBpm.set(r - Theme.px(96), top, r, bot);
+        rBpm.set(r - Theme.px(84), top, r, bot);
         chip(c, rBpm, Math.round(bpm) + " bpm", bpmDragging);
         float beat = ms[Native.MS_BEAT], frac = beat - (float) Math.floor(beat);
         if (frac < 0.15f) { pFill.setColor(f.edge); c.drawRect(rBpm.left + Theme.px(10), rBpm.bottom - Theme.px(4), rBpm.left + Theme.px(22), rBpm.bottom - Theme.px(2), pFill); }
         r = rBpm.left - Theme.px(8);
         String ts = "tap · " + lc(Tap.shortStatus());
-        rTap.set(r - Theme.px(120), top, r, bot);
+        rTap.set(r - Theme.px(112), top, r, bot);
         chip(c, rTap, ts, false);
         float lvl = Math.min(1f, ms[Native.MS_TAP_PEAK]);
         if (lvl > 0.001f) skewFill(c, rTap.left + Theme.px(10), rTap.bottom - Theme.px(5), rTap.left + Theme.px(10) + (rTap.width() - Theme.px(24)) * lvl, rTap.bottom - Theme.px(2), 0, f.ink);
@@ -88,15 +88,19 @@ public class TopBar extends TView {
         // left group: home, code + title, presets (shrinks to fit), → fx
         float x = Theme.px(10);
         if (onHome != null) {
-            rHome.set(x, top, x + Theme.px(74), bot);
+            rHome.set(x, top, x + Theme.px(56), bot);
             chip(c, rHome, "‹ home", false);
             x = rHome.right + Theme.px(14);
         } else rHome.setEmpty();
         float tw = Math.max(tTitle.measureText(title), tCode.measureText(code));
-        float fxW = onFx != null ? Theme.px(70) : 0;
+        float fxW = onFx != null ? Theme.px(62) : 0;
         float room = rightEdge - x - fxW - Theme.px(20);
         String tt = title;
-        float titleRoom = onPreset != null ? Math.max(room - Theme.px(110), room * 0.6f) : room;
+        float titleRoom = onPreset != null ? Math.max(room - Theme.px(96), room * 0.62f) : room;
+        // shrink the title type before cutting it (24 -> 15 sp), then truncate as a last resort
+        tTitle.setTextSize(Theme.px(24));
+        while (tTitle.measureText(title) > titleRoom && tTitle.getTextSize() > Theme.px(15)) tTitle.setTextSize(tTitle.getTextSize() - Theme.px(1));
+        tw = Math.max(tTitle.measureText(title), tCode.measureText(code));
         if (tw > titleRoom) { tt = fit(title, tTitle, titleRoom); tw = Math.max(tTitle.measureText(tt), tCode.measureText(code)); }
         c.drawText(code, x, Theme.px(18), tCode);
         c.drawText(tt, x, h - Theme.px(10), tTitle);
