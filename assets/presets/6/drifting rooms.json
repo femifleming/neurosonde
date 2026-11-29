@@ -1,0 +1,12 @@
+{
+ "name": "drifting rooms",
+ "params": {
+  "a_room": 3,
+  "b_room": 4,
+  "l2shape": 5,
+  "l2rate": 0.07,
+  "l2_xfade": 0.6,
+  "dist": 0.6,
+  "wet": 0.6
+ }
+}

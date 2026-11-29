@@ -1,0 +1,12 @@
+{
+ "name": "small and close",
+ "params": {
+  "a_room": 8,
+  "b_room": 0,
+  "xfade": 0.0,
+  "dist": 0.15,
+  "wet": 0.45,
+  "dry": 0.9,
+  "quality": 0
+ }
+}

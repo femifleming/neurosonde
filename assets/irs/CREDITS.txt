@@ -1,0 +1,52 @@
+ConvoSolution rooms bundled in Tafel (from the ConvoSolution internal set).
+Licence: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Changes for Tafel: resampled to 44.1 kHz 16-bit stereo, trimmed to 3 s with a 0.6 s fade.
+
+Internal/BOTTLEDUNGEON_48K
+  Falkland Palace Bottle Dungeon - CC BY 4.0
+  Credit: www.openairlib.net, Audiolab, University of York, Dr. Damian T. Murphy
+  Source: https://www.openair.hosted.york.ac.uk/?page_id=468
+  Changes: B-format decoded to stereo, trimmed, normalised, resampled to 48 kHz
+
+Internal/FALKLAND_PALACE_48K
+  Falkland Palace Royal Tennis Court - CC BY 4.0
+  Credit: www.openairlib.net, Audiolab, University of York, Dr. Damian T. Murphy
+  Source: https://www.openair.hosted.york.ac.uk/?page_id=476
+  Changes: trimmed, normalised
+
+Internal/HAMILTON_MAUSOLEUM_48K
+  Hamilton Mausoleum - CC BY 4.0
+  Credit: www.openairlib.net, Audiolab, University of York, Damian T. Murphy
+  Source: https://www.openair.hosted.york.ac.uk/?page_id=502
+  Changes: trimmed, normalised
+
+Internal/LADY_CHAPEL_48K
+  Lady Chapel, St Albans Cathedral - CC BY 4.0
+  Credit: www.openairlib.net, Audiolab, University of York, Marcin Gorzel, Gavin Kearney, Aglaia Foteinou, Sorrel Hoare, Simon Shelley
+  Source: https://www.openair.hosted.york.ac.uk/?page_id=595
+  Changes: trimmed, normalised, resampled to 48 kHz
+
+Internal/MIDDLE_TUNNEL_48K
+  Innocent Railway Tunnel - CC BY 4.0
+  Credit: www.openairlib.net
+  Source: https://www.openair.hosted.york.ac.uk/?page_id=525
+  Changes: B-format decoded to stereo, trimmed, normalised, resampled to 48 kHz
+
+Internal/R1_OMNI_48K
+  R1 Nuclear Reactor Hall - CC BY 4.0
+  Credit: www.openairlib.net, Audiolab, University of York, Dr. Damian T. Murphy
+  Source: https://www.openair.hosted.york.ac.uk/?page_id=626
+  Changes: trimmed, normalised
+
+Internal/TERRYS_WAREHOUSE_48K
+  Terry's Factory Warehouse - CC BY 4.0
+  Credit: www.openairlib.net, Audiolab, University of York, Dr. Damian T. Murphy
+  Source: https://www.openair.hosted.york.ac.uk/?page_id=735
+  Changes: trimmed, normalised
+
+Internal/YORK_MINSTER_48K
+  York Minster - CC BY 4.0
+  Credit: www.openairlib.net, Audiolab, University of York, Damian T. Murphy
+  Source: https://www.openair.hosted.york.ac.uk/?page_id=797
+  Changes: trimmed, normalised
+

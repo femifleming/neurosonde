@@ -1,0 +1,13 @@
+{
+ "name": "lorenz pitch",
+ "params": {
+  "a_room": 10,
+  "b_room": 6,
+  "l3shape": 6,
+  "l3rate": 0.12,
+  "l3_pitch": 0.35,
+  "l1_width": 0.5,
+  "wet": 0.6,
+  "slew": 0.3
+ }
+}

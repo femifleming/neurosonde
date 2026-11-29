@@ -1,0 +1,13 @@
+{
+ "name": "tunnel walk",
+ "params": {
+  "a_room": 4,
+  "b_room": 5,
+  "l1shape": 1,
+  "l1rate": 0.03,
+  "l1_xfade": 0.9,
+  "l1_predelay": 0.15,
+  "dist": 0.6,
+  "wet": 0.6
+ }
+}

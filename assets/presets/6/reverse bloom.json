@@ -1,0 +1,12 @@
+{
+ "name": "reverse bloom",
+ "params": {
+  "a_room": 14,
+  "b_room": 3,
+  "a_reverse": 1,
+  "xfade": 0.0,
+  "dist": 0.7,
+  "wet": 0.7,
+  "dry": 0.7
+ }
+}
