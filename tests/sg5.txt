@@ -1,0 +1,24 @@
+sleep 1
+tap 880 365
+sleep 2
+tap 390 560
+sleep 2
+tap 480 445
+sleep 3
+swipe 150 300 420 520 700
+sleep 1
+tap 1146 180
+swipe 300 650 420 700 400
+tap 790 180
+sleep 3
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/sg-draw.png
+tap 946 110
+sleep 1
+tap 900 180
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/sg-grains.png
+tap 1080 110
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/sg-path.png
+tap 1213 110
+sleep 2

@@ -26,6 +26,7 @@ if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
       swipe) adb shell input swipe "$a" "$b" "$c" "$d" "${e:-300}" </dev/null ;;
       text) adb shell input text "$a" </dev/null ;;
       key) adb shell input keyevent "$a" </dev/null ;;
+      start) adb shell am start -n "com.femi.tafel/com.femi.tafel.$a" </dev/null >/dev/null ;;
       shot) adb shell screencap -p /sdcard/t.png </dev/null; adb pull /sdcard/t.png "$a" >/dev/null 2>&1; sips -r 90 "$a" >/dev/null 2>&1 ;;
     esac
   done < "$SCRIPT"

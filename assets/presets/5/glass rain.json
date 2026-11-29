@@ -1,0 +1,17 @@
+{
+ "name": "glass rain",
+ "params": {
+  "density": 60,
+  "size": 45,
+  "spray": 0.08,
+  "pjitter": 0.15,
+  "ytarget": 0,
+  "ydepth": 0.7,
+  "scale": 6,
+  "speed": 12,
+  "width": 0.3,
+  "variation": 0.8,
+  "spread": 0.8,
+  "cutoff": 16000
+ }
+}

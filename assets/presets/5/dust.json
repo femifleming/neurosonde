@@ -1,0 +1,16 @@
+{
+ "name": "dust",
+ "params": {
+  "density": 90,
+  "size": 15,
+  "spray": 0.4,
+  "pjitter": 0.6,
+  "ytarget": 3,
+  "ydepth": 1.0,
+  "speed": 20,
+  "width": 0.6,
+  "variation": 0.9,
+  "spread": 1.0,
+  "cutoff": 9000
+ }
+}

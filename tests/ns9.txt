@@ -1,0 +1,23 @@
+sleep 1
+start TapActivity
+sleep 3
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/ns-tap.png
+tap 1120 250
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/ns-files.png
+tap 480 445
+sleep 2
+start apps.NeuroActivity
+sleep 12
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/ns-learn.png
+swipe 100 200 600 700 1500
+swipe 600 200 150 650 1500
+sleep 2
+tap 946 110
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/ns-engines.png
+tap 1080 110
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/ns-move.png
+tap 1213 110
+sleep 2
