@@ -672,6 +672,20 @@ public:
         const bool tl = p(G_TLPLAY) > 0.5f && nsegs > 0;
         int ns = tl ? buildTimeline(n) : buildMix();
         if (!tl) { setState(48, tlPos); setState(49, 0); }
+        // overload guard: fewer voices (the quietest fade out first) and no new freezes below 0.7;
+        // a freeze already sounding crossfades back to its loop instead of stopping dead
+        const float q = EngineApi::quality();
+        const int budget = 4 + (int)(28.0f * clampf((q - 0.5f) / 0.5f, 0.0f, 1.0f));
+        if (ns > budget)
+        {
+            int order[48];
+            for (int k = 0; k < ns; ++k) order[k] = k;
+            for (int a = 1; a < ns; ++a)
+                for (int b = a; b > 0 && vspecs[order[b]].gain > vspecs[order[b - 1]].gain; --b) std::swap(order[b], order[b - 1]);
+            for (int r = budget; r < ns; ++r) vspecs[order[r]].gain = 0.0f;
+        }
+        const bool shedFreeze = q < 0.7f;
+        setState(53, (float)budget);
         // mark the cells this moment needs (the worker makes missing ones first)
         for (int k = 0; k < ns; ++k) if (vspecs[k].cell >= 0 && vspecs[k].cell < op::kCells) wanted[vspecs[k].cell].store(1, std::memory_order_relaxed);
 
@@ -698,10 +712,11 @@ public:
             v->tgtL = sp.gain * std::min(1.0f, 2.0f * (1.0f - pan));
             v->tgtR = sp.gain * std::min(1.0f, 2.0f * pan);
             v->used = true;
-            if (sp.fx == op::FX_FREEZE && v->fz < 0)
+            v->fzKeep = sp.fx == op::FX_FREEZE && !shedFreeze;
+            if (sp.fx == op::FX_FREEZE && !shedFreeze && v->fz < 0)
                 for (int f = 0; f < op::kFreezers; ++f)
                     if (!fzUsed[f]) { fzUsed[f] = true; v->fz = f; freezers[f]->reset(); v->fzGen = sp.item >= 0 ? fzGen[sp.item] : 0; break; }
-            if (v->fz >= 0 && sp.fx != op::FX_FREEZE) { fzUsed[v->fz] = false; v->fz = -1; }
+            if (v->fz >= 0 && sp.fx != op::FX_FREEZE) { fzUsed[v->fz] = false; v->fz = -1; v->fzMix = 0; }
             if (v->fz >= 0 && sp.item >= 0 && fzGen[sp.item] != v->fzGen) { v->fzGen = fzGen[sp.item]; freezers[v->fz]->freezeAgain(); }
         }
 
@@ -810,6 +825,8 @@ private:
     struct Voice
     {
         int id = -1, cell = -1, item = -1, fx = -1, fz = -1, fzGen = 0;
+        bool fzKeep = false;   // false while a freeze is being shed: it crossfades back to the loop, then goes
+        float fzMix = 0;
         double phase = -1;
         float s = 0, e = 1, tgtL = 0, tgtR = 0, gL = 0, gR = 0, env = 0, frac = 0;
         bool used = false;
@@ -1007,8 +1024,20 @@ private:
             }
         }
         if (v.fz >= 0)
+        {
+            std::memcpy(dl, tl, sizeof(float) * n);
+            std::memcpy(dr, tr, sizeof(float) * n);
             freezers[v.fz]->process(tl, tr, n, p(G_FZSLIDE), p(G_FZDENOISE),
                                     p(G_FZEVERY) <= 0.001f ? 0.0f : 0.5f * std::pow(40.0f, p(G_FZEVERY)), (int)std::lround(p(G_FZMODE)), p(G_FZSCAN));
+            const float target = v.fzKeep ? 1.0f : 0.0f, k = 1.0f / (0.3f * kSR);
+            for (int i = 0; i < n; ++i)
+            {
+                v.fzMix += clampf(target - v.fzMix, -k, k);
+                tl[i] = dl[i] + (tl[i] - dl[i]) * v.fzMix;
+                tr[i] = dr[i] + (tr[i] - dr[i]) * v.fzMix;
+            }
+            if (!v.fzKeep && v.fzMix <= 0.0f) { fzUsed[v.fz] = false; v.fz = -1; }
+        }
         for (int i = 0; i < n; ++i)
         {
             v.gL += (v.tgtL - v.gL) * kG;
@@ -1112,7 +1141,7 @@ private:
     op::Freezer* freezers[op::kFreezers] = {};
     bool fzUsed[op::kFreezers] = {};
     int fzGen[op::kItems] = {};
-    float tl[256], tr[256];
+    float tl[256], tr[256], dl[256], dr[256];
 
     Snap snaps[op::kSnaps];
     Seg segs[op::kSegs];

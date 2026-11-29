@@ -1,0 +1,101 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tafel · start</title>
+<style>
+/* the faltung look on the tap's sky field: one flat colour, ink by brightness, lowercase,
+   Inter for words, IBM Plex Mono for anything clickable or coded. Nothing slanted.
+   Written for the tablet's Chromium 30 WebView: plain CSS, ES5. */
+@font-face { font-family: inter; src: url(../fonts/Inter-Regular.ttf); }
+@font-face { font-family: inter; font-weight: 600; src: url(../fonts/Inter-Medium.ttf); }
+@font-face { font-family: plex; src: url(../fonts/IBMPlexMono-Regular.ttf); }
+@font-face { font-family: plex; font-weight: 600; src: url(../fonts/IBMPlexMono-Medium.ttf); }
+html, body { margin: 0; padding: 0; background: #8ec3e6; color: #1d1c15; }
+body { font-family: inter, sans-serif; font-size: 17px; padding: 26px 34px 60px; text-transform: lowercase; }
+.code { font-family: plex, monospace; font-size: 13px; color: rgba(29,28,21,.62); }
+h1 { font-weight: 600; font-size: 40px; letter-spacing: -0.6px; margin: 2px 0 4px; }
+.sub { color: rgba(29,28,21,.62); font-size: 15px; margin-bottom: 26px; }
+h2 { font-weight: 600; font-size: 19px; margin: 30px 0 10px; padding-bottom: 8px; border-bottom: 1px solid rgba(29,28,21,.25); }
+form { margin: 0; }
+.search { width: 100%; overflow: hidden; }
+.search input[type=text] { font-family: plex, monospace; font-size: 20px; background: rgba(255,255,255,.35); border: 1.5px solid #1d1c15;
+  border-radius: 0; padding: 12px 14px; width: 60%; color: #1d1c15; outline: none; -webkit-appearance: none; text-transform: none; }
+.btn { font-family: plex, monospace; font-weight: 600; font-size: 17px; display: inline-block; border: 1.5px solid #1d1c15; padding: 12px 20px;
+  margin: 0 6px 8px 0; color: #1d1c15; text-decoration: none; background: transparent; border-radius: 0; -webkit-appearance: none; }
+.btn.primary { background: #1d1c15; color: #8ec3e6; }
+.chips .btn { font-size: 15px; padding: 9px 14px; }
+.links { overflow: hidden; }
+.links a { display: block; float: left; width: 31%; margin: 0 2% 12px 0; min-height: 64px; padding: 12px 14px; box-sizing: border-box;
+  background: rgba(29,28,21,.07); color: #1d1c15; text-decoration: none; }
+.links a b { display: block; font-family: plex, monospace; font-weight: 600; font-size: 16px; margin-bottom: 4px; }
+.links a span { font-size: 13px; color: rgba(29,28,21,.62); }
+.links a:active, .btn:active { background: rgba(29,28,21,.18); }
+.note { font-family: plex, monospace; font-size: 12px; color: rgba(29,28,21,.62); margin-top: 26px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="code">tp0 · browser</div>
+<h1>find sound</h1>
+<div class="sub">anything playable you open here can go into the tap — tap it in the tray at the bottom</div>
+
+<form class="search" onsubmit="return go()">
+  <input type="text" id="q" placeholder="search audio · radio · recordings" autocomplete="off">
+  <input type="submit" class="btn primary" value="search audio">
+</form>
+<div class="chips">
+  <a class="btn" href="#" onclick="return quick('ambient')">ambient</a>
+  <a class="btn" href="#" onclick="return quick('field recordings')">field recordings</a>
+  <a class="btn" href="#" onclick="return quick('drone')">drone</a>
+  <a class="btn" href="#" onclick="return quick('jazz')">jazz</a>
+  <a class="btn" href="#" onclick="return quick('shortwave')">shortwave</a>
+  <a class="btn" href="#" onclick="return quick('techno')">techno</a>
+  <a class="btn" href="#" onclick="return quick('78rpm')">78 rpm</a>
+  <a class="btn" href="#" onclick="return quick('nature sounds')">nature</a>
+</div>
+
+<h2>radio</h2>
+<div class="links">
+  <a href="tafel:radio"><b>stations</b><span>a curated list, straight into the tap</span></a>
+  <a href="https://somafm.com/"><b>somafm</b><span>listener-supported channels · tap a station's mp3 link</span></a>
+  <a href="http://dir.xiph.org/"><b>icecast directory</b><span>thousands of open streams (xiph.org)</span></a>
+  <a href="https://www.radio-browser.info/"><b>radio-browser</b><span>the open station database · or use search above</span></a>
+  <a href="https://www.internet-radio.com/"><b>internet-radio.com</b><span>stations by genre</span></a>
+  <a href="http://www.wfmu.org/"><b>wfmu</b><span>freeform radio, archives</span></a>
+</div>
+
+<h2>archives</h2>
+<div class="links">
+  <a href="https://archive.org/details/audio"><b>internet archive · audio</b><span>live music, netlabels, old radio, 78s</span></a>
+  <a href="https://archive.org/details/netlabels"><b>netlabels</b><span>free electronic releases</span></a>
+  <a href="https://archive.org/details/oldtimeradio"><b>old time radio</b><span>drama, comedy, broadcasts</span></a>
+  <a href="https://archive.org/details/georgeblood"><b>78 rpm records</b><span>the great 78 project</span></a>
+  <a href="https://www.ubu.com/sound/"><b>ubuweb sound</b><span>sound poetry, avant-garde, plain mp3 links</span></a>
+  <a href="https://archive.org/details/conetproject"><b>the conet project</b><span>numbers stations</span></a>
+</div>
+
+<h2>free sounds</h2>
+<div class="links">
+  <a href="https://archive.org/search?query=field+recordings&amp;and%5B%5D=mediatype%3A%22audio%22"><b>field recordings</b><span>on the internet archive</span></a>
+  <a href="https://ccmixter.org/"><b>ccmixter</b><span>creative commons remixes and stems</span></a>
+  <a href="https://freesound.org/browse/"><b>freesound</b><span>browse previews (the full site needs a newer browser)</span></a>
+  <a href="https://html.duckduckgo.com/html/?q=filetype%3Amp3"><b>web search: mp3</b><span>duckduckgo, files only</span></a>
+</div>
+
+<div class="note">
+  pages built for new browsers may not work in this tablet's web view; the tray still catches media links you open.<br>
+  for youtube, spotify and other protected players use the mac link (tap → mac link).
+</div>
+
+<script>
+function go() {
+  var q = document.getElementById('q').value;
+  if (q && window.tafel && tafel.search) tafel.search(q);
+  document.getElementById('q').blur();
+  return false;
+}
+function quick(q) { document.getElementById('q').value = q; return go(); }
+</script>
+</body>
+</html>

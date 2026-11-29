@@ -5,6 +5,7 @@ using namespace tf;
 int main()
 {
     int fails = 0;
+    for (int blk : { 2048, 1024 })
     for (int len : { 100, 3000, 4096, 9000, 30000 })
     {
         Rng r(len);
@@ -12,7 +13,7 @@ int main()
         for (int i = 0; i < len; ++i) { h0[i] = r.bi() * std::exp(-i / 5000.0f); h1[i] = r.bi() * 0.5f; }
         for (auto& v : x) v = r.bi();
         cv::Conv c;
-        c.build(h0.data(), h1.data(), len);
+        c.build(h0.data(), h1.data(), len, blk);
         c.gain = 1; c.target = 1; c.step = 0;
         for (int off = 0; off < 60000; off += 300)
         {
@@ -29,7 +30,7 @@ int main()
             err = std::max(err, std::fabs(d0 - y0[t]) + std::fabs(d1 - y1[t]));
             ref = std::max(ref, std::fabs(d0));
         }
-        printf("len %5d  max err %.2e (ref %.2f) %s  PA %d PB %d late %d\n", len, err, ref, err < 1e-3 * std::max(1.0, ref) ? "ok" : "FAIL", c.PA, c.PB, c.late);
+        printf("B %4d len %5d  max err %.2e (ref %.2f) %s  PA %d PB %d late %d\n", blk, len, err, ref, err < 1e-3 * std::max(1.0, ref) ? "ok" : "FAIL", c.PA, c.PB, c.late);
         fails += err >= 1e-3 * std::max(1.0, ref);
     }
     return fails;
