@@ -70,7 +70,7 @@ Engine::Engine()
     std::memset(outR, 0, sizeof(outR));
     histL.assign(kHist, 0.0f);
     histR.assign(kHist, 0.0f);
-    tapRing.init(44100);
+    tapRing.init(44100 * 2);
     recRing.init(44100 * 4);
     master.init();
     // processing order: sequencer + game first (they send notes), then instruments, then effects
@@ -261,7 +261,7 @@ void Engine::tapRead(float* l, float* r, int n)
 {
     const int rate = tapSourceRate.load(std::memory_order_relaxed);
     const int fill = tapRing.fill();
-    const int target = tapLive.load(std::memory_order_relaxed) ? 3072 : 2048;
+    const int target = tapLive.load(std::memory_order_relaxed) ? tapTarget.load(std::memory_order_relaxed) : 2048;
     if (!tapPrimed)
     {
         if (fill >= target) tapPrimed = true;

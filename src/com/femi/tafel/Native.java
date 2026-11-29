@@ -40,6 +40,8 @@ public final class Native {
     public static native int tapFill();
     public static native void tapFlush();
     public static native void tapLive(boolean live);
+    /** live jitter buffer target (frames): ~3072 for the Mac link, ~22050 for internet streams */
+    public static native void tapTarget(int frames);
     public static native boolean tapGrab(int mod, int slot, float seconds);
     public static native boolean tapSave(String path, float seconds);
     public static native long sampleNew(String name, int rate);

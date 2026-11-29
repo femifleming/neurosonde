@@ -125,6 +125,7 @@ FN(jint, tapSpace)(JNIEnv*, jclass) { return Engine::get().tapSpace(); }
 FN(jint, tapFill)(JNIEnv*, jclass) { return Engine::get().tapFill(); }
 FN(void, tapFlush)(JNIEnv*, jclass) { Engine::get().tapFlush(); }
 FN(void, tapLive)(JNIEnv*, jclass, jboolean live) { Engine::get().tapLive.store(live); }
+FN(void, tapTarget)(JNIEnv*, jclass, jint frames) { Engine::get().tapTarget.store(std::max(512, std::min(60000, (int)frames))); }
 
 FN(jboolean, tapGrab)(JNIEnv*, jclass, jint mod, jint slot, jfloat seconds)
 {

@@ -23,6 +23,7 @@ public class Player {
     public volatile int rate, channels;
     private volatile long seekTo = -1;
     private Thread thread;
+    private int pushedLog;
     public Listener listener;
 
     public Player(String uri, String title) { this.uri = uri; this.title = title; }
@@ -72,6 +73,8 @@ public class Player {
             dec = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME));
             dec.configure(f, null, null, 0);
             dec.start();
+            android.util.Log.i("tafel", "player: " + uri + " rate=" + rate + " ch=" + channels + " dur=" + durationUs + " mime=" + f.getString(MediaFormat.KEY_MIME));
+            Native.tapTarget(22050);
             Native.tapLive(live());
             notifyState();
             ByteBuffer[] ins = dec.getInputBuffers(), outs = dec.getOutputBuffers();
@@ -108,6 +111,7 @@ public class Player {
                         // wait for room (files run at real time; live streams never block long)
                         while (!stopped && seekTo < 0 && Native.tapSpace() < frames + 2048) Thread.sleep(10);
                         if (seekTo < 0) Native.tapPush(pcm, frames, channels, rate);
+                        if (pushedLog++ < 3) android.util.Log.i("tafel", "player pushed " + frames + " frames, tap fill " + Native.tapFill());
                         positionUs = info.presentationTimeUs;
                     }
                     dec.releaseOutputBuffer(oi, false);
@@ -127,6 +131,7 @@ public class Player {
         } catch (Throwable e) {
             failed = true;
             error = String.valueOf(e.getMessage());
+            android.util.Log.w("tafel", "player failed: " + uri, e);
         } finally {
             try { if (dec != null) { dec.stop(); dec.release(); } } catch (Throwable ignored) {}
             try { if (ex != null) ex.release(); } catch (Throwable ignored) {}

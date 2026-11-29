@@ -29,6 +29,20 @@ public class TapActivity extends BaseActivity {
 
     Param M(String n) { return Param.of(Native.MASTER, n); }
 
+    /** test hook: am start -n com.femi.tafel/.TapActivity --es play <url-or-path> [--ez listen true] */
+    @Override protected void onCreate(android.os.Bundle b) {
+        super.onCreate(b);
+        handleTestIntent(getIntent());
+    }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handleTestIntent(i); }
+    void handleTestIntent(Intent i) {
+        if (i == null) return;
+        final String u = i.getStringExtra("play");
+        if (u != null) playUrl(u, u.substring(u.lastIndexOf('/') + 1));
+        if (i.getBooleanExtra("listen", false)) Tap.listen();
+        if (i.getBooleanExtra("link", false)) Tap.useLink();
+    }
+
     @Override public void build(Grid g) {
         addTabs(g, 0, 0, 8, 1);
         if (page == 1) { buildPatch(g); return; }

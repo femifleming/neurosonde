@@ -92,6 +92,7 @@ public final class Tap {
             stopListen();
             source = LINK;
             Native.tapFlush();
+            Native.tapTarget(3072);
             Native.tapLive(true);
             status = "Mac link: " + linkName;
             byte[] buf = new byte[ch * 2 * 512];
@@ -118,6 +119,7 @@ public final class Tap {
         stopListen();
         source = LINK;
         Native.tapFlush();
+        Native.tapTarget(3072);
         Native.tapLive(true);
         status = linkConnected ? "Mac link: " + linkName : "waiting for the Mac (run tafel-link)";
     }

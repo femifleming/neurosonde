@@ -91,7 +91,8 @@ public:
     void tapFlush();
     std::mutex tapLock;
     std::atomic<int> tapSourceRate { 44100 };
-    std::atomic<bool> tapLive { false }; // live stream: drift-correct toward a small fill; files: exact rate
+    std::atomic<bool> tapLive { false };
+    std::atomic<int> tapTarget { 3072 }; // live jitter-buffer target in frames (link: small; radio: large) // live stream: drift-correct toward a small fill; files: exact rate
     int tapSpace() const { return tapRing.space(); }
     int tapFill() const { return tapRing.fill(); }
 
