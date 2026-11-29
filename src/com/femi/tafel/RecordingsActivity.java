@@ -77,7 +77,7 @@ public class RecordingsActivity extends BaseActivity {
                         if (i >= 0 && i < files.length) {
                             final File f = files[i];
                             if (e.getEventTime() - downAt > 550) {
-                                new AlertDialog.Builder(RecordingsActivity.this, AlertDialog.THEME_HOLO_DARK).setTitle("Delete " + f.getName() + "?")
+                                new com.femi.tafel.ui.Immersive.Builder(RecordingsActivity.this, AlertDialog.THEME_HOLO_DARK).setTitle("Delete " + f.getName() + "?")
                                     .setPositiveButton("Delete", new DialogInterface.OnClickListener() { public void onClick(DialogInterface dd, int w) { f.delete(); reload(); } })
                                     .setNegativeButton("Keep", null).show();
                             } else { Tap.play(f.getAbsolutePath(), f.getName(), false); toast("Tap ← " + f.getName()); }

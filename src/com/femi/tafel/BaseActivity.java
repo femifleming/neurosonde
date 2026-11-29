@@ -140,8 +140,14 @@ public abstract class BaseActivity extends Activity {
         h.postDelayed(this, 33);
     } };
 
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) com.femi.tafel.ui.Immersive.apply(getWindow());
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        com.femi.tafel.ui.Immersive.apply(getWindow());
         int m = mod();
         Theme.cur = field();
         if (m > 0 && m < 15 && Native.exists(m)) Native.power(m, true);
@@ -194,7 +200,7 @@ public abstract class BaseActivity extends Activity {
         items.add("↺ Init (all defaults)");
         for (String s : usr) items.add("★ " + s);
         for (String s : fac) items.add(s);
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK)
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK)
             .setTitle(title() + " presets")
             .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
@@ -225,7 +231,7 @@ public abstract class BaseActivity extends Activity {
         final EditText e = new EditText(this);
         e.setSingleLine();
         e.setText(bar.preset.equals("init") ? "" : bar.preset);
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Preset name").setView(e)
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Preset name").setView(e)
             .setPositiveButton("Save", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 String n = e.getText().toString().trim();
                 if (n.length() == 0) return;
@@ -237,7 +243,7 @@ public abstract class BaseActivity extends Activity {
     void manageUser() {
         final String[] usr = Presets.user(mod());
         if (usr.length == 0) { toast("no saved presets yet"); return; }
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Delete a preset")
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Delete a preset")
             .setItems(usr, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 Presets.delete(mod(), usr[w]);
                 toast("deleted " + usr[w]);
@@ -281,7 +287,7 @@ public abstract class BaseActivity extends Activity {
     /** Offer: grab the last N seconds of the Tap, or a file from Sounds / Recordings / Music / Download. */
     public void pickSample(final int slot, final Loaded cb) {
         final String[] opts = { "Grab last 4 s of the Tap", "Grab last 10 s of the Tap", "Grab last 30 s of the Tap", "From a file…" };
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Load sound").setItems(opts, new DialogInterface.OnClickListener() {
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Load sound").setItems(opts, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 if (w < 3) {
                     float s = w == 0 ? 4 : (w == 1 ? 10 : 30);
@@ -335,7 +341,7 @@ public abstract class BaseActivity extends Activity {
         String[] names = new String[files.size()];
         File sd = android.os.Environment.getExternalStorageDirectory();
         for (int i = 0; i < names.length; i++) names[i] = files.get(i).getAbsolutePath().replace(sd.getAbsolutePath() + "/", "");
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Choose a sound").setItems(names, new DialogInterface.OnClickListener() {
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("Choose a sound").setItems(names, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) { cb.picked(files.get(w)); }
         }).show();
     }

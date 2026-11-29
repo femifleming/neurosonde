@@ -611,7 +611,7 @@ public class CassetterActivity extends BaseActivity {
     void loadMenu(final int t) {
         select(t);
         final String[] opts = { "grab the last 4 s of the tap", "grab the last 10 s", "grab the last 30 s", "from a file…" };
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("tape " + hex(t)).setItems(opts, new DialogInterface.OnClickListener() {
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("tape " + hex(t)).setItems(opts, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 if (w < 3) recordTape(t, w == 0 ? 4 : w == 1 ? 10 : 30);
                 else pickFile(new FilePick() { public void picked(File f) { loadFile(t, f.getAbsolutePath(), f.getName()); } });
@@ -658,7 +658,7 @@ public class CassetterActivity extends BaseActivity {
     };
 
     void styleMenu(final int t) {
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("style for tape " + hex(t)).setItems(STYLE_NAMES, new DialogInterface.OnClickListener() {
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("style for tape " + hex(t)).setItems(STYLE_NAMES, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) {
                 Native.cmd(M, C_RESETKNOBS, t);
                 for (int[] kv : STYLES[w]) Native.event(M, Native.EV_CMD, C_STEP, 0, 0, t, kv[0], kv[1], 0);
@@ -751,7 +751,7 @@ public class CassetterActivity extends BaseActivity {
     void saveSetDialog() {
         final EditText e = new EditText(this);
         e.setSingleLine();
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("set name").setView(e)
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("set name").setView(e)
             .setPositiveButton("save", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 String n = e.getText().toString().trim().replaceAll("[^A-Za-z0-9 _\\-]", "_");
                 if (n.length() == 0) return;
@@ -764,7 +764,7 @@ public class CassetterActivity extends BaseActivity {
         final String[] l = setsDir().list();
         if (l == null || l.length == 0) { toast("no sets saved yet"); return; }
         Arrays.sort(l);
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("load a set").setItems(l, new DialogInterface.OnClickListener() {
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_LIGHT).setTitle("load a set").setItems(l, new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface d, int w) { restore(new File(setsDir(), l[w]), false); toast("loaded " + l[w]); }
         }).show();
     }

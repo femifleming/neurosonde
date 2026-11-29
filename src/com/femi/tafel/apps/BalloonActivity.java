@@ -72,7 +72,7 @@ public class BalloonActivity extends BaseActivity {
     }
 
     void pickScale() {
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("the scale (the pitch shifter, plucks and store pitches follow it)")
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle("the scale (the pitch shifter, plucks and store pitches follow it)")
             .setItems(SCALES, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) { P("scale").set(w); rebuild(); } }).show();
     }
 
@@ -114,7 +114,7 @@ public class BalloonActivity extends BaseActivity {
     void pitchDialog(final int caught) {
         final String[] items = new String[25];
         for (int i = 0; i < 25; i++) items[i] = BalloonScene.semis(i - 12) + " semitones";
-        new AlertDialog.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle(caught < 0 ? "the next caught sound's pitch" : "retune this balloon")
+        new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK).setTitle(caught < 0 ? "the next caught sound's pitch" : "retune this balloon")
             .setItems(items, new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 if (caught < 0) P("nextpitch").set(w - 12);
                 else Native.event(M, Native.EV_CMD, C_RETUNE, 0, 0, caught, w - 12, 0, 0);

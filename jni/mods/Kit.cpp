@@ -315,6 +315,12 @@ public:
                 [&](const fal::SeqEvent& e) { if (ne < 256) evs[ne++] = { e.sample, e.track, e.vel }; });
         std::sort(evs, evs + ne, [](const Ev& a, const Ev& b) { return a.s < b.s; });
         setState(8, run ? 1.0f : 0.0f);
+        // under CPU pressure, quiet tails end early (from -60 dB at 0.75 to -40 dB at 0.5)
+        if (qual < 0.75f)
+        {
+            const float thr = dbToGain(lerp(-40.0f, -60.0f, clampf((qual - 0.5f) * 4.0f, 0, 1)));
+            for (auto& pr : voices) for (auto& vc : pr) if (vc.isActive() && vc.envelope() < thr) vc.release();
+        }
         for (int v = 0; v < kV; ++v)
         {
             setState(v, run ? (float)seq.currentStep(ctl[v].length) : -1.0f);
@@ -352,6 +358,10 @@ public:
         static const float kDiv[6] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f }; // beats: 16th, 8th, dotted 8th, quarter, dotted quarter, half
         const float beats = kDiv[clampi((int)p(G_DUBTIME), 0, 5)];
         const float dTarget = clampf(beats * 60.0f / (float)ck.bpm * 44100.0f, 64.0f, 44100.0f * 1.9f);
+        // under CPU pressure the fx thin out first: the room goes below 0.8, the dub below 0.6 (both fade)
+        qual += (clampf(EngineApi::quality(), 0.3f, 1.0f) - qual) * 0.05f;
+        roomAmt += ((qual < 0.8f ? 0.0f : 1.0f) - roomAmt) * 0.05f;
+        dubAmt += ((qual < 0.6f ? 0.0f : 1.0f) - dubAmt) * 0.05f;
         const float fb = p(G_DUBFB), tone = p(G_DUBTONE), ret = p(G_FXRET);
         const float lpA = 1.0f - std::exp(-kTwoPi * (900.0f + 7000.0f * tone) / 44100.0f);
         const float hpA = 1.0f - std::exp(-kTwoPi * 120.0f / 44100.0f);
@@ -372,10 +382,10 @@ public:
                 const float fa = tanhFast((dlp[0] - dhp[0]) * fb * 1.1f), fbk = tanhFast((dlp[1] - dhp[1]) * fb * 1.1f);
                 dub[0].push(dL[i] + fbk); // ping-pong: each side feeds the other
                 dub[1].push(dR[i] + fa);
-                float ol, orr;
-                room.process(rL[i] + (a + b) * 0.1f, rR[i] + (a + b) * 0.1f, ol, orr);
-                L[i] += (a + ol) * ret;
-                R[i] += (b + orr) * ret;
+                float ol = 0, orr = 0;
+                if (roomAmt > 0.001f) { room.process(rL[i] + (a + b) * 0.1f, rR[i] + (a + b) * 0.1f, ol, orr); ol *= roomAmt; orr *= roomAmt; }
+                L[i] += (a * dubAmt + ol) * ret;
+                R[i] += (b * dubAmt + orr) * ret;
             }
         }
         else dTime = dTarget;
@@ -423,7 +433,7 @@ private:
     float dTime = 22050, dlp[2] = {}, dhp[2] = {};
     MiniVerb room;
     int fxTail = 0;
-    float mSm = 0.63f;
+    float mSm = 0.63f, qual = 1, roomAmt = 1, dubAmt = 1;
 };
 
 Module* makeKit() { return new Kit(); }

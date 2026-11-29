@@ -127,6 +127,8 @@ struct SVF
 
 struct Eng
 {
+    float q = 1; // CPU quality 0.3..1 (EngineApi::quality): engines with many partials / modes use fewer
+    int count(int n) const { return std::max(4, (int)(n * q)); }
     virtual ~Eng() {}
     virtual void setControl(const Control& c, float character) = 0;
     virtual void render(float* L, float* R, int n) = 0; // adds
@@ -153,11 +155,12 @@ struct HarmonicEng : Eng
     {
         const auto& S = SineTable::get();
         const float sm = 1 - std::exp(-1.0f / (0.01f * SR));
+        const int nh = count(kHarm);
         for (int i = 0; i < n; ++i)
         {
             f0 += (f0t - f0) * sm;
             float s = 0; const double w = f0 / SR;
-            for (int k = 0; k < kHarm; ++k)
+            for (int k = 0; k < nh; ++k)
             {
                 amp[k] += (tgt[k] - amp[k]) * sm;
                 ph[k] += w * (k + 1); if (ph[k] >= 1) ph[k] -= std::floor(ph[k]);
@@ -207,6 +210,8 @@ struct ModalEng : Eng
     {
         const float sm = 1 - std::exp(-1.0f / (0.02f * SR));
         float nrm[M];
+        const int nm = count(M);
+        for (int m = nm; m < M; ++m) { re[m] *= 0.5f; im[m] *= 0.5f; }
         for (int m = 0; m < M; ++m)
         {
             fr[m] += (frT[m] - fr[m]) * std::min(1.0f, sm * n);
@@ -221,7 +226,7 @@ struct ModalEng : Eng
             const float nz = exLp.lp(rnd.bi()) * stir * 0.5f;
             float imp = 0; if (onset) { imp = strike * 0.35f; onset = false; }
             float l = 0, r = 0;
-            for (int m = 0; m < M; ++m)
+            for (int m = 0; m < nm; ++m)
             {
                 g[m] += (gT[m] - g[m]) * sm;
                 const float x = (imp + nz * nrm[m]) * g[m];
@@ -352,18 +357,20 @@ struct SwarmEng : Eng
         const auto& S = SineTable::get();
         const float sm = 1 - std::exp(-1.0f / (0.02f * SR));
         float hz[B]; for (int b = 0; b < B; ++b) hz[b] = std::exp2(pos[b]);
+        const int nb = count(B);
+        const float comp = std::sqrt((float)B / nb); // keep the level as partials drop out
         for (int i = 0; i < n; ++i)
         {
             level += (levelT - level) * sm;
             float l = 0, r = 0;
-            for (int b = 0; b < B; ++b)
+            for (int b = 0; b < nb; ++b)
             {
                 amp[b] += (ampT[b] - amp[b]) * sm;
                 ph[b] += hz[b] / SR; if (ph[b] >= 1) ph[b] -= 1;
                 const float y = amp[b] * S(ph[b]);
                 l += y * (1 - pan[b]); r += y * (1 + pan[b]);
             }
-            L[i] += l * level; R[i] += r * level;
+            L[i] += l * level * comp; R[i] += r * level * comp;
         }
     }
 };
@@ -480,7 +487,9 @@ enum P
 {
     P_LEARN = 0, P_RATE, P_ENGA, P_ENGB, P_LAYERB, P_MORPH, P_CHARA, P_CHARB, P_FOLLOW, P_WANDER, P_DREAM, P_TEMP,
     P_GLIDE, P_ROUTE, P_ROUTESPD, P_TRANSPOSE, P_QUANT, P_BRIGHT, P_DENSITY, P_WIDTH, P_REVERB, P_SIZE, P_GAIN,
-    P_AUTOGAIN, P_MATCH, P_MIX, P_CEILING, P_SOFT, P_GATE, P_COUNT
+    P_AUTOGAIN, P_MATCH, P_MIX, P_CEILING, P_SOFT, P_GATE,
+    // scenes (after the original's Scenes.h): run on the audio thread, so they move with the screen closed
+    P_SMORPHON, P_SMORPH, P_SA, P_SB, P_TLON, P_TLBEATS, P_TLCUT, P_SGLIDE, P_COUNT
 };
 const ParamSpec kSpecs[P_COUNT] = {
     { "learn", 0, 1, 1, BOOL, "", "learn" },
@@ -512,6 +521,14 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "ceiling", -12, 0, -1, LIN, "dB", "ceiling" },
     { "soft", 0, 1, 0, BOOL, "", "soft clip" },
     { "gate", -80, -20, -52, LIN, "dB", "learn gate" },
+    { "smorphon", 0, 1, 0, BOOL, "", "morph a / b" },
+    { "smorph", 0, 1, 0, LIN, "", "scene morph" },
+    { "scenea", 0, 7, 0, INT, "", "scene a" },
+    { "sceneb", 0, 7, 1, INT, "", "scene b" },
+    { "timeline", 0, 1, 0, BOOL, "", "timeline" },
+    { "tlbeats", 0, 4, 2, INT, "", "beats per scene" },
+    { "tlcut", 0, 1, 0, BOOL, "", "hard cuts" },
+    { "sglide", 0, 10, 2, LIN, "s", "recall glide" },
 };
 
 /** mono SPSC ring: audio thread writes the input, the brain thread reads it */
@@ -553,6 +570,7 @@ public:
     {
         eng[0] = &harm; eng[1] = &modal; eng[2] = &fm; eng[3] = &pulsar; eng[4] = &swarm; eng[5] = &scanned; eng[6] = &bowed;
         seed();
+        scenesLoad();
         verb.init();
         lim.ceiling = -1;
         analysisInit();
@@ -796,6 +814,7 @@ public:
         while (!quit.load())
         {
             if (forgetReq.exchange(false)) { seed(); lastBmu = -1; }
+            if (scenesDirty.exchange(false)) scenesSave();
             const int ms = memReq.exchange(-1);
             if (ms >= 0) memory(ms & 7, ms >= 8);
             if (in.fill() < HOP) { std::this_thread::sleep_for(std::chrono::milliseconds(4)); continue; }
@@ -849,6 +868,94 @@ public:
         setState(30, ok ? (float)(slot + 1) * (load ? -1.0f : 1.0f) + (load ? -10.0f : 10.0f) : -1.0f);
     }
 
+    // ------------------------------------------------------------------------------------------- scenes
+    // every parameter is a value; the learning settings and the scene controls themselves never move
+    static bool fixedParam(int i) { return i == P_LEARN || i == P_RATE || i == P_GATE || i >= P_SMORPHON; }
+    static bool choiceParam(int i) { return kSpecs[i].curve == INT || kSpecs[i].curve == BOOL; }
+    float blend(int i, float a, float b, float t) const { return choiceParam(i) ? (t < 0.5f ? a : b) : a + (b - a) * t; }
+    void put(int i, float v) { if (prm[i].load(std::memory_order_relaxed) != v) prm[i].store(v, std::memory_order_relaxed); }
+
+    void sceneStore(int k)
+    {
+        for (int i = 0; i < P_COUNT; ++i) snap[k][i] = p(i);
+        hasSnap[k] = true;
+        setState(40 + k, 1);
+        scenesDirty.store(true);
+    }
+    void sceneRecall(int k)
+    {
+        if (!hasSnap[k]) return;
+        for (int i = 0; i < P_COUNT; ++i) { glideFrom[i] = p(i); glideTo[i] = snap[k][i]; }
+        prm[P_SMORPHON].store(0); prm[P_TLON].store(0);
+        glideLen = p(P_SGLIDE); glideT = 0;
+        lastRecall = k;
+        setState(50, (float)k);
+        if (glideLen < 0.01f) { glideT = 1; for (int i = 0; i < P_COUNT; ++i) if (!fixedParam(i)) put(i, glideTo[i]); }
+    }
+    void scenesHop()
+    {
+        const float hopS = HOP / SR;
+        if (glideT < 1)
+        {
+            glideT = std::min(1.0f, glideT + hopS / std::max(0.01f, glideLen));
+            const float t = glideT * glideT * (3 - 2 * glideT);
+            for (int i = 0; i < P_COUNT; ++i) if (!fixedParam(i)) put(i, blend(i, glideFrom[i], glideTo[i], t));
+            setState(52, glideT);
+            return;
+        }
+        if (p(P_SMORPHON) > 0.5f)
+        {
+            const int a = clampi((int)p(P_SA), 0, 7), b = clampi((int)p(P_SB), 0, 7);
+            if (hasSnap[a] && hasSnap[b])
+                for (int i = 0; i < P_COUNT; ++i) if (!fixedParam(i)) put(i, blend(i, snap[a][i], snap[b][i], p(P_SMORPH)));
+            return;
+        }
+        if (p(P_TLON) > 0.5f)
+        {
+            int order[8], n = 0;
+            for (int i = 0; i < 8; ++i) if (hasSnap[i]) order[n++] = i;
+            if (n < 2) { setState(51, -1); return; }
+            static const float beatsTab[5] = { 2, 4, 8, 16, 32 };
+            const float len = beatsTab[clampi((int)p(P_TLBEATS), 0, 4)];
+            const double pos = std::fmod(EngineApi::clock().beat / len, (double)n);
+            const int i0 = (int)pos, i1 = (i0 + 1) % n;
+            const float fr = (float)(pos - i0);
+            setState(51, (float)order[i0]);
+            const bool cut = p(P_TLCUT) > 0.5f;
+            for (int i = 0; i < P_COUNT; ++i)
+                if (!fixedParam(i)) put(i, cut ? snap[order[i0]][i] : blend(i, snap[order[i0]][i], snap[order[i1]][i], fr));
+            return;
+        }
+        setState(51, -1);
+    }
+
+    // snapshots on the sdcard (written by the brain thread, read at start)
+    void scenesSave()
+    {
+        mkdir("/sdcard/Tafel/Neuro", 0777);
+        FILE* f = std::fopen("/sdcard/Tafel/Neuro/scenes.bin", "wb");
+        if (!f) return;
+        const int n = P_COUNT;
+        std::fwrite("NSC1", 1, 4, f);
+        std::fwrite(&n, sizeof(int), 1, f);
+        std::fwrite(hasSnap, sizeof(hasSnap), 1, f);
+        std::fwrite(snap, sizeof(snap), 1, f);
+        std::fclose(f);
+    }
+    void scenesLoad()
+    {
+        FILE* f = std::fopen("/sdcard/Tafel/Neuro/scenes.bin", "rb");
+        if (!f) return;
+        char magic[4]; int n = 0;
+        if (std::fread(magic, 1, 4, f) == 4 && std::memcmp(magic, "NSC1", 4) == 0 && std::fread(&n, sizeof(int), 1, f) == 1 && n == P_COUNT)
+        {
+            std::fread(hasSnap, sizeof(hasSnap), 1, f);
+            std::fread(snap, sizeof(snap), 1, f);
+            for (int k = 0; k < 8; ++k) setState(40 + k, hasSnap[k] ? 1.0f : 0.0f);
+        }
+        std::fclose(f);
+    }
+
     // ------------------------------------------------------------------------------------------- events
     // the screen draws node n at the centre of its cell: screen 0..1 -> map 0..1 (node centres)
     static float cellToMap(float v) { return clampf((v * G - 0.5f) / (G - 1), 0, 1); }
@@ -880,6 +987,9 @@ public:
             case 3: nRoute = 0; routeIdx = 0; break;
             case 4: memReq.store(clampi((int)e.x, 0, 3)); break;      // save
             case 5: memReq.store(8 + clampi((int)e.x, 0, 3)); break;  // load
+            case 10: sceneStore(clampi((int)e.x, 0, 7)); break;        // keep the sound as snapshot x
+            case 11: sceneRecall(clampi((int)e.x, 0, 7)); break;       // recall snapshot x (with the glide)
+            case 12: { const int k = clampi((int)e.x, 0, 7); hasSnap[k] = false; setState(40 + k, 0); scenesDirty.store(true); break; }
             default: break;
         }
         setState(15, (float)nRoute);
@@ -899,6 +1009,7 @@ public:
 
     void controlHop()
     {
+        scenesHop();
         const float hopS = HOP / SR;
         // where the probe is going
         bool held = false;
@@ -1008,8 +1119,11 @@ public:
 
         float a[2][kMaxBlock];
         int done = 0;
+        // under CPU pressure: fewer partials / modes, then layer 2 rests (< 0.6), then the nebula (< 0.7)
+        qual += (clampf(EngineApi::quality(), 0.3f, 1.0f) - qual) * 0.05f;
+        for (auto* e : eng) e->q = qual;
         const int ea = clampi((int)p(P_ENGA), 0, 6), eb = clampi((int)p(P_ENGB), 0, 6);
-        const bool useB = p(P_LAYERB) > 0.5f && eb != ea;
+        const bool useB = p(P_LAYERB) > 0.5f && eb != ea && qual >= 0.6f;
         while (done < n)
         {
             if (hopCount <= 0) { controlHop(); hopCount = HOP; eng[ea]->setControl(cur, p(P_CHARA)); if (useB) eng[eb]->setControl(cur, p(P_CHARB)); }
@@ -1048,7 +1162,9 @@ public:
         const float wd = p(P_WIDTH) * 2.0f;
         verb.size = p(P_SIZE);
         verb.damp = 0.35f;
-        const float rv = p(P_REVERB);
+        verbAmt += ((qual < 0.7f ? 0.0f : 1.0f) - verbAmt) * 0.05f;
+        const float rv = p(P_REVERB) * verbAmt;
+        const bool runVerb = rv > 0.0005f;
         float g = dbToGain(p(P_GAIN));
         if (p(P_AUTOGAIN) > 0.5f && inRms > 1e-3f && outLevel > 1e-4f)
             autoG += (clampf(inRms / outLevel, dbToGain(-24), dbToGain(24)) - autoG) * 0.002f;
@@ -1061,8 +1177,8 @@ public:
         {
             const float mid = 0.5f * (a[0][i] + a[1][i]), side = 0.5f * (a[0][i] - a[1][i]) * wd;
             float l = mid + side, r = mid - side;
-            float vl, vr;
-            verb.process(l * rv, r * rv, vl, vr);
+            float vl = 0, vr = 0;
+            if (runVerb) verb.process(l * rv, r * rv, vl, vr);
             l = (l + vl) * g; r = (r + vr) * g;
             pk = std::max(pk, std::max(std::fabs(l), std::fabs(r)));
             if (soft) { l = tanhFast(l); r = tanhFast(r); }
@@ -1115,6 +1231,13 @@ private:
     std::thread brain;
     std::atomic<bool> quit { false }, forgetReq { false }, inOnset { false };
     std::atomic<int> memReq { -1 }, inNode { 0 };
+    // scenes
+    float snap[8][P_COUNT] = {};
+    bool hasSnap[8] = {};
+    float glideFrom[P_COUNT] = {}, glideTo[P_COUNT] = {};
+    float glideT = 1, glideLen = 0;
+    int lastRecall = -1;
+    std::atomic<bool> scenesDirty { false };
     std::atomic<float> inX { 0.5f }, inY { 0.5f }, inPresent { 0 };
     MonoRing in;
 
@@ -1128,6 +1251,7 @@ private:
     bool noteStrike = false;
     float routeX[16] = {}, routeY[16] = {};
     int nRoute = 0, routeIdx = 0;
+    float qual = 1, verbAmt = 1;
     float targetLoud = 0.1f, layerRms[2] = {}, layerGain[2] = { 1, 1 }, outLevel = 0, inRms = 0, autoG = 1;
     MiniVerb verb;
     Limiter lim;

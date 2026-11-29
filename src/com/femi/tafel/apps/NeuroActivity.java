@@ -41,7 +41,6 @@ public class NeuroActivity extends BaseActivity {
     @Override public String title() { return "neurosonde"; }
 
     @Override public void build(Grid g) {
-        Scenes.load();
         g.add(new Ikeda.Win(this, 1, "constellation", "self-organising map · 12 x 12"), 0, 0, 14, 16);
         map = new Surface(this, M, 0);
         map.painter = new MapPainter();
@@ -137,181 +136,39 @@ public class NeuroActivity extends BaseActivity {
     }
 
     // ---------------------------------------------------------------------------------------------- scenes
+    // the scenes run in the native module (they keep moving with this screen closed); this page only drives them
     void buildScenes(Grid g) {
         g.add(new Ikeda.Win(this, 7, "scenes", "snapshots · morph · timeline"), 14, 1, 10, 15);
-        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return "snapshots · tap recalls (with the glide) · hold keeps"; } }, 11, false), 14, 2, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return "snapshots · tap recalls (glides) · hold keeps"; } }, 11, false), 14, 2, 10, 1);
         for (int i = 0; i < 8; i++) {
             final int k = i;
-            Ikeda.Button b = new Ikeda.Button(this, (Scenes.has[i] ? "■ " : "□ ") + (i + 1), null) {
-                @Override public boolean tick() { primary = Scenes.lastRecalled == k; text = (Scenes.has[k] ? "■ " : "□ ") + (k + 1); return true; }
+            Ikeda.Button b = new Ikeda.Button(this, "□ " + (i + 1), null) {
+                long downAt;
+                @Override public boolean tick() { boolean has = st[40 + k] > 0.5f; primary = Math.round(st[50]) == k && has; text = (has ? "■ " : "□ ") + (k + 1) + (Math.round(st[51]) == k ? " ◂" : ""); return true; }
             };
-            b.onTap = new Runnable() { public void run() { if (Scenes.has[k]) Scenes.recall(k); else toast("empty — hold to keep the sound here"); } };
-            b.onLong = new Runnable() { public void run() { Scenes.store(k); toast("kept as snapshot " + (k + 1)); } };
+            b.onTap = new Runnable() { public void run() { if (st[40 + k] > 0.5f) Native.cmd(M, 11, k); else toast("empty — hold to keep the sound here"); } };
+            b.onLong = new Runnable() { public void run() { Native.cmd(M, 10, k); toast("kept as snapshot " + (k + 1)); } };
             g.add(b, 14 + (i % 4) * 2 + (i % 4 > 1 ? 1 : 0), 3 + (i / 4), 2, 1);
         }
-        g.add(new SceneSlider(this, "recall glide", 0, 10, "s", new Fl() { public float get() { return Scenes.glideSec; } public void set(float v) { Scenes.glideSec = v; } }), 14, 5, 10, 1);
-        // morph A <-> B
-        g.add(new Ikeda.Tabs(this, null, new String[] { "a 1", "a 2", "a 3", "a 4", "a 5", "a 6", "a 7", "a 8" }, new Ikeda.Tabs.Pick() { public void pick(int i) { Scenes.a = i; } }) { { index = Scenes.a; } }, 14, 6, 10, 1);
-        g.add(new Ikeda.Tabs(this, null, new String[] { "b 1", "b 2", "b 3", "b 4", "b 5", "b 6", "b 7", "b 8" }, new Ikeda.Tabs.Pick() { public void pick(int i) { Scenes.b = i; } }) { { index = Scenes.b; } }, 14, 7, 10, 1);
-        g.add(new SceneToggle(this, "morph a ↔ b", new Bl() { public boolean get() { return Scenes.morphOn; } public void set(boolean v) { Scenes.morphOn = v; if (v) Scenes.timelineOn = false; } }), 14, 8, 5, 1);
-        g.add(new SceneSlider(this, "morph", 0, 1, "", new Fl() { public float get() { return Scenes.morph; } public void set(float v) { Scenes.morph = v; } }), 19, 8, 5, 1);
-        // timeline: the snapshots kept, in order, each held for N beats; morph between them or cut
+        g.add(S("sglide"), 14, 5, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("scenea"), new String[] { "a 1", "a 2", "a 3", "a 4", "a 5", "a 6", "a 7", "a 8" }, null), 14, 6, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("sceneb"), new String[] { "b 1", "b 2", "b 3", "b 4", "b 5", "b 6", "b 7", "b 8" }, null), 14, 7, 10, 1);
+        g.add(T("smorphon", "morph a ↔ b"), 14, 8, 5, 1);
+        g.add(S("smorph"), 19, 8, 5, 1);
         g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() {
             StringBuilder b = new StringBuilder("timeline ");
             int n = 0;
-            for (int i = 0; i < 8; i++) if (Scenes.has[i]) { b.append(i + 1).append(i == Scenes.tlAt ? "◂ " : " "); n++; }
+            for (int i = 0; i < 8; i++) if (st[40 + i] > 0.5f) { b.append(i + 1).append(Math.round(st[51]) == i ? "◂ " : " "); n++; }
             return n < 2 ? "timeline · keep two or more snapshots" : b.toString();
         } }, 11, false), 14, 10, 10, 1);
-        g.add(new Ikeda.Tabs(this, null, new String[] { "2 beats", "4", "8", "16", "32" }, new Ikeda.Tabs.Pick() { public void pick(int i) { Scenes.beatsIdx = i; } }) { { index = Scenes.beatsIdx; } }, 14, 11, 10, 1);
-        g.add(new Ikeda.Tabs(this, null, new String[] { "morph between", "hard cuts" }, new Ikeda.Tabs.Pick() { public void pick(int i) { Scenes.cut = i == 1; } }) { { index = Scenes.cut ? 1 : 0; } }, 14, 12, 10, 1);
-        g.add(new SceneToggle(this, "run the timeline (tafel tempo)", new Bl() { public boolean get() { return Scenes.timelineOn; } public void set(boolean v) { Scenes.timelineOn = v; if (v) Scenes.morphOn = false; } }), 14, 13, 10, 1);
-    }
-
-    interface Fl { float get(); void set(float v); }
-    interface Bl { boolean get(); void set(boolean v); }
-
-    /** an Ikeda slider over a plain value (not a module parameter) */
-    class SceneSlider extends TView {
-        final String label, unit; final float min, max; final Fl v;
-        float startN, startX; boolean drag;
-        final Paint lab = Ikeda.mono(Ikeda.TEXT2, 12), val = Ikeda.mono(Ikeda.TEXT, 12);
-        SceneSlider(android.content.Context c, String label, float min, float max, String unit, Fl v) { super(c); this.label = label; this.min = min; this.max = max; this.unit = unit; this.v = v; }
-        @Override public boolean tick() { return true; }
-        @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), n = (v.get() - min) / (max - min);
-            c.drawText(label, Theme.px(2), h * 0.38f, lab);
-            String s = String.format(Locale.US, max <= 1 ? "%.0f%%" : "%.1f %s", max <= 1 ? v.get() * 100 : v.get(), unit);
-            c.drawText(s, w - Theme.px(2) - val.measureText(s), h * 0.38f, val);
-            Ikeda.ruler(c, pFill, Theme.px(2), h * 0.55f, w - Theme.px(2), h - Theme.px(5), Theme.px(4), Theme.alpha(0xFFFFFFFF, 0.22f));
-            float x = Theme.px(2) + n * (w - Theme.px(4));
-            pFill.setColor(0xFFFFFFFF);
-            c.drawRect(x - Theme.px(1), h * 0.55f - Theme.px(4), x + Theme.px(1), h - Theme.px(3), pFill);
-        }
-        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
-            float x = e.getX() / Math.max(1, getWidth());
-            switch (e.getActionMasked()) {
-                case android.view.MotionEvent.ACTION_DOWN: getParent().requestDisallowInterceptTouchEvent(true); startN = (v.get() - min) / (max - min); startX = x; drag = true; return true;
-                case android.view.MotionEvent.ACTION_MOVE: if (drag) { float n = Math.max(0, Math.min(1, startN + x - startX)); v.set(min + n * (max - min)); invalidate(); } return true;
-                default: drag = false; return true;
-            }
-        }
-    }
-
-    class SceneToggle extends TView {
-        final String text; final Bl v;
-        final Paint t = Ikeda.mono(Ikeda.TEXT, 12);
-        SceneToggle(android.content.Context c, String text, Bl v) { super(c); this.text = text; this.v = v; }
-        @Override public boolean tick() { return true; }
-        @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), in = Theme.px(3);
-            boolean on = v.get();
-            pFill.setColor(on ? 0xFFFFFFFF : Ikeda.BG); c.drawRect(in, in, w - in, h - in, pFill);
-            if (!on) { pLine.setColor(Theme.alpha(0xFFFFFFFF, 0.55f)); c.drawRect(in, in, w - in, h - in, pLine); }
-            t.setColor(on ? Ikeda.BG : Ikeda.TEXT);
-            centerText(c, fit(text, t, w - Theme.px(12)), w / 2, h / 2, t);
-        }
-        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
-            if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) { v.set(!v.get()); invalidate(); }
-            return true;
-        }
-    }
-
-    /**
-     * Neurosonde's scenes, on the tablet: every parameter as a value is a "sound"; snapshots keep them, a recall
-     * glides from what was playing, A and B morph, a timeline of the kept snapshots morphs or cuts along the tafel
-     * clock. As in Scenes.h: choices and switches change at the midpoint, the learning settings never move.
-     * (Runs on the screen's tick, so the timeline and morph move while neurosonde is on screen.)
-     */
-    static final class Scenes {
-        static float[][] snap = new float[8][];
-        static boolean[] has = new boolean[8];
-        static int a = 0, b = 1, beatsIdx = 2, lastRecalled = -1, tlAt = -1;
-        static float morph = 0, glideSec = 2;
-        static boolean morphOn, timelineOn, cut, loaded;
-        static float[] glideFrom, glideTo;
-        static long glideStart;
-        static final java.util.HashSet<String> FIXED = new java.util.HashSet<String>(java.util.Arrays.asList("learn", "rate", "gate"));
-
-        static File file() { File d = new File(TafelApp.root, "Neuro"); d.mkdirs(); return new File(d, "scenes.json"); }
-
-        static float[] capture() { Param[] ps = Param.all(M); float[] v = new float[ps.length]; for (int i = 0; i < ps.length; i++) v[i] = ps[i].get(); return v; }
-
-        static void apply(float[] x, float[] y, float t) {
-            Param[] ps = Param.all(M);
-            for (int i = 0; i < ps.length && i < x.length && i < y.length; i++) {
-                if (FIXED.contains(ps[i].name)) continue;
-                float v = (ps[i].curve == Param.INT || ps[i].curve == Param.BOOL) ? (t < 0.5f ? x[i] : y[i]) : x[i] + (y[i] - x[i]) * t;
-                if (ps[i].get() != v) ps[i].set(v);
-            }
-        }
-
-        static void store(int k) { snap[k] = capture(); has[k] = true; save(); }
-
-        static void recall(int k) {
-            lastRecalled = k;
-            morphOn = false; timelineOn = false;
-            glideFrom = capture(); glideTo = snap[k]; glideStart = System.currentTimeMillis();
-            if (glideSec <= 0.01f) { apply(glideTo, glideTo, 1); glideTo = null; }
-        }
-
-        static void tick(float beat) {
-            if (glideTo != null) {
-                float t = Math.min(1, (System.currentTimeMillis() - glideStart) / (glideSec * 1000f));
-                apply(glideFrom, glideTo, t);
-                if (t >= 1) glideTo = null;
-                return;
-            }
-            if (morphOn && has[a] && has[b]) { apply(snap[a], snap[b], morph); return; }
-            if (timelineOn) {
-                int[] order = new int[8]; int n = 0;
-                for (int i = 0; i < 8; i++) if (has[i]) order[n++] = i;
-                if (n < 2) return;
-                int[] beats = { 2, 4, 8, 16, 32 };
-                float len = beats[beatsIdx];
-                float pos = (beat / len) % n;
-                int i0 = (int) Math.floor(pos), i1 = (i0 + 1) % n;
-                float fr = pos - i0;
-                tlAt = order[i0];
-                if (cut) apply(snap[order[i0]], snap[order[i0]], 1);
-                else apply(snap[order[i0]], snap[order[i1]], fr);
-            }
-        }
-
-        static void save() {
-            try {
-                JSONObject o = new JSONObject();
-                JSONArray arr = new JSONArray();
-                Param[] ps = Param.all(M);
-                for (int i = 0; i < 8; i++) {
-                    if (!has[i]) { arr.put(JSONObject.NULL); continue; }
-                    JSONObject s = new JSONObject();
-                    for (int k = 0; k < ps.length && k < snap[i].length; k++) s.put(ps[k].name, (double) snap[i][k]);
-                    arr.put(s);
-                }
-                o.put("snapshots", arr);
-                FileOutputStream f = new FileOutputStream(file());
-                f.write(o.toString(1).getBytes("UTF-8"));
-                f.close();
-            } catch (Exception ignored) {}
-        }
-
-        static void load() {
-            if (loaded) return;
-            loaded = true;
-            try {
-                if (!file().exists()) return;
-                JSONObject o = new JSONObject(Presets.read(new FileInputStream(file())));
-                JSONArray arr = o.getJSONArray("snapshots");
-                Param[] ps = Param.all(M);
-                for (int i = 0; i < 8 && i < arr.length(); i++) {
-                    JSONObject s = arr.optJSONObject(i);
-                    if (s == null) continue;
-                    float[] v = capture();
-                    for (int k = 0; k < ps.length; k++) if (s.has(ps[k].name)) v[k] = (float) s.getDouble(ps[k].name);
-                    snap[i] = v; has[i] = true;
-                }
-            } catch (Exception ignored) {}
-        }
+        g.add(new Ikeda.Tabs(this, P("tlbeats"), new String[] { "2 beats", "4", "8", "16", "32" }, null), 14, 11, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("tlcut"), new String[] { "morph between", "hard cuts" }, null), 14, 12, 10, 1);
+        g.add(T("timeline", "run the timeline (tafel tempo)"), 14, 13, 10, 1);
+        g.add(new Ikeda.Button(this, "clear a snapshot…", new Runnable() { public void run() {
+            final String[] items = { "1", "2", "3", "4", "5", "6", "7", "8" };
+            new com.femi.tafel.ui.Immersive.Builder(NeuroActivity.this, android.app.AlertDialog.THEME_HOLO_DARK).setTitle("clear which snapshot?")
+                .setItems(items, new android.content.DialogInterface.OnClickListener() { public void onClick(android.content.DialogInterface d, int w) { Native.cmd(M, 12, w); } }).show();
+        } }), 14, 14, 10, 1);
     }
 
     // ---------------------------------------------------------------------------------------------- gain
@@ -362,7 +219,6 @@ public class NeuroActivity extends BaseActivity {
 
     @Override public void onTick() {
         Native.getState(Native.MASTER, ms);
-        Scenes.tick(ms[Native.MS_BEAT]);
     }
 
     @Override public String[] help() {
