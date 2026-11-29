@@ -52,7 +52,7 @@ jobs:
           fi
 
       - name: Build
-        run: cmake --build build --config Release --parallel 4 --target Neurosonde_All Neurogrande_All NeuroTest NeurograndeTest AnalysisCheck BrainCheck CoreCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck RadioDspCheck RadioTest WeatherCheck WeatherTest
+        run: cmake --build build --config Release --parallel 4 --target Neurosonde_All Neurogrande_All NeuroTest NeurograndeTest AnalysisCheck BrainCheck CoreCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck RadioDspCheck RadioTest WeatherCheck WeatherTest ConvCheck
 
       - name: Component checks
         working-directory: build
