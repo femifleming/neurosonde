@@ -45,7 +45,14 @@ public final class Session {
             }
             JSONArray r = o.optJSONArray("routes");
             if (r != null && r.length() == 256)
-                for (int i = 0; i < 256; i++) Native.route(i / 16, i % 16, (float) r.getDouble(i));
+                for (int i = 0; i < 256; i++) {
+                    // only restore routes between nodes that existed when the session was saved; a module
+                    // added since keeps the engine's default routing (else it would come back muted)
+                    int s = i / 16, d = i % 16;
+                    boolean sKnown = s == 0 || s == Native.MASTER || mods.has(String.valueOf(s));
+                    boolean dKnown = d == 0 || d == Native.MASTER || mods.has(String.valueOf(d));
+                    if (sKnown && dKnown) Native.route(s, d, (float) r.getDouble(i));
+                }
         } catch (Exception ignored) {}
     }
 
