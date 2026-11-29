@@ -9,6 +9,7 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.widget.EditText;
 import com.femi.tafel.BaseActivity;
+import com.femi.tafel.HomeActivity;
 import com.femi.tafel.Native;
 import com.femi.tafel.Param;
 import com.femi.tafel.Player;
@@ -45,7 +46,7 @@ public class CassetterActivity extends BaseActivity {
     static final int M = Native.CASSETTER;
     static final int TAPES = 16, SLOTS = 19, FIRST_NOTE = 36;
     // commands (Cassetter.cpp)
-    static final int C_TRIGGER = 1, C_STOP = 2, C_STEP = 3, C_LFO = 4, C_MODE = 5, C_CLEAR = 6, C_STOPALL = 7, C_SELECT = 8, C_RESETKNOBS = 10;
+    static final int C_TRIGGER = 1, C_STOP = 2, C_STEP = 3, C_LFO = 4, C_MODE = 5, C_CLEAR = 6, C_STOPALL = 7, C_SELECT = 8, C_RESETKNOBS = 10, C_REC_FREEZE = 11;
 
     // knob ids 1..18 (Cassetter.cpp knobs::Id), in the app's display order
     static final String[] KNOB = { "", "volume", "grain size", "playback rate", "detune", "overlap", "loop start", "loop end",
@@ -85,10 +86,6 @@ public class CassetterActivity extends BaseActivity {
     @Override protected void onPause() {
         save(new File(dir(), "state.json"));
         super.onPause();
-    }
-
-    @Override public void onTick() {
-        Native.readArray(M, 1, table);
     }
 
     static File dir() { File d = new File(TafelApp.root, "Cassetter"); d.mkdirs(); return d; }
@@ -133,7 +130,7 @@ public class CassetterActivity extends BaseActivity {
         g.add(modeSeg, 12, 7, 12, 2);
         Btn rec = Btn.hold(this, "hold: rec", new Runnable() { public void run() {
             recStart = SystemClock.uptimeMillis();
-            if (Tap.source == Tap.NONE) toast("the tap has no source yet — open tap first");
+            if (!recFromInput() && Tap.source == Tap.NONE) toast("the tap has no source yet — open tap first, or route an app in with → fx");
         } }, new Runnable() { public void run() {
             float secs = Math.max(0.25f, Math.min(30f, (SystemClock.uptimeMillis() - recStart) / 1000f + 0.05f));
             recordTape(selected, secs);
@@ -146,12 +143,17 @@ public class CassetterActivity extends BaseActivity {
         Btn style = Btn.action(this, "style ▾", new Runnable() { public void run() { styleMenu(selected); } });
         style.sub = "knob recipes";
         g.add(style, 20, 9, 4, 2);
-        g.add(Btn.action(this, "stop all", new Runnable() { public void run() { Native.cmd(M, C_STOPALL); } }), 12, 11, 4, 1);
-        g.add(Btn.action(this, "shake", new Runnable() { public void run() { shake(selected); } }), 16, 11, 4, 1);
+        recBtn = rec;
+        Seg src = new Seg(this, null, new String[] { "auto", "tap", "input" }, new Seg.Pick() {
+            public void pick(int i) { TafelApp.prefs.edit().putInt("cassetterRecSrc", i).apply(); }
+        });
+        src.index = TafelApp.prefs.getInt("cassetterRecSrc", 0);
+        g.add(src, 12, 11, 6, 1);
+        g.add(Btn.action(this, "stop all", new Runnable() { public void run() { Native.cmd(M, C_STOPALL); } }), 18, 11, 3, 1);
         Btn clear = Btn.action(this, "clear", null);
         clear.onTap = new Runnable() { public void run() { toast("long-press clear to empty tape " + hex(selected)); } };
         clear.onLong = new Runnable() { public void run() { clearTape(selected); } };
-        g.add(clear, 20, 11, 4, 1);
+        g.add(clear, 21, 11, 3, 1);
         int[] quick = { 2, 3, 4, 6, 7, 15 };
         for (int i = 0; i < quick.length; i++) g.add(new StepBar(this, quick[i]), 12 + (i % 2) * 6, 12 + i / 2, 6, 1);
         g.add(new StepBar(this, 16), 12, 15, 6, 1);
@@ -619,11 +621,111 @@ public class CassetterActivity extends BaseActivity {
         }).show();
     }
 
+    /** what feeds the input: names of the apps routed into cassetter (and the tap), "" when nothing is */
+    String inputSources() {
+        StringBuilder sb = new StringBuilder();
+        if (Native.getRoute(Native.TAP, M) > 0.001f && Tap.source != Tap.NONE) sb.append("tap");
+        for (int s = 1; s < 15; s++) {
+            if (s == M || !Native.exists(s) || !Native.isOn(s) || Native.getRoute(s, M) <= 0.001f) continue;
+            if (sb.length() > 0) sb.append(" + ");
+            sb.append(HomeActivity.nameOf(s).toLowerCase(Locale.US));
+        }
+        return sb.toString();
+    }
+
+    /** where a recording comes from: the rack input (any app routed in) or the tap history */
+    boolean recFromInput() {
+        int src = TafelApp.prefs.getInt("cassetterRecSrc", 0);
+        if (src == 1) return false;
+        if (src == 2) return true;
+        return inputSources().length() > 0;
+    }
+
+    Btn recBtn;
+
+    @Override public void onTick() {
+        Native.readArray(M, 1, table);
+        if (recBtn != null) {
+            String s = recFromInput() ? "from " + (inputSources().length() > 0 ? inputSources() : "input (nothing routed)") : "from the tap";
+            if (!s.equals(recBtn.sub)) { recBtn.sub = s; recBtn.invalidate(); }
+        }
+    }
+
     void recordTape(final int t, float secs) {
         String name = "tape-" + hex(t) + "-" + new SimpleDateFormat("MMdd-HHmmss", Locale.US).format(new Date()) + ".wav";
         final File f = new File(dir(), name);
+        if (recFromInput()) { recordInput(t, secs, f); return; }
         if (!Native.tapSave(f.getAbsolutePath(), secs)) { toast("couldn't write " + f); return; }
         loadFile(t, f.getAbsolutePath(), String.format(Locale.US, "tap %.1f s", secs));
+    }
+
+    /** the last secs of cassetter's own input (what the rack routes in): freeze the module's history, read it
+     *  out in chunks, write a WAV, let the history run again, load the WAV onto the tape */
+    void recordInput(final int t, final float secs, final File f) {
+        final String label = inputSources().length() > 0 ? inputSources() : "input";
+        new Thread(new Runnable() { public void run() {
+            boolean ok = false;
+            String err = "";
+            Native.cmd(M, C_REC_FREEZE, secs);
+            try {
+                long t0 = SystemClock.uptimeMillis();
+                float[] stt = new float[110];
+                while (SystemClock.uptimeMillis() - t0 < 1000) {
+                    Native.getState(M, stt);
+                    if (stt[101] > 0.5f) break;
+                    Thread.sleep(10);
+                }
+                Native.getState(M, stt);
+                int frames = Math.round(stt[103]);
+                if (stt[101] < 0.5f || frames < 64) throw new Exception("nothing recorded yet");
+                java.io.RandomAccessFile out = new java.io.RandomAccessFile(f, "rw");
+                out.setLength(0);
+                writeWavHeader(out, 0);
+                float[] chunk = new float[8192 * 2];
+                byte[] bytes = new byte[8192 * 4];
+                int total = 0;
+                float peak = 0;
+                for (int c = 0; ; c++) {
+                    int n = Native.readArray(M, 1000 + c, chunk) / 2;
+                    if (n <= 0) break;
+                    for (int i = 0; i < n * 2; i++) {
+                        float v = Math.max(-1f, Math.min(1f, chunk[i]));
+                        peak = Math.max(peak, Math.abs(v));
+                        int q = Math.round(v * 32767f);
+                        bytes[2 * i] = (byte) q;
+                        bytes[2 * i + 1] = (byte) (q >> 8);
+                    }
+                    out.write(bytes, 0, n * 4);
+                    total += n;
+                }
+                writeWavHeader(out, total);
+                out.close();
+                ok = total > 0;
+                if (peak < 1e-4f) err = "(silent: is anything playing into cassetter?)";
+            } catch (Exception e) {
+                err = String.valueOf(e.getMessage());
+            } finally {
+                Native.cmd(M, 12 /* C_REC_RESUME */);
+            }
+            final boolean fok = ok;
+            final String ferr = err;
+            runOnUiThread(new Runnable() { public void run() {
+                if (!fok) { toast("couldn't record: " + ferr); return; }
+                if (ferr.length() > 0) toast(ferr);
+                loadFile(t, f.getAbsolutePath(), String.format(Locale.US, "%s %.1f s", label, secs));
+            } });
+        } }, "cassetter-rec").start();
+    }
+
+    static void writeWavHeader(java.io.RandomAccessFile f, int frames) throws java.io.IOException {
+        int data = frames * 4;
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.put("RIFF".getBytes("US-ASCII")).putInt(36 + data).put("WAVE".getBytes("US-ASCII"));
+        b.put("fmt ".getBytes("US-ASCII")).putInt(16).putShort((short) 1).putShort((short) 2).putInt(44100).putInt(44100 * 4).putShort((short) 4).putShort((short) 16);
+        b.put("data".getBytes("US-ASCII")).putInt(data);
+        f.seek(0);
+        f.write(b.array());
+        f.seek(f.length() < 44 ? 44 : f.length());
     }
 
     void loadFile(final int t, final String path, final String name) {

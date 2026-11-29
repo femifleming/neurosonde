@@ -47,6 +47,19 @@ public abstract class BaseActivity extends Activity {
         android.util.Log.i("tafelstat", String.format(java.util.Locale.US, "screen=%s mod=%d cpu=%.3f peak=%.4f modpeak=%.4f tap=%.4f quell=%.1f underruns=%d",
             getClass().getSimpleName(), m, mst[Native.MS_CPU], Math.max(mst[Native.MS_PEAK_L], mst[Native.MS_PEAK_R]),
             (m > 0 && m < 15) ? mst[Native.MS_MOD_PEAK + m] : 0f, mst[Native.MS_TAP_PEAK], mst[Native.MS_QUELL_RED], (int) mst[Native.MS_UNDERRUNS]));
+        // every powered app's output peak + the routes between apps (debug for the effects rack)
+        StringBuilder sb = new StringBuilder("mods");
+        for (int i = 1; i < 15; i++) if (Native.exists(i) && Native.isOn(i)) sb.append(String.format(java.util.Locale.US, " %d:%.3f", i, mst[Native.MS_MOD_PEAK + i]));
+        sb.append(" routes");
+        for (int s = 0; s < 15; s++) for (int d = 1; d < 16; d++) {
+            if (s == d || d == 13 || d == 14) continue;
+            float g = Native.getRoute(s, d);
+            boolean def = (d == Native.MASTER && s > 0 && g > 0.999f) || (s == 0 && Native.exists(d) && Native.takesInput(d) && g > 0.999f);
+            if (g > 0.001f && !def) sb.append(String.format(java.util.Locale.US, " %d>%d:%.2f", s, d, g));
+            if (d == Native.MASTER && s > 0 && Native.exists(s) && Native.isOn(s) && g <= 0.001f) sb.append(" ").append(s).append(">m:off");
+        }
+        sb.append(String.format(java.util.Locale.US, " q=%.2f", mst[15]));
+        android.util.Log.i("tafelstat", sb.toString());
     }
     protected View helpView;
     protected int page;
@@ -136,7 +149,7 @@ public abstract class BaseActivity extends Activity {
         if (m > 0 && m < 15) Native.getState(m, st);
         onTick();
         for (TView t : widgets) if (t.tick()) t.invalidate();
-        if (++statCount % 60 == 0) logStat();
+        if (++statCount % 30 == 0) logStat();
         h.postDelayed(this, 33);
     } };
 

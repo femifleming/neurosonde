@@ -359,6 +359,8 @@ private:
     float lfoPhase = 0, recG = 1, normG = 1, inPeak = 0;
     int activeGrains = 0;
     bool droneWas = false;
+    float limitScale = 1, verbTarget = 1, verbFade = 1;
+    int fzAllowed = kFzVoices;
     Delay dl, dr;
     MiniVerb verb;
 
@@ -463,11 +465,20 @@ private:
         }
         verb.size = p(RVBSIZE);
         verb.damp = p(RVBDAMP);
+
+        // overload guard (1 = full .. 0.5): fewer grains, fewer freeze layers, the reverb fades away.
+        // Everything sheds by letting sounds finish (grains end, layers release), so nothing is cut off.
+        const float q = clampf(EngineApi::quality(), 0.5f, 1.0f);
+        const float k = (q - 0.5f) * 2.0f; // 1 .. 0
+        limitScale = 0.35f + 0.65f * k;
+        fzAllowed = q >= 0.99f ? kFzVoices : q >= 0.74f ? 3 : 2;
+        for (int v = fzAllowed; v < kFzVoices; ++v) if (fz[v].gate) releaseVoice(v);
+        verbTarget = clampf(k * 2.0f, 0.0f, 1.0f); // gone at 3/4 .. 1/2 of the way down
     }
 
     bool spawn(int ni)
     {
-        const int limit = clampi((int)p(LIMIT), 1, kMaxGrains);
+        const int limit = clampi((int)std::lround(p(LIMIT) * limitScale), 1, kMaxGrains);
         int slot = -1, count = 0;
         for (int i = 0; i < kMaxGrains; ++i) { if (grains[i].active) ++count; else if (slot < 0) slot = i; }
         if (slot < 0 || count >= limit) return false;
@@ -642,12 +653,14 @@ private:
                 l += yl * dlev;
                 r += yr * dlev;
             }
-            if (rmix > 0.001f)
+            verbFade += (verbTarget - verbFade) * 0.0002f; // ~110 ms glide
+            const float rm = rmix * verbFade;
+            if (rm > 0.001f)
             {
                 float wl, wr;
                 verb.process(l, r, wl, wr);
-                l += rmix * (wl - l);
-                r += rmix * (wr - r);
+                l += rm * (wl - l);
+                r += rm * (wr - r);
             }
             outL[i] = softclip(l + inL[i] * dry);
             outR[i] = softclip(r + inR[i] * dry);
@@ -682,14 +695,15 @@ private:
     }
     int nextVoice()
     {
-        for (int k = 1; k <= kFzVoices; ++k)
+        const int nv = std::max(1, fzAllowed); // under load only the first layers are handed out
+        for (int k = 1; k <= nv; ++k)
         {
-            const int v = (lastAuto + k + kFzVoices) % kFzVoices;
+            const int v = (lastAuto + k + nv) % nv;
             if (!fz[v].active) return lastAuto = v;
         }
         int best = -1;
-        for (int v = 0; v < kFzVoices; ++v) if (!fz[v].gate && (best < 0 || fz[v].env < fz[best].env)) best = v;
-        if (best < 0) for (int v = 0; v < kFzVoices; ++v) if (best < 0 || fz[v].age < fz[best].age) best = v;
+        for (int v = 0; v < nv; ++v) if (!fz[v].gate && (best < 0 || fz[v].env < fz[best].env)) best = v;
+        if (best < 0) for (int v = 0; v < nv; ++v) if (best < 0 || fz[v].age < fz[best].age) best = v;
         return lastAuto = best;
     }
     void fetch(const FzVoice& v, int64_t end, float* dst)
