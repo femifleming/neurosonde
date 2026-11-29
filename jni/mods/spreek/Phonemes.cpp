@@ -128,16 +128,16 @@ std::vector<Phon> buildTable()
 
 const std::vector<Phon>& table()
 {
-    static const std::vector<Phon> t = buildTable();
+    static const std::vector<Phon>& t = *new std::vector<Phon> (buildTable());   // Tafel: never destroyed
     return t;
 }
 const std::unordered_map<std::string, int>& index()
 {
-    static const std::unordered_map<std::string, int> m = [] {
+    static const std::unordered_map<std::string, int>& m = *new std::unordered_map<std::string, int> ([] {   // Tafel: never destroyed
         std::unordered_map<std::string, int> r;
         for (int i = 0; i < (int) table().size(); ++i) r[table()[(size_t) i].id] = i;
         return r;
-    }();
+    }());
     return m;
 }
 } // namespace

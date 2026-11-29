@@ -1,0 +1,15 @@
+sleep 5
+tap 1120 109
+sleep 3
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/spk/a-spraak.png
+tap 323 109
+sleep 1
+swipe 100 200 600 500 1500
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/spk/a-klinker.png
+tap 582 109
+sleep 1
+tap 840 154
+sleep 8
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/spk/a-loop.png
+tap 841 109
+sleep 1

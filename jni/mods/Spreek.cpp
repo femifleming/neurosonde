@@ -224,14 +224,21 @@ public:
     const ParamSpec* specs(int& n) const override { n = P_COUNT; return kSpecs; }
     bool takesInput() const override { return true; }
 
-    ~SpreekModule() override
+    ~SpreekModule() override { shutdown(); }
+
+    // stop the planner and bank threads (they use the speech code's global tables, which exit() destroys)
+    void shutdown()
     {
         maker.reset();
         plan.reset();
     }
+    static SpreekModule*& live() { static SpreekModule* m = nullptr; return m; }
 
     void prepare() override
     {
+        // registered after the speech code's globals were built, so it runs before they are destroyed
+        live() = this;
+        std::atexit([] { if (SpreekModule* m = live()) m->shutdown(); });
         const std::string root = dataRoot();
         sm::setDataDir(root + "/data");
         plan = std::make_unique<sm::Planner>(root);
@@ -482,6 +489,7 @@ public:
     // ------------------------------------------------------------------ process (after Processor::processBlock)
     void process(const float* inL, const float* inR, float* L, float* R, int N) override
     {
+        if (!maker || !plan) { std::fill(L, L + N, 0.0f); std::fill(R, R + N, 0.0f); return; }
         if (lastMicro != (int)p(MICRO)) updateTuning();
         maker->want((int)p(LOOP_UNIT), p(VOICE) > 0.5f);
         const sb::Bank* b = maker->current();

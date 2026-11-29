@@ -226,7 +226,7 @@ std::vector<PhTok> G2P::enWord (const std::string& w, bool* known)
     if (arpa.empty()) { if (known) *known = false; return enRules (w); }
     if (known) *known = true;
 
-    static const std::unordered_map<std::string, const char*> map {
+    static const std::unordered_map<std::string, const char*>& map = *new std::unordered_map<std::string, const char*> {   // Tafel: never destroyed (threads may still speak at exit)
         { "AA", "ɑː" }, { "AE", "æ" }, { "AO", "ɔː" }, { "AW", "aʊ" }, { "AY", "aɪ" }, { "EH", "ɛ" }, { "ER", "ɝ" },
         { "EY", "eɪ" }, { "IH", "ɪ" }, { "IY", "iː" }, { "OW", "oʊ" }, { "OY", "ɔɪ" }, { "UH", "ʊ" }, { "UW", "uː" },
         { "B", "b" }, { "CH", "tʃ" }, { "D", "d" }, { "DH", "ð" }, { "F", "f" }, { "G", "g" }, { "HH", "h" },
