@@ -1,0 +1,29 @@
+shell am force-stop com.femi.tafel
+shell rm -f /sdcard/Tafel/session.json
+start apps.KitActivity
+sleep 3
+sleep 2
+tap 107 131
+sleep 1
+tap 320 220
+tap 107 309
+tap 320 398
+sleep 1
+tap 272 463
+swipe 120 580 1240 580 900
+sleep 1
+swipe 497 502 497 502 900
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/kt-edit.png
+tap 1150 422
+sleep 1
+tap 640 109
+sleep 2
+tap 1067 243
+sleep 3
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/kt-groove.png
+tap 800 109
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/kt-fx.png
+tap 480 109
+sleep 3
