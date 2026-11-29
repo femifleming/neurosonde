@@ -54,7 +54,7 @@ void initSpecs()
         std::snprintf(gLabel[i], 32, "%s", l);
         gSpecs[i] = { gName[i], mn, mx, d, c, u, gLabel[i] };
     };
-    set(G_RUN, "run", "run", 0, 1, 1, BOOL, "");
+    set(G_RUN, "run", "run", 0, 1, 0, BOOL, "");
     set(G_SWING, "swing", "swing", 0.5f, 0.75f, 0.56f, LIN, "");
     set(G_MICRO, "micro", "micro range", 0, 40, 12, LIN, "ms");
     set(G_PATTERN, "pattern", "pattern", 0, 7, 0, INT, "");

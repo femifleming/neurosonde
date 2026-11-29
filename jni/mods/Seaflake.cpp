@@ -43,7 +43,7 @@ std::vector<ParamSpec>& paramList()
     // two passes: first collect the strings (so their storage never moves), then the specs
     struct Row { std::string n, l; float mn, mx, df; int cv; const char* u; };
     std::vector<Row> rows = {
-        { "run", "play", 0, 1, 1, BOOL, "" },
+        { "run", "play", 0, 1, 0, BOOL, "" },
         { "vol", "volume", 0, 1, 0.8f, LIN, "%" },
         { "drumvol", "drums", 0, 1, 0.8f, LIN, "%" },
         { "synthvol", "synth", 0, 1, 0.6f, LIN, "%" },

@@ -130,7 +130,7 @@ static void buildSpecs()
     S(OFUNDWAVE, "oFundWave", "fundamental wave", 1, 2, 1, INT, "");
     S(OGATES, "oGates", "gates", 0, 255, 255, INT, "");
     S(SCENE, "scene", "sampler", 1, 9, 1, INT, "");
-    S(AMPSAMP, "AmpSamp", "sampler level", 0, 0.2f, 0.005f, LIN, "");
+    S(AMPSAMP, "AmpSamp", "sampler level", 0, 0.2f, 0.0f, LIN, "");
     S(FVOICE, "fVoice", "keys sampler", 0, 1, 0, LIN, "");
     S(FPITCH, "fPitch", "keys pitch", -24, 24, 0, LIN, "st");
     S(FPOS, "fPos", "position", 0, 1, 0.3f, LIN, "");

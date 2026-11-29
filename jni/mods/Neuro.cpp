@@ -597,6 +597,8 @@ public:
     {
         for (auto* e : eng) e->reset();
         verb.clear();
+        woke = false;
+        wakeG = 0;
     }
 
     // ------------------------------------------------------------------------------------------- the map
@@ -1148,8 +1150,12 @@ public:
     // the screen draws node n at the centre of its cell: screen 0..1 -> map 0..1 (node centres)
     static float cellToMap(float v) { return clampf((v * G - 0.5f) / (G - 1), 0, 1); }
 
+    bool woke = false;
+    float wakeG = 0;
+
     void onEvent(const Event& e) override
     {
+        if (e.type == EV_TOUCH || e.type == EV_NOTE_ON) woke = true;
         if (e.type == EV_TOUCH && e.a == 0)
         {
             const int pid = e.c & 15;
@@ -1316,6 +1322,7 @@ public:
         for (int i = 0; i < n; ++i) { mono[i] = 0.5f * (inL[i] + inR[i]); inPk = std::max(inPk, std::fabs(mono[i])); }
         in.push(mono, n);
         inRms += (inPk - inRms) * 0.05f;
+        if (inPk > 0.003f) woke = true; // silent until it hears something or is touched
 
         float a[2][kMaxBlock];
         int done = 0;
@@ -1391,7 +1398,8 @@ public:
             float l = mid + side, r = mid - side;
             float vl = 0, vr = 0;
             if (runVerb) verb.process(l * rv, r * rv, vl, vr);
-            l = (l + vl) * g; r = (r + vr) * g;
+            wakeG += ((woke ? 1.0f : 0.0f) - wakeG) * 0.0004f;
+            l = (l + vl) * g * wakeG; r = (r + vr) * g * wakeG;
             pk = std::max(pk, std::max(std::fabs(l), std::fabs(r)));
             if (soft) { l = tanhFast(l); r = tanhFast(r); }
             outL[i] = inL[i] * (1 - mix) + l * mix;

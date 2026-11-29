@@ -62,7 +62,7 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "k_div", 0, 2, 1, INT, "", "matra" },
     { "k_human", 0, 1, 0.3f, LIN, "%", "human" },
     { "k_vel", 0.1f, 1, 0.75f, LIN, "%", "theka level" },
-    { "n_on", 0, 1, 1, BOOL, "", "tanpura" },
+    { "n_on", 0, 1, 0, BOOL, "", "tanpura" },
     { "n_cycle", 20, 120, 56, LIN, "bpm", "cycle" },
     { "n_jawari", 0, 1, 0.8f, LIN, "%", "tanpura jawari" },
     { "n_first", 0, 4, 0, INT, "", "first string" },

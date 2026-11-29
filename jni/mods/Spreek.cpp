@@ -100,7 +100,7 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "cv2", 0, 1, 0, LIN, "%", "cv2" },
     { "cv3", 0, 1, 0, LIN, "%", "cv3" },
     { "cv4", 0, 1, 0, LIN, "%", "cv4" },
-    { "trig", 0, 4, 0, INT, "", "trigger" },
+    { "trig", 0, 4, 1, INT, "", "trigger" },
     { "retrig", 0, 1, 1, BOOL, "", "retrigger" },
     { "rate", 0, 7, 5, INT, "", "auto rate" },
     { "source", 0, 6, 0, INT, "", "source" },

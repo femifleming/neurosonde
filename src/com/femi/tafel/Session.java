@@ -44,7 +44,7 @@ public final class Session {
                 JSONObject s = mods.optJSONObject(String.valueOf(m));
                 if (s == null || (m != Native.MASTER && !Native.exists(m))) continue;
                 Presets.apply(m, s);
-                if (m != Native.MASTER && s.optBoolean("on")) Native.power(m, true);
+                // apps are NOT switched back on at start: after a reboot the tablet stays silent until you open one
             }
             // only restore routes between modules that existed when the session was saved:
             // an app added in a later build keeps its default routes (to the master) instead of a stale 0
