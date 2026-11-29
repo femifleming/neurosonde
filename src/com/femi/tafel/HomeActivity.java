@@ -169,7 +169,7 @@ public class HomeActivity extends BaseActivity {
 
         void open() {
             try { startActivity(new Intent(HomeActivity.this, Class.forName(cls))); }
-            catch (Exception ex) { toast(name + " isn't in this build yet"); }
+            catch (Throwable ex) { toast(name + " isn't in this build yet"); }
         }
     }
 
