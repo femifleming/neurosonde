@@ -65,6 +65,8 @@ public abstract class BaseActivity extends Activity {
     public boolean hasPresets() { return mod() != Native.MASTER && mod() != Native.TAP; }
     /** which colour field (Theme.FIELD index) this screen sits on; defaults to its module's */
     public int fieldIndex() { return mod(); }
+    /** the colour field of this screen; override to give an app its own (e.g. neurosonde, balloon shop) */
+    public Theme.Field field() { return Theme.FIELD[fieldIndex()]; }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -72,7 +74,7 @@ public abstract class BaseActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Theme.init(this);
-        Theme.cur = Theme.FIELD[fieldIndex()];
+        Theme.cur = field();
         int m = mod();
         if (m > 0 && m < 15 && Native.exists(m)) Native.power(m, true);
         LinearLayout root = new LinearLayout(this);
@@ -95,7 +97,7 @@ public abstract class BaseActivity extends Activity {
 
     /** Rebuild the grid (after a page change or a structural change). */
     public void rebuild() {
-        Theme.cur = Theme.FIELD[fieldIndex()];
+        Theme.cur = field();
         content.removeAllViews();
         grid = new Grid(this);
         content.addView(grid);
@@ -141,7 +143,7 @@ public abstract class BaseActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         int m = mod();
-        Theme.cur = Theme.FIELD[fieldIndex()];
+        Theme.cur = field();
         if (m > 0 && m < 15 && Native.exists(m)) Native.power(m, true);
         Native.setFocus(m > 0 && m < 15 ? m : -1);
         SysMon.start(getApplicationContext());
