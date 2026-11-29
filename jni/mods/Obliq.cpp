@@ -617,6 +617,7 @@ struct Voice
     float menvT = 0, meA = 0.005f, meD = 0.45f, menv = 0, alive = 1, order_s = 4, teeth_s = 0, spin = 0;
     // osc stack
     float uph[7] = {}, uDrA[7] = {}, uDrB[7] = {}, uDrPh[7] = {};
+    float uG[7] = { 1, 1, 1, 1, 1, 1, 1 }; // unison copy gains (the overload guard fades copies out)
     float subPh = 0, fmC = 0, fmM = 0, nlp = 0;
     Delay comb;
     // polygon
@@ -732,6 +733,7 @@ private:
     int64_t noteCounter = 0;
     int generation = 0, heldCount = 0;
     float lastPitch = 60, pressure = 0.5f;
+    float qs = 1.0f; // smoothed EngineApi::quality()
     float eff[NPARAMS];
     // global modulators
     float lfoPh[2] = {}, lfoVal[2] = {}, lfoSh[2] = {}, lfoShNext[2] = {};
@@ -762,7 +764,8 @@ private:
     void noteOn(int tag, float pitch, float vel, float z)
     {
         pressure = z;
-        const int nv = clampi((int)p(VOICES), 1, MAXV);
+        // overload guard: fewer voices for new notes (the ringing ones finish)
+        const int nv = clampi((int)std::lround(p(VOICES) * EngineApi::quality()), 1, MAXV);
         Voice* pick = nullptr;
         for (int i = 0; i < nv; ++i) if (voices[i]->active && voices[i]->tag == tag) pick = voices[i];
         if (!pick) for (int i = 0; i < nv; ++i) if (!voices[i]->active) { pick = voices[i]; break; }
@@ -820,6 +823,11 @@ private:
     void tick()
     {
         const float dt = (float)CB / kSR;
+        {
+            const float qt = clampf(EngineApi::quality(), 0.25f, 1.0f);
+            qs += (qt - qs) * 0.03f;
+            if (std::fabs(qt - qs) < 0.002f) qs = qt;
+        }
         for (int i = 0; i < NPARAMS; ++i) eff[i] = p(i);
         globals(dt);
         // the swarm moves the timbre
@@ -1122,7 +1130,7 @@ private:
         const int ov = clampi((int)p(OVOICES), 1, 3);
         const int nvc = ov >= 3 ? 5 : (ov >= 2 ? 3 : 1);
         float partials = clampf(v.k[40], 1.0f, (float)OMAXP);
-        partials = std::min(partials, 96.0f / nvc); // the budget: at most 96 resonators per voice
+        partials = std::min(partials, 96.0f * qs / nvc); // the budget: at most 96 resonators per voice (less under load)
         const int bank = (int)p(OBANK), L = std::abs(bank), Lg = L < 1 ? 1 : L;
         const int fi = (int)p(OFACTOR);
         const float fac = fi >= 0 ? (float)(fi + 1) : 1.0f / (float)(1 - fi);
@@ -1203,6 +1211,16 @@ private:
             gl[u] = clampf(1.0f - pn, 0, 2) * 0.5f; gr[u] = clampf(1.0f + pn, 0, 2) * 0.5f;
         }
         const float un = 1.0f / std::sqrt((float)uni);
+        // overload guard: unison copies above uniEff fade out across this block (and back in later)
+        const int uniEff = qs >= 0.999f ? uni : std::max(1, (int)std::lround(uni * qs));
+        float ug0[7], ugd[7];
+        for (int u = 0; u < uni; ++u)
+        {
+            const float tgt = u < uniEff ? 1.0f : 0.0f;
+            ug0[u] = v.uG[u];
+            ugd[u] = (tgt - v.uG[u]) / (float)m;
+            v.uG[u] = tgt;
+        }
         const float lvl = k[19] * 0.35f;
         const float subInc = freq * (p(SUB2) > 0.5f ? 0.25f : 0.5f) / kSR, sub = k[20] * 0.4f;
         const float fm = k[21], fmInc = freq / kSR, fmMInc = freq * k[22] / kSR;
@@ -1218,6 +1236,7 @@ private:
             if (lvl > 0.0001f)
                 for (int u = 0; u < uni; ++u)
                 {
+                    if (ug0[u] <= 0.0f && ugd[u] <= 0.0f) continue;
                     float& ph = v.uph[u];
                     const float dt = inc[u];
                     float o;
@@ -1230,7 +1249,8 @@ private:
                     }
                     ph += dt;
                     if (ph >= 1) ph -= 1;
-                    l += o * gl[u]; r += o * gr[u];
+                    const float ug = ug0[u] + ugd[u] * (float)(i + 1);
+                    l += o * gl[u] * ug; r += o * gr[u] * ug;
                 }
             l = tanhFast(l * un * lvl); r = tanhFast(r * un * lvl);
             if (sub > 0.0001f)
@@ -1340,7 +1360,7 @@ private:
         const float cp = fcos(pin + T);
         const float sks = fsin(skew * kPi * 0.5f), skc = fcos(skew * kPi * 0.5f);
         // 2x oversampling only where aliasing would be heard (high notes); one point per sample below
-        const int os = k[27] > 1200.0f ? 2 : 1;
+        const int os = (k[27] > 1200.0f && qs >= 0.999f) ? 2 : 1;
         const float step = 1.0f / (kSR * os);
         const float fos = 1.0f / (float)os;
         for (int i = 0; i < m; ++i)

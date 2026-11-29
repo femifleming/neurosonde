@@ -369,6 +369,7 @@ private:
     Voice* voices[MAXV] = {};
     int64_t orderCount = 0;
     int phase = 0;
+    float qs = 1.0f; // smoothed quality
     int heldTags[16];
     float heldNotes[16];
     int nHeld = 0;
@@ -399,7 +400,8 @@ private:
     // ------------------------------------------------------------ notes
     Voice* findFree()
     {
-        const int nv = clampi((int)P(NVOICE), 1, MAXV);
+        // overload guard: fewer voices for new notes (ringing ones finish)
+        const int nv = clampi((int)std::lround(P(NVOICE) * EngineApi::quality()), 1, MAXV);
         Voice* best = nullptr;
         for (int i = 0; i < nv; ++i) if (!voices[i]->active) return voices[i];
         // steal: released first, then oldest
@@ -484,6 +486,10 @@ private:
     void control()
     {
         const float dt = (float)CB / kSR;
+        // overload guard: follow EngineApi::quality() slowly so partials and unison copies fade, never jump
+        const float qt = clampf(EngineApi::quality(), 0.25f, 1.0f);
+        qs += (qt - qs) * 0.02f;
+        if (std::fabs(qt - qs) < 0.002f) qs = qt;
         // drawn tables, expanded to harmonics 1..128
         for (int i = 0; i < NCURVE; ++i) curve[i] = P(HC + i);
         for (int h = 1; h <= MAXH; ++h)
@@ -570,8 +576,10 @@ private:
         const float lkey = std::log2(f0 / 261.6256f);
 
         // partial count (clamped so unison copies stay inside the budget)
-        const int U = clampi((int)P(UNI), 1, MAXU);
+        // at reduced quality: fewer unison copies and partials (the removed ones ramp out over a block)
+        const int U = clampi(qs >= 0.999f ? (int)P(UNI) : (int)std::lround(P(UNI) * qs), 1, MAXU);
         int K = clampi((int)P(NPART), 8, MAXH);
+        if (qs < 0.999f) K = std::max(8, (int)(K * qs));
         K = std::min(K, 256 / U);
         const float nyqH = 19000.0f / f0;
         int Kuse = std::min(K, (int)nyqH);

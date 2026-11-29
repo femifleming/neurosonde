@@ -137,7 +137,14 @@ public:
         sp.chikari = p(S_CHIKARI); sp.gourd = p(S_GOURD); sp.gamak = p(S_GAMAK); sp.decay = p(S_DECAY);
         sp.pluckPos = p(S_PLUCK); sp.release = p(S_RELEASE); sp.level = p(S_LEVEL);
         sitar.setParams(sp);
-        sitar.maxVoices = clampi((int)p(S_VOICES), 2, Sitar::kVoices);
+        // overload guard (EngineApi::quality 1 .. 0.5): fewer sitar voices for new notes, fewer taraf strings
+        {
+            const float q = clampf(EngineApi::quality(), 0.25f, 1.0f);
+            sitar.maxVoices = clampi((int)std::lround(p(S_VOICES) * q), 2, Sitar::kVoices);
+            sitar.tarafActive = q >= 0.999f ? Sitar::kTaraf : clampi((int)std::lround(Sitar::kTaraf * (q - 0.25f) / 0.75f), 4, Sitar::kTaraf);
+            // jawari contact detail for every string (sitar + tanpura): all of it at 1, 12 points at 0.5
+            jawariLimit() = q >= 0.999f ? 1000 : std::max(6, (int)std::lround(48.0f * (q - 0.25f)));
+        }
         sitar.contactScale = p(S_QUALITY);
         TablaParams tp;
         const int dc = (int)p(T_DAYAN);
