@@ -213,3 +213,9 @@ Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how lon
 
 63. "i dont think the audio from the radio is going into the synthesis layers and neural network correctly." / "can you test this" / "i was trying to test it woth grains but i coulnt seem to get any audio out of grains"
     → Tested live: with the radio as the input, the network hears it, learns from it and every engine (grains included) sounds from it. The catch was that *listen* only connected the receiver: the network kept hearing the app's input. Now *listen* makes the radio what the network hears, and "the network hears" sits at the top of the radio page.
+
+64. "the match portion of neurosonde matching the radio works really well, but it is super ckicly, and crackly, that i think is not supposed to be there, can you check it?" / "add crossfade to avoid clicks if thats the issue"
+    → Measured live (match mode, four receivers, 30 s): the radio itself was clean; the crackle was in the synthesis: each layer's level matching changed its gain in a step every 10 ms. The gain now glides sample by sample (24 clicks in 30 s before, none after), with a test that keeps it so.
+
+65. "then update everything and push" / "and build the new one on my computer, then work on video manual and builds for other things etc" / "open it on this mac when you are done and remove old versions"
+    → Rebuilt and installed on this Mac (old copies removed) and opened; every test run again; pushed; the video manual and the Windows / Linux / Mac builds after.

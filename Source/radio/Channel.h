@@ -102,7 +102,7 @@ public:
         }
         if (fill > (target + 1.2) * serverRate || (trimPending && fill > (target + 0.05) * serverRate))
         {
-            fifo.skip ((int) (fill - target * serverRate));
+            fifo.skip ((int) (fill - target * serverRate)); ++trimCount;
             applyMarkers (marks, fifo.readPos());
             fill = fifo.size() + resampler.buffered();
             trimPending = false;
@@ -140,6 +140,7 @@ public:
     /** IQ buffer + the chain's fixed delays (FIR, noise reduction, AGC look-ahead, resampler), ms */
     float latencyMs() const { return bufferedSec.load() * 1000.0f + latencyMsFixed(); }
     int underruns() const { return underrunCount.load(); }
+    int trims() const { return trimCount.load(); }
     float lastRetuneLatencyMs() const { return retuneLatency.load(); }
     int localRetuneCount() const { return localRetunes.load(); }
     int serverRetuneCount() const { return serverRetunes.load(); }
@@ -195,6 +196,6 @@ private:
     std::atomic<float> bufferedSec { 0 }, passbandLevel { -127.0f }, syncOffset { 0 }, retuneLatency { 0 };
     std::atomic<double> streamCentreSeen { -1 };
     std::atomic<bool> squelchIsOpen { false }, syncLock { false };
-    std::atomic<int> underrunCount { 0 }, localRetunes { 0 }, serverRetunes { 0 };
+    std::atomic<int> underrunCount { 0 }, localRetunes { 0 }, serverRetunes { 0 }, trimCount { 0 };
 };
 } // namespace ns::radio

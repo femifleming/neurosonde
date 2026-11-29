@@ -149,7 +149,8 @@ public:
     bool radioWanted() const;                    // the input or a layer needs it
     bool matchWanted() const;                    // a layer plays the shortwave engine
     int radioAudioSamples() const { return radioGot.load(); }
-    float radioPeakNow() const { return radioPeak.load(); }   // the radio's (shortwave or weather) last block, peak
+    float radioPeakNow() const { return radioPeak.load(); }
+    const float* radioLastBlock() const { return radioL.data(); }   // (tests: what the radio played in the last block)   // the radio's (shortwave or weather) last block, peak
 
     // ---- live weather (created when something needs it: the mapping, the weather page, the weather radio)
     weather::WeatherService* weatherService() { return wxs.get(); }

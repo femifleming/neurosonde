@@ -1334,10 +1334,10 @@ struct Synth
     // loudness the network decodes, over about 300 ms, so any engine sits where the input does and follows its
     // dynamics. Only moves while there is sound to match (decays ring out on their own); never boosts near-silence.
     bool matchLevels = true;
-    float targetDb = -60, layerMs[kLayers] {}, corrDb[kLayers] {}, sampleRate = 48000;
+    float targetDb = -60, layerMs[kLayers] {}, corrDb[kLayers] {}, corrGain[kLayers] {}, sampleRate = 48000;
     void prepare (float sr, int maxBlock, Corpus* corpus)
     {
-        sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; }
+        sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; }
         for (auto* e : all) e->prepare (sr);
         grains.corpus = mosaic.corpus = tape.corpus = corpus;
         for (auto& b : bufL) b.assign ((size_t) maxBlock, 0); for (auto& b : bufR) b.assign ((size_t) maxBlock, 0);
@@ -1364,15 +1364,21 @@ struct Synth
         for (int i = 0; i < n; ++i) e += 0.5 * (bufL[(size_t) l][(size_t) i] * bufL[(size_t) l][(size_t) i] + bufR[(size_t) l][(size_t) i] * bufR[(size_t) l][(size_t) i]);
         const float a = 1 - std::exp (-(float) n / (0.3f * sampleRate));
         layerMs[l] += a * ((float) (e / std::max (1, n)) - layerMs[l]);
-        if (! matchLevels) { corrDb[l] = 0; return; }
+        if (! matchLevels) corrDb[l] = 0;
         const float levelDb = 10 * std::log10 (layerMs[l] + 1e-20f);
-        if (targetDb > -50 && levelDb > -90)
+        if (matchLevels && targetDb > -50 && levelDb > -90)
         {
             const float want = std::clamp (targetDb - levelDb, -24.0f, 18.0f);
             corrDb[l] += (want - corrDb[l]) * std::min (1.0f, (float) n / (0.3f * sampleRate));
         }
-        const float g = dbToGain (corrDb[l]);
-        if (std::abs (corrDb[l]) > 0.01f) for (int i = 0; i < n; ++i) { bufL[(size_t) l][(size_t) i] *= g; bufR[(size_t) l][(size_t) i] *= g; }
+        // the gain glides across the segment from where the last one left it (a step per segment is a click)
+        const float g1 = dbToGain (corrDb[l]), g0 = corrGain[l] > 0 ? corrGain[l] : g1;
+        corrGain[l] = g1;
+        if (std::abs (g1 - 1) > 1e-4f || std::abs (g0 - 1) > 1e-4f)
+        {
+            const float dg = (g1 - g0) / (float) std::max (1, n);
+            for (int i = 0; i < n; ++i) { const float g = g0 + dg * (float) (i + 1); bufL[(size_t) l][(size_t) i] *= g; bufR[(size_t) l][(size_t) i] *= g; }
+        }
     }
     /** morph weights: equal-power crossfade along the live layers at position m (0..1) */
     void morphWeights (float m, float* w) const

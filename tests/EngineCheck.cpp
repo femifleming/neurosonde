@@ -182,6 +182,27 @@ int main()
         float err = 0; for (size_t i = 0; i < out.size(); ++i) err = std::max (err, std::abs (out[i] - src[(size_t) (i % (size_t) (n * 4))] * 0.5f * std::sqrt (2.0f)) );
         float pk = 0; for (float v : out) pk = std::max (pk, std::abs (v));
         CHECK (pk > 0.1f && std::isfinite (pk), "shortwave engine: plays its source (peak %.3f)", pk);
+        // level matching moves the gain smoothly: while the network's loudness jumps between -10 and -40 dB every
+        // segment, the output stays a smooth sine (a gain step per segment was heard as crackle)
+        {
+            Synth s3; s3.prepare (sr, n, &corpus2); s3.matchLevels = true;
+            for (int l = 0; l < Synth::kLayers; ++l) s3.layers[(size_t) l].on = false;
+            s3.layers[0] = { (int) Mode::Shortwave, true, 1, 0, 0.0f };
+            std::vector<float> s3src (n), y; double ph3 = 0;
+            for (int b = 0; b < 300; ++b)
+            {
+                Control c3; c3.loud = (b / 3) % 2 ? -10.0f : -40.0f; s3.setControl (c3);
+                for (int i = 0; i < n; ++i) { s3src[(size_t) i] = 0.3f * (float) std::sin (ph3); ph3 += 0.05; }
+                s3.shortwave.setSource (s3src.data(), nullptr, n);
+                std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                s3.render (L.data(), R.data(), n, Combine::Stack, 0);
+                if (b >= 60) y.insert (y.end(), L.begin(), L.end());
+            }
+            float d2 = 0, pk3 = 0;
+            for (size_t i = 2; i < y.size(); ++i) { d2 = std::max (d2, std::abs (y[i] - 2 * y[i - 1] + y[i - 2])); pk3 = std::max (pk3, std::abs (y[i])); }
+            const float smooth = pk3 * 0.05f * 0.05f;   // a sine's own largest second difference
+            CHECK (d2 < smooth * 2.5f && pk3 > 0.01f, "level matching glides: no steps while the level jumps (largest second difference %.5f, a smooth sine's %.5f)", d2, smooth);
+        }
         // two layers on the shortwave engine read the same samples (the source advances once per segment)
         Synth s2; s2.prepare (sr, n, &corpus2); s2.matchLevels = false;
         for (int l = 0; l < Synth::kLayers; ++l) s2.layers[(size_t) l].on = false;

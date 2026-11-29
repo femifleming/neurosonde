@@ -136,6 +136,14 @@ public:
     /** what you hear lags the receiver by this much: the IQ buffer plus the chain's fixed delays (ms) */
     float latencyMs() const { return ch[0]->latencyMs(); }
     int underruns() const { return ch[0]->underruns(); }
+    /** every voice's events, summed (diagnostics: what could be heard as a click) */
+    struct VoiceEvents { int underruns = 0, trims = 0, local = 0, server = 0; };
+    VoiceEvents voiceEvents() const
+    {
+        VoiceEvents e;
+        for (auto& c : ch) if (c) { e.underruns += c->underruns(); e.trims += c->trims(); e.local += c->localRetuneCount(); e.server += c->serverRetuneCount(); }
+        return e;
+    }
     /** tuning inside the received slice is local (heard the next block); further away the receiver is retuned */
     float lastRetuneLatencyMs() const { return ch[0]->lastRetuneLatencyMs(); }
     int localRetunes() const { return ch[0]->localRetuneCount(); }

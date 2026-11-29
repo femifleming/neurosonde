@@ -239,8 +239,11 @@ int main()
             in.setSpatialOutput (nullptr, 0);
         };
         auto meanAz = [] (const std::vector<float>& v) { double c = 0, s2 = 0; for (size_t i = v.size() / 2; i < v.size(); ++i) { c += std::cos (v[i]); s2 += std::sin (v[i]); } return std::atan2 (s2, c); };
-        auto calm = make (0, 0, 0, 0, 1, 0), east = make (1, 0.25f, 0, 0, 1, 0);
-        std::vector<float> a0, a1; run (*calm, 12, &a0); run (*east, 12, &a1);
+        // one instance, before and after the wind rises (two instances would each place their sources their own way)
+        auto east = make (0, 0, 0, 0, 1, 0);
+        std::vector<float> a0, a1; run (*east, 12, &a0);
+        east->params.wxSpace = 1; east->params.wxWindDir = 0.25f;
+        run (*east, 12, &a1);
         const double turn = std::remainder (meanAz (a1) - meanAz (a0), 2 * M_PI);
         const float yaw = east->telemetry().wxYawNow;
         CHECK (std::abs (std::remainder (yaw + M_PI / 2, 2 * M_PI)) < 0.05, "weather -> space: an east wind turns the scene %.1f deg (the sound comes from the east: -90)", yaw * 180 / M_PI);

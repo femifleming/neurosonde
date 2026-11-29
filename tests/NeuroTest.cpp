@@ -10,6 +10,87 @@ int main (int argc, char** argv)
     juce::File shots, radioLive;
     for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--shots" && i + 1 < argc) shots = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
     for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--radio-live" && i + 1 < argc) radioLive = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
+    juce::File matchClicks;
+    for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--match-clicks" && i + 1 < argc) matchClicks = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
+    if (matchClicks != juce::File())
+    {
+        // match mode, live, paced in real time: record what the radio plays, find the clicks, and what happened when they did
+        matchClicks.createDirectory();
+        ns::Processor P; P.setPlayConfigDetails (2, 2, 48000, 512); P.prepareToPlay (48000, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; double ph = 0;
+        std::vector<float> rec, out; struct Ev { int64_t block; int u, t, l, s; }; std::vector<Ev> evs;
+        double next = juce::Time::getMillisecondCounterHiRes(); int64_t blk = 0;
+        auto run = [&] (double seconds, bool record)
+        {
+            const int nb = (int) (seconds * 48000 / 512);
+            for (int k = 0; k < nb; ++k)
+            {
+                for (int i = 0; i < 512; ++i) { ph += 2 * M_PI * 220.0 * (1 + ((blk / 60) % 4) * 0.25) / 48000; const float x = 0.2f * (float) std::sin (ph) + 0.05f * (float) std::sin (2.7 * ph); b.setSample (0, i, x); b.setSample (1, i, x); }
+                P.processBlock (b, m); ++blk;
+                if (record)
+                {
+                    const float* r = P.radioLastBlock(); rec.insert (rec.end(), r, r + 512);
+                    out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + 512);
+                    const auto e = P.radioRx().voiceEvents(); evs.push_back ({ (int64_t) (rec.size() / 512 - 1), e.underruns, e.trims, e.local, e.server });
+                }
+                next += 512.0 / 48.0;
+                const double wait = next - juce::Time::getMillisecondCounterHiRes();
+                if (wait > 1) juce::MessageManager::getInstance()->runDispatchLoopUntil ((int) wait);
+            }
+        };
+        P.radioUserOn.store (true); P.radioRx().refreshStationList();
+        auto& rx = P.radioRx();
+        for (int k = 0; k < 60 && rx.linkState() != ns::radio::LinkState::Connected; ++k) run (1.0, false);
+        const int voices = std::getenv ("NS_VOICES") ? std::atoi (std::getenv ("NS_VOICES")) : 4;
+        P.apvts.getParameter ("l1mode")->setValueNotifyingHost (P.apvts.getParameter ("l1mode")->convertTo0to1 ((float) ns::Mode::Shortwave));
+        P.apvts.getParameter ("l1on")->setValueNotifyingHost (1.0f);
+        P.apvts.getParameter ("swvoices")->setValueNotifyingHost (P.apvts.getParameter ("swvoices")->convertTo0to1 ((float) (voices - 1)));
+        for (int i = 0; i < (int) ns::radio::bandPresets().size(); ++i) if (juce::String (ns::radio::bandPresets()[(size_t) i].name) == "49 m") rx.setMatchRangeToBand (i);
+        run (35.0, false);
+        std::cout << "connected to " << rx.stationInfo().name << ", match " << (rx.isMatchMode() ? "on" : "off") << ", " << voices << " voices; recording 30 s\n";
+        run (30.0, true);
+        auto analyse = [&] (const std::vector<float>& rec, const char* what)
+        {
+        std::cout << "  -- " << what << "\n";
+        // clicks: the second difference against its local level (a step or a corner the signal around it does not have)
+        const size_t N = rec.size(); std::vector<float> d (N, 0.0f);
+        for (size_t i = 2; i < N; ++i) d[i] = std::abs (rec[i] - 2 * rec[i - 1] + rec[i - 2]);
+        std::vector<int64_t> clicks; const int W = 480;
+        double acc = 0; for (size_t i = 0; i < N && i < (size_t) (2 * W); ++i) acc += d[i] * d[i];
+        for (size_t i = W; i + W < N; ++i)
+        {
+            const double local = std::sqrt (acc / (2 * W)) + 1e-5;
+            if (d[i] > 10 * local && d[i] > 0.01f && (clicks.empty() || (int64_t) i - clicks.back() > 480)) clicks.push_back ((int64_t) i);
+            acc += d[i + W] * d[i + W] - d[i - W] * d[i - W]; if (acc < 0) acc = 0;
+        }
+        // gaps: 64+ samples of exact silence
+        int gaps = 0; for (size_t i = 0, run0 = 0; i < N; ++i) { if (rec[i] == 0.0f) { if (++run0 == 64) ++gaps; } else run0 = 0; }
+        // what changed in the block of each click (or the one before)
+        int byU = 0, byT = 0, byL = 0, byS = 0, none = 0;
+        for (auto c : clicks)
+        {
+            const int64_t bl = c / 512; bool any = false;
+            for (int64_t q = std::max<int64_t> (1, bl - 1); q <= bl && q < (int64_t) evs.size(); ++q)
+            {
+                const auto& e = evs[(size_t) q]; const auto& p = evs[(size_t) q - 1];
+                if (e.u != p.u) { ++byU; any = true; } if (e.t != p.t) { ++byT; any = true; }
+                if (e.l != p.l) { ++byL; any = true; } if (e.s != p.s) { ++byS; any = true; }
+            }
+            if (! any) ++none;
+        }
+        const auto& e0 = evs.front(); const auto& e1 = evs.back();
+        std::cout << "  " << clicks.size() << " clicks in 30 s, " << gaps << " gaps of silence\n"
+                  << "  events in 30 s: underruns " << (e1.u - e0.u) << ", buffer skips " << (e1.t - e0.t) << ", local retunes " << (e1.l - e0.l) << ", server retunes " << (e1.s - e0.s) << "\n"
+                  << "  clicks with an event in their block: underrun " << byU << ", skip " << byT << ", local retune " << byL << ", server retune " << byS << ", none " << none << "\n";
+        juce::WavAudioFormat wav; auto os = matchClicks.getChildFile (juce::String (what).replace (" ", "-") + ".wav").createOutputStream();
+        if (os) { os->setPosition (0); if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), 48000, 1, 24, {}, 0))) { os.release(); const float* ch[1] = { rec.data() }; w->writeFromFloatArrays (ch, 1, (int) N); } }
+        return clicks;
+        };
+        analyse (rec, "the radio");
+        const auto oc = analyse (out, "the shortwave engine output");
+        std::cout << "  output clicks, sample in the block:"; for (size_t k = 0; k < oc.size() && k < 30; ++k) std::cout << " " << (oc[k] % 512); std::cout << "\n";
+        return 0;
+    }
     if (radioLive != juce::File())
     {
         // a live run on the KiwiSDR network (not part of the regular tests): one receiver, briefly, then the match mode
