@@ -438,9 +438,14 @@ def frame(c, ci, chapters, starts, dur, t0, env, base, mini_cache, t):
     # viewport frame + title line
     d.rectangle([VX - 1, VY - 1, VX + VW, VY + VH], outline=EDGE)
     corners(d, (VX - 1, VY - 1, VX + VW, VY + VH), 0.7, 6)
-    page = {"page0": "constellation", "page1": "network", "page2": "synthesis", "page3": "patch notes",
-            "page4": "corpus", "space/page5": "space", "page6": "lab", "page7": "gain"}[name]
-    d.text((VX, VY - 34), "page %s  %s%s" % (name[-1], page, "   (neurogrande)" if name.startswith("space") else ""),
+    pages = {"page0": ("0", "constellation"), "page1": ("1", "network"), "page2": ("2", "synthesis"), "page3": ("3", "notes"),
+             "page4": ("4", "corpus"), "space/page5": ("5", "space"), "page6": ("6", "lab"), "page7": ("7", "gain"),
+             "page8": ("8", "timeline"), "page9": ("9", "radio"), "page10": ("10", "weather"),
+             "radio-receiver": ("9", "radio · receiver (live)"), "radio-match": ("9", "radio · match (live)"),
+             "radio-stations": ("9", "radio · stations (live)"), "space-weather": ("9", "radio · space weather (live)"),
+             "weather": ("10", "weather (live)")}
+    num, page = pages.get(name, ("", name))
+    d.text((VX, VY - 34), "page %s  %s%s" % (num, page, "   (neurogrande)" if name.startswith("space") else ""),
            font=F_MONO_S, fill=TEXT2)
     zoom = SW / v[2]
     d.text((VX + VW, VY - 34), "zoom %.2fx   x %4d  y %4d   %4d x %3d" % (zoom, v[0], v[1], v[2], v[3]),

@@ -303,7 +303,7 @@ private:
         for (auto& e : *v.getArray())
         {
             TimeSeries s; s.name = e["name"].toString(); s.unit = e["unit"].toString();
-            if (auto* t = e["t"].getArray()) for (auto& x : *t) s.timeMs.push_back ((int64_t) x);
+            if (auto* t = e["t"].getArray()) for (auto& x : *t) s.timeMs.push_back ((int64_t) (juce::int64) x);
             if (auto* vv = e["v"].getArray()) for (auto& x : *vv) s.value.push_back ((float) (double) x);
             if (s.timeMs.size() == s.value.size()) out.push_back (s);
         }
