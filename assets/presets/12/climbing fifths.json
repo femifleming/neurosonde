@@ -1,0 +1,11 @@
+{
+ "name": "climbing fifths",
+ "params": {
+  "psmix": 0.65,
+  "psfb": 0.8,
+  "psshift": 7,
+  "scale": 0,
+  "rvmix": 0.35,
+  "grmix": 0.2
+ }
+}

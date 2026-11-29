@@ -1,0 +1,11 @@
+{
+ "name": "first patch",
+ "params": {
+  "run": 1,
+  "wave": 0,
+  "cutoff": 2400,
+  "reso": 0.25,
+  "decay": 0.35,
+  "fk_on": 0
+ }
+}

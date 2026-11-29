@@ -1,0 +1,12 @@
+{
+ "name": "gumball breaks",
+ "params": {
+  "stut_on": 1,
+  "stutter": 0.6,
+  "bounce": 0.7,
+  "cutup": 0.5,
+  "sway": 0.3,
+  "grmix": 0.2,
+  "sgmix": 0.1
+ }
+}

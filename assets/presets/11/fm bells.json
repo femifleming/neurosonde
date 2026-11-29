@@ -1,0 +1,11 @@
+{
+ "name": "fm bells",
+ "params": {
+  "wave": 2,
+  "cutoff": 8000,
+  "reso": 0.1,
+  "decay": 1.6,
+  "envamt": 0.3,
+  "synthvol": 0.6
+ }
+}
