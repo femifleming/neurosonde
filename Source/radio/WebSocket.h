@@ -20,6 +20,9 @@
 #include <string>
 #include <thread>
 #include <vector>
+#if defined(__linux__)
+ #include <sys/socket.h>   // send (MSG_NOSIGNAL): a closed peer must not raise SIGPIPE in the host
+#endif
 
 namespace ns::radio::net
 {
@@ -153,7 +156,14 @@ inline bool writeAll (juce::StreamingSocket& s, const void* data, size_t n, int 
     const int64_t end = nowMs() + timeoutMs;
     while (n > 0)
     {
+       #if defined(__linux__)
+        // (JUCE's write() would raise SIGPIPE when the receiver has closed the connection: on Linux that kills the
+        // host process. MSG_NOSIGNAL makes it an error return instead. macOS sets SO_NOSIGPIPE; Windows has no SIGPIPE.)
+        const int h = s.getRawSocketHandle();
+        const int w = h >= 0 ? (int) ::send (h, p, std::min<size_t> (n, 1 << 16), MSG_NOSIGNAL) : -1;
+       #else
         const int w = s.write (p, (int) std::min<size_t> (n, 1 << 16));
+       #endif
         if (w > 0) { p += w; n -= (size_t) w; continue; }
         if (! s.isConnected() || nowMs() > end) return false;
         s.waitUntilReady (false, 20);

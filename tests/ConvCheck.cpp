@@ -56,6 +56,13 @@ int main()
             std::this_thread::sleep_for (std::chrono::milliseconds (2));
         }
     };
+    // a new response from the network, written and faded in (however long the writing takes on this machine)
+    auto waitNew = [&] (int ch)
+    {
+        const auto g = cv.generationCount(); cv.regenerate();
+        for (int k = 0; k < 100 && cv.generationCount() == g; ++k) run (0.1, ch);
+        run (0.6, ch);   // (the crossfade)
+    };
     // nothing decoded yet: silent
     run (0.3, 2);
     float pk = 0; for (float v : o0) pk = std::max (pk, std::abs (v));
@@ -76,12 +83,12 @@ int main()
     const auto g0 = cv.generationCount(); run (2.0, 2);
     CHECK (cv.generationCount() == g0, "frozen: no new response in 2 s (still %llu)", (unsigned long long) g0);
     // unfreezing follows the network: a bright sound makes a bright tail
-    cv.frozen.store (false); cv.setSeed (seedBright (true)); run (2.0, 2);
+    cv.frozen.store (false); cv.setSeed (seedBright (true)); waitNew (2);
     std::vector<std::vector<float>> irB; cv.current (irB);
     const double cDark = centroidOf (ir[0], sr), cBright = centroidOf (irB[0], sr);
     CHECK (cv.generationCount() > g0 && cBright > cDark * 1.5, "it follows the network: a dark sound's tail centroid %.0f Hz, a bright one's %.0f Hz", cDark, cBright);
     // a voiced sound rings at its pitch in the tail
-    cv.setSeed (seedBright (false, 300, 1)); run (1.5, 2);
+    cv.setSeed (seedBright (false, 300, 1)); waitNew (2);
     std::vector<std::vector<float>> irV; cv.current (irV);
     {
         RealFFT f; const int N = 16384; f.init (N); std::vector<float> seg (N, 0.0f); std::vector<std::complex<float>> X (N / 2 + 1);
@@ -119,7 +126,7 @@ int main()
     }
     // Neurogrande: four channels, first-order ambisonics
     {
-        cv.channels.store (4); cv.regenerate(); run (1.5, 4);
+        cv.channels.store (4); waitNew (4);
         std::vector<std::vector<float>> ir4; cv.current (ir4);
         double e[4] {}, c01 = 0;
         for (size_t i = 0; i < ir4[0].size(); ++i) { for (int c = 0; c < 4; ++c) e[c] += (double) ir4[(size_t) c][i] * ir4[(size_t) c][i]; c01 += (double) ir4[0][i] * ir4[1][i]; }
