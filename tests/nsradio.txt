@@ -1,0 +1,9 @@
+# Neurosonde 1.2 radio on the tablet (tests/device.sh build/tafel.apk apps.NeuroActivity 2 shot.png tests/nsradio.txt):
+# a real KiwiSDR (PA0ZAP, Haren NL) as what the network hears + heard dry; then the shortwave engine on layer a.
+shell am start -n com.femi.tafel/com.femi.tafel.apps.NeuroActivity --ei nspage 6 --es kiwi http://212.204.138.247:8073 --ef khz 9580 --ei rdin 1 --ef rddry 0.5
+sleep 25
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/nsr-radio.png
+shell logcat -d -s tafelradio:I
+shell am start -n com.femi.tafel/com.femi.tafel.apps.NeuroActivity --ei nspage 1 --ei rdin 0 --ef rddry 0 --ei enga 7
+sleep 12
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/nsr-sw.png

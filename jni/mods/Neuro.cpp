@@ -19,6 +19,7 @@
 #include "Engine.h"
 #include "Master.h"
 #include "NeuroConv.h"
+#include "NeuroRadio.h" // the KiwiSDR receiver, NOAA Weather Radio, the weather (Neurosonde 1.2, synced)
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -438,6 +439,30 @@ struct ScannedEng : Eng
 };
 
 // ---- bowed string (McIntyre, Schumacher & Woodhouse; Smith): two waveguides, a bow table, three body modes
+// ---- shortwave (Synths.h ExternalEngine): the receiver as a layer; in match mode its voices are tuned live so
+// their spectra add up to what the network decodes. character = how much it follows the decoded loudness
+struct ShortwaveEng : Eng
+{
+    const float* srcL = nullptr; const float* srcR = nullptr; int srcN = 0, base = 0; float g = 0, gT = 0;
+    void setSource(const float* L, const float* R, int n) { srcL = L; srcR = R ? R : L; srcN = srcL ? n : 0; base = 0; }
+    void setControl(const Control& c, float ch) override
+    {
+        const float follow = clampf(ch, 0.0f, 1.0f);
+        gT = ((1 - follow) + follow * std::min(2.0f, dbToGain(std::max(c.loud, -60.0f) + 20))) * c.gate;
+    }
+    void render(float* L, float* R, int n) override
+    {
+        const float sm = 1 - std::exp(-1.0f / (0.02f * SR));
+        for (int i = 0; i < n; ++i)
+        {
+            g += (gT - g) * sm;
+            const int k = base + i;
+            if (k < srcN) { L[i] += g * srcL[k]; R[i] += g * srcR[k]; }
+        }
+        base += n;
+    }
+};
+
 struct BowedEng : Eng
 {
     struct DL { float b[2300] = {}; int w = 0; float len = 100;
@@ -496,13 +521,16 @@ enum P
     // scenes (after the original's Scenes.h): run on the audio thread, so they move with the screen closed
     P_SMORPHON, P_SMORPH, P_SA, P_SB, P_TLON, P_TLBEATS, P_TLCUT, P_SGLIDE,
     // words (1.2's patch notes / story): how much they steer, whole text or read along, reading speed
-    P_WORDS, P_READ, P_WPS, P_COUNT
+    P_WORDS, P_READ, P_WPS,
+    // the radio (1.2): listen to, its level, heard dry; the shortwave engine's match options; the weather mapping
+    P_RDIN, P_RDLEVEL, P_RDDRY, P_SWVOICES, P_SWTARGET, P_SWFOLLOW, P_SWJUMP, P_WXON, P_WXAHEAD, P_WXLAPSE, P_WX1AMT,
+    P_COUNT = P_WX1AMT + 8
 };
 const ParamSpec kSpecs[P_COUNT] = {
     { "learn", 0, 1, 1, BOOL, "", "learn" },
     { "rate", 0, 1, 0.5f, LIN, "", "learning rate" },
-    { "enga", 0, 6, 0, INT, "", "layer a" },
-    { "engb", 0, 6, 1, INT, "", "layer b" },
+    { "enga", 0, 7, 0, INT, "", "layer a" },
+    { "engb", 0, 7, 1, INT, "", "layer b" },
     { "layerb", 0, 1, 0, BOOL, "", "layer b on" },
     { "morph", 0, 1, 0.5f, LIN, "", "morph a ↔ b" },
     { "chara", 0, 1, 0.3f, LIN, "", "character a" },
@@ -542,6 +570,24 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "words", 0, 1, 0.5f, LIN, "", "words steer" },
     { "read", 0, 1, 1, INT, "", "read" },
     { "wps", 0.5f, 6, 2, EXP, "w/s", "reading speed" },
+    { "rdin", 0, 4, 0, INT, "", "listen to" },
+    { "rdlevel", -24, 24, 0, LIN, "dB", "radio level" },
+    { "rddry", 0, 1, 0, LIN, "", "radio, dry" },
+    { "swvoices", 0, 3, 0, INT, "", "shortwave voices" },
+    { "swtarget", 0, 1, 0.5f, LIN, "", "match the input / the network" },
+    { "swfollow", 0, 1, 0.5f, LIN, "", "match speed" },
+    { "swjump", 0, 1, 0.3f, LIN, "", "match pickiness" },
+    { "wxon", 0, 1, 0, BOOL, "", "weather mapping" },
+    { "wxahead", 0, 168, 0, LIN, "h", "forecast look-ahead" },
+    { "wxlapse", 0, 48, 0, LIN, "h/min", "forecast time-lapse" },
+    { "wx1amt", -1, 1, 0.5f, LIN, "", "weather 1 depth" },
+    { "wx2amt", -1, 1, 0.5f, LIN, "", "weather 2 depth" },
+    { "wx3amt", -1, 1, 0.5f, LIN, "", "weather 3 depth" },
+    { "wx4amt", -1, 1, 0.5f, LIN, "", "weather 4 depth" },
+    { "wx5amt", -1, 1, 0.5f, LIN, "", "weather 5 depth" },
+    { "wx6amt", -1, 1, 0.5f, LIN, "", "weather 6 depth" },
+    { "wx7amt", -1, 1, 0.5f, LIN, "", "weather 7 depth" },
+    { "wx8amt", -1, 1, 0.5f, LIN, "", "weather 8 depth" },
 };
 
 /** mono SPSC ring: audio thread writes the input, the brain thread reads it */
@@ -581,7 +627,8 @@ public:
 
     void prepare() override
     {
-        eng[0] = &harm; eng[1] = &modal; eng[2] = &fm; eng[3] = &pulsar; eng[4] = &swarm; eng[5] = &scanned; eng[6] = &bowed;
+        eng[0] = &harm; eng[1] = &modal; eng[2] = &fm; eng[3] = &pulsar; eng[4] = &swarm; eng[5] = &scanned; eng[6] = &bowed; eng[7] = &shortwave;
+        NeuroRadio::get().start();
         seed();
         scenesLoad();
         for (auto& o : wOff) o.store(0);
@@ -1051,8 +1098,26 @@ public:
     }
 
     // the value the instrument plays: the knob plus what the words push (the hollow marks on the page)
+    static float normOf(int i, float v) { const auto& s = kSpecs[i]; if (s.curve == EXP && s.min > 0) return std::log(v / s.min) / std::log(s.max / s.min); return (v - s.min) / (s.max - s.min); }
+    static float fromNorm(int i, float n) { const auto& s = kSpecs[i]; n = clampf(n, 0, 1); if (s.curve == EXP && s.min > 0) return s.min * std::pow(s.max / s.min, n); return s.min + (s.max - s.min) * n; }
+    float weatherOff(int i) const
+    {
+        if (p(P_WXON) < 0.5f) return 0;
+        auto& hub = NeuroRadio::get();
+        float add = 0;
+        for (int k = 0; k < NeuroRadio::kSlots; ++k)
+            if (hub.slotTarget(k) == i && hub.slotSource(k) >= 0) add += p(P_WX1AMT + k) * hub.weatherValue(hub.slotSource(k));
+        return add;
+    }
     float pe(int i) const
     {
+        const float wx = weatherOff(i);
+        if (wx != 0.0f)
+        {
+            const float w = p(P_WORDS);
+            const float base = p(i) + (w > 0 ? wOff[i].load(std::memory_order_relaxed) * w : 0.0f);
+            return fromNorm(i, normOf(i, clampf(base, kSpecs[i].min, kSpecs[i].max)) + wx);
+        }
         const float w = p(P_WORDS);
         const float v = p(i) + (w > 0 ? wOff[i].load(std::memory_order_relaxed) * w : 0.0f);
         return clampf(v, kSpecs[i].min, kSpecs[i].max);
@@ -1301,6 +1366,7 @@ public:
         if (onset) setState(14, 1.0f);
         else setState(14, st[14].load() * 0.85f);
         cur = c;
+        NeuroRadio::get().targetMel(c.mel, kMel);
         targetLoud = dbToGain(c.loud);
         setState(7, f0);
         setState(12, c.voicing);
@@ -1316,13 +1382,51 @@ public:
 
     void process(const float* inL, const float* inR, float* outL, float* outR, int n) override
     {
+        // the radio (1.2): the receiver or NOAA Weather Radio as what the network hears, or with the input; heard dry
+        auto& hub = NeuroRadio::get();
+        const int rsrc = clampi((int)p(P_RDIN), 0, 4);
+        const int eaSel = clampi((int)p(P_ENGA), 0, 7), ebSel = clampi((int)p(P_ENGB), 0, 7);
+        const bool swLayer = eaSel == 7 || (p(P_LAYERB) > 0.5f && ebSel == 7);
+        hub.src.store(rsrc, std::memory_order_relaxed);
+        hub.dry.store(p(P_RDDRY), std::memory_order_relaxed);
+        hub.match.store(swLayer, std::memory_order_relaxed);
+        hub.wxOn.store(p(P_WXON) > 0.5f, std::memory_order_relaxed);
+        hub.ahead.store(p(P_WXAHEAD), std::memory_order_relaxed);
+        hub.lapse.store(p(P_WXLAPSE), std::memory_order_relaxed);
+        hub.swVoices.store((int)p(P_SWVOICES) + 1, std::memory_order_relaxed);
+        hub.swTarget.store(p(P_SWTARGET), std::memory_order_relaxed);
+        hub.swFollow.store(p(P_SWFOLLOW), std::memory_order_relaxed);
+        hub.swJump.store(p(P_SWJUMP), std::memory_order_relaxed);
+        {
+            int got = 0;
+            if (rsrc == 2 || rsrc == 4) got = hub.renderWeatherRadio(rdL, rdR, n);
+            else got = hub.renderRadio(rdL, rdR, n);
+            if (got == 0) { std::memset(rdL, 0, sizeof(float) * n); std::memset(rdR, 0, sizeof(float) * n); }
+            // in match mode the receiver's render() is the shortwave voices: they feed the layer, the tap stays the input
+            if (hub.matchActive() && rsrc != 2 && rsrc != 4) { shortwave.setSource(rdL, rdR, n); }
+            else shortwave.setSource(hub.matchActive() ? rdL : nullptr, rdR, hub.matchActive() ? n : 0);
+            float pk = 0;
+            for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(rdL[i]), std::fabs(rdR[i])));
+            rdPeak = std::max(pk, rdPeak * 0.95f);
+            setState(200, rdPeak);
+            setState(201, (float)got);
+        }
+        float mixL[kMaxBlock], mixR[kMaxBlock];
+        if (rsrc >= 1)
+        {
+            const float g = dbToGain(p(P_RDLEVEL)), keep = rsrc >= 3 ? 1.0f : 0.0f;
+            for (int i = 0; i < n; ++i) { mixL[i] = inL[i] * keep + rdL[i] * g; mixR[i] = inR[i] * keep + rdR[i] * g; }
+            inL = mixL; inR = mixR;
+        }
+        const float dryG = p(P_RDDRY);
         // to the brain (mono)
         float mono[kMaxBlock];
         float inPk = 0;
         for (int i = 0; i < n; ++i) { mono[i] = 0.5f * (inL[i] + inR[i]); inPk = std::max(inPk, std::fabs(mono[i])); }
         in.push(mono, n);
+        hub.pushMatchInput(mono, n);
         inRms += (inPk - inRms) * 0.05f;
-        if (inPk > 0.003f) woke = true; // silent until it hears something or is touched
+        if (inPk > 0.003f || (dryG > 0.0005f && rdPeak > 0.003f)) woke = true; // silent until it hears something or is touched
         if (!woke && wakeG < 1e-4f)
         {
             // asleep: keep learning on the brain thread but render nothing (saves the synthesis CPU)
@@ -1336,7 +1440,7 @@ public:
         qual += (clampf(EngineApi::quality(), 0.3f, 1.0f) - qual) * 0.05f;
         for (auto* e : eng) e->q = qual;
         const int we = p(P_WORDS) > 0.4f ? wEngine.load() : -1;
-        const int ea = we >= 0 ? we : clampi((int)p(P_ENGA), 0, 6), eb = clampi((int)p(P_ENGB), 0, 6);
+        const int ea = we >= 0 ? we : eaSel, eb = ebSel;
         const bool useB = p(P_LAYERB) > 0.5f && eb != ea && qual >= 0.6f;
         while (done < n)
         {
@@ -1364,11 +1468,15 @@ public:
             }
             const float mo = useB ? pe(P_MORPH) : 0.0f;
             const float ga = layerGain[0] * (useB ? std::cos(mo * kPi * 0.5f) : 1.0f), gb = layerGain[1] * std::sin(mo * kPi * 0.5f);
+            // each layer's gain glides per sample from where the last segment left it (1.2: a step every segment crackled)
+            const float dga = (ga - gaNow) / m, dgb = (gb - gbNow) / m;
             for (int i = 0; i < m; ++i)
             {
-                a[0][done + i] = aL[i] * ga + (useB ? bL[i] * gb : 0.0f);
-                a[1][done + i] = aR[i] * ga + (useB ? bR[i] * gb : 0.0f);
+                gaNow += dga; gbNow += dgb;
+                a[0][done + i] = aL[i] * gaNow + (useB ? bL[i] * gbNow : 0.0f);
+                a[1][done + i] = aR[i] * gaNow + (useB ? bR[i] * gbNow : 0.0f);
             }
+            gaNow = ga; gbNow = gb;
             done += m;
             hopCount -= m;
         }
@@ -1412,6 +1520,8 @@ public:
             outR[i] = inR[i] * (1 - mix) + r * mix;
         }
         outLevel += (pk - outLevel) * 0.1f;
+        if (dryG > 0.0005f)
+            for (int i = 0; i < n; ++i) { outL[i] += rdL[i] * dryG; outR[i] += rdR[i] * dryG; }
         lim.ceiling = p(P_CEILING);
         lim.process(outL, outR, n);
     }
@@ -1468,7 +1578,10 @@ private:
     MonoRing in;
 
     HarmonicEng harm; ModalEng modal; FMEng fm; PulsarEng pulsar; SwarmEng swarm; ScannedEng scanned; BowedEng bowed;
-    Eng* eng[7] = {};
+    ShortwaveEng shortwave;
+    Eng* eng[8] = {};
+    float rdL[kMaxBlock] = {}, rdR[kMaxBlock] = {};
+    float rdPeak = 0;
     Control cur;
     int hopCount = 0;
     float px = 0.5f, py = 0.3f, tx = 0.5f, ty = 0.3f, wvx = 0.3f, wvy = -0.2f, dreamT = 0, routeT = 0;
@@ -1479,7 +1592,7 @@ private:
     int nRoute = 0, routeIdx = 0;
     float qual = 1, verbAmt = 1, ncAmt = 1;
     int ncTail = 0;
-    float targetLoud = 0.1f, layerRms[2] = {}, layerGain[2] = { 1, 1 }, outLevel = 0, inRms = 0, autoG = 1;
+    float targetLoud = 0.1f, layerRms[2] = {}, layerGain[2] = { 1, 1 }, gaNow = 1, gbNow = 0, outLevel = 0, inRms = 0, autoG = 1;
     MiniVerb verb;
     Limiter lim;
     Rng rng { 0x9e37 };
