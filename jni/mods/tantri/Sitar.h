@@ -186,7 +186,11 @@ public:
         float tl = 0, tr = 0, tsum = 0;
         for (int i = 0; i < kTaraf; ++i)
         {
-            float y = taraf[i].tick (drive);
+            // Tafel overload guard: strings beyond tarafActive fade out (~50 ms) and then sleep
+            const float tgt = i < tarafActive ? 1.0f : 0.0f;
+            if (tarafG[i] != tgt) tarafG[i] = tgt > tarafG[i] ? std::min (1.0f, tarafG[i] + 1.0f / 2048.0f) : std::max (0.0f, tarafG[i] - 1.0f / 2048.0f);
+            if (tarafG[i] <= 0.0f) { tarafEnv[i] *= 0.9995f; continue; }
+            float y = taraf[i].tick (drive) * tarafG[i];
             tarafEnv[i] = tarafEnv[i] * 0.9995f + 0.0005f * std::fabs (y) * 40.0f;
             tsum += y;
             if (i & 1) tr += y; else tl += y;
@@ -209,6 +213,8 @@ public:
     float chikFlash = 0;
     float extDrive = 0;     // Tantri Akasha FX: the input sounding the taraf (sympathetic strings)
     float tarafEnv[kTaraf] {};
+    int tarafActive = kTaraf;                 // Tafel: how many taraf strings run (overload guard)
+    float tarafG[kTaraf] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
     double tarafHz[kTaraf] {};
 
 private:

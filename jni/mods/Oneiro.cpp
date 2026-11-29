@@ -270,12 +270,14 @@ public:
         }
         Voice* pick = nullptr;
         for (int i = 0; i < maxVoices; ++i) if (voices[(size_t)i].active && voices[(size_t)i].tag == tag) pick = &voices[(size_t)i];
-        if (!pick) for (int i = 0; i < maxVoices; ++i) if (!voices[(size_t)i].active) { pick = &voices[(size_t)i]; break; }
+        // overload guard: under load new notes use fewer voices (ringing ones finish)
+        const int nAlloc = clampi((int)std::lround(maxVoices * EngineApi::quality()), 2, maxVoices);
+        if (!pick) for (int i = 0; i < nAlloc; ++i) if (!voices[(size_t)i].active) { pick = &voices[(size_t)i]; break; }
         if (!pick)
             for (int pass = 0; pass < 2 && !pick; ++pass)
             {
                 uint64_t best = UINT64_MAX;
-                for (int i = 0; i < maxVoices; ++i)
+                for (int i = 0; i < nAlloc; ++i)
                 {
                     auto& v = voices[(size_t)i];
                     if (pass == 0 && v.stage != Release) continue;
@@ -583,6 +585,17 @@ private:
 
     void renderChunk(float* L, float* R, int n)
     {
+        // overload guard: follow EngineApi::quality() slowly; cluster oscillators and phantom partials above
+        // the budget fade out over ~15 ms and then stop costing anything
+        {
+            const float qt = clampf(EngineApi::quality(), 0.25f, 1.0f);
+            qs += (qt - qs) * 0.03f;
+            if (std::fabs(qt - qs) < 0.002f) qs = qt;
+            const int clEff = qs >= 0.999f ? prm.cluster : std::max(1, (int)std::lround(prm.cluster * qs));
+            const int phEff = qs >= 0.999f ? maxPhantom : std::max(3, (int)std::lround(maxPhantom * qs));
+            for (int c = 0; c < maxCluster; ++c) { const float t = c < clEff ? 1.0f : 0.0f; cg[c] += clampf(t - cg[c], -0.06f, 0.06f); }
+            for (int k = 0; k < maxPhantom; ++k) { const float t = k < phEff ? 1.0f : 0.0f; phg[k] += clampf(t - phg[k], -0.06f, 0.06f); }
+        }
         const double isr = 1.0 / sr;
         const float att = 1.0f / std::max(1.0f, prm.attack * (float)sr);
         const float dec = 1.0f / std::max(1.0f, prm.decay * (float)sr);
@@ -630,8 +643,9 @@ private:
                     float sum = 0;
                     for (int c = 0; c < prm.cluster; ++c)
                     {
+                        if (cg[c] <= 0.0f) continue;
                         const float f = (v.hz[(size_t)i] + clusterOff[c] * prm.clusterHz * 0.5f) * (1.0f + v.jit[(size_t)i][(size_t)c]);
-                        sum += v.osc[(size_t)i][(size_t)c].tick(f * isr);
+                        sum += v.osc[(size_t)i][(size_t)c].tick(f * isr) * cg[c];
                     }
                     const float pan = v.pan[(size_t)i];
                     l += sum * a * std::sqrt(0.5f * (1.0f - pan));
@@ -651,7 +665,7 @@ private:
                     {
                         auto& as = v.phAmpSm[(size_t)kk];
                         as += (v.phAmp[(size_t)kk] - as) * ampK;
-                        if (as > 0.0001f) mid += v.ph[(size_t)kk].tick(v.phHz[(size_t)kk] * isr) * as * prm.phantom * 0.25f * e;
+                        if (as > 0.0001f && phg[kk] > 0.0f) mid += v.ph[(size_t)kk].tick(v.phHz[(size_t)kk] * isr) * as * phg[kk] * prm.phantom * 0.25f * e;
                     }
                 L[s] += l + mid * 0.7071f;
                 R[s] += r + mid * 0.7071f;
@@ -756,6 +770,7 @@ private:
     int ctlCount = 0;
     double dreamPhase = 0, ebbPhase = 0, pulsePhase = 0;
     std::array<float, 4> bands { 0.1f, 0.2f, 0.85f, 0.7f };
+    float qs = 1.0f, cg[maxCluster] = { 1, 1, 1, 1 }, phg[maxPhantom] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
     float gateTarget = 1, gateSm = 1, globalTrem = 0, tremAmtNow = 0;
     float activity = 0, activityTarget = 0, limGain = 1;
     JRand noise, driftJit;

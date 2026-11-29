@@ -5,3 +5,4 @@ debug.keystore
 .claude/
 link/tafel-link
 .DS_Store
+tests/out/

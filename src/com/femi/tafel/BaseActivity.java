@@ -44,9 +44,14 @@ public abstract class BaseActivity extends Activity {
     void logStat() {
         Native.getState(Native.MASTER, mst);
         int m = mod();
-        android.util.Log.i("tafelstat", String.format(java.util.Locale.US, "screen=%s mod=%d cpu=%.3f peak=%.4f modpeak=%.4f tap=%.4f quell=%.1f underruns=%d",
-            getClass().getSimpleName(), m, mst[Native.MS_CPU], Math.max(mst[Native.MS_PEAK_L], mst[Native.MS_PEAK_R]),
-            (m > 0 && m < 15) ? mst[Native.MS_MOD_PEAK + m] : 0f, mst[Native.MS_TAP_PEAK], mst[Native.MS_QUELL_RED], (int) mst[Native.MS_UNDERRUNS]));
+        int on = 0;
+        for (int k = 1; k < 15; k++) if (Native.exists(k) && Native.isOn(k)) on++;
+        android.util.Log.i("tafelstat", String.format(java.util.Locale.US,
+            "screen=%s mod=%d cpu=%.3f cpupeak=%.3f peak=%.4f modpeak=%.4f modcpu=%.3f tap=%.4f quell=%.1f underruns=%d quality=%.2f guard=%d guardseq=%d guardon=%d threads=%d on=%d",
+            getClass().getSimpleName(), m, mst[Native.MS_CPU], mst[Native.MS_CPU_PEAK], Math.max(mst[Native.MS_PEAK_L], mst[Native.MS_PEAK_R]),
+            (m > 0 && m < 15) ? mst[Native.MS_MOD_PEAK + m] : 0f, (m > 0 && m < 15) ? mst[Native.MS_MOD_CPU + m] : 0f, mst[Native.MS_TAP_PEAK],
+            mst[Native.MS_QUELL_RED], (int) mst[Native.MS_UNDERRUNS], mst[Native.MS_QUALITY], (int) mst[Native.MS_GUARD_WHAT],
+            (int) mst[Native.MS_GUARD_SEQ], Native.getParam(Native.MASTER, Native.MP_GUARD) > 0.5f ? 1 : 0, (int) mst[Native.MS_THREADS], on));
         // every powered app's output peak + the routes between apps (debug for the effects rack)
         StringBuilder sb = new StringBuilder("mods");
         for (int i = 1; i < 15; i++) if (Native.exists(i) && Native.isOn(i)) sb.append(String.format(java.util.Locale.US, " %d:%.3f", i, mst[Native.MS_MOD_PEAK + i]));

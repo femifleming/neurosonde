@@ -10,6 +10,9 @@
 
 namespace tantri
 {
+// Tafel: contact points per jawari barrier the strings may use (the overload guard lowers it; 1000 = all)
+inline int& jawariLimit() { static int v = 1000; return v; }
+
 constexpr double kPi = 3.14159265358979323846;
 
 inline int nextPow2 (int n) { int p = 1; while (p < n) p <<= 1; return p; }
@@ -234,7 +237,9 @@ private:
         // jawari: distributed one-sided barrier near the bridge
         if (K > 0 && cDepth > 0)
         {
-            for (int j = 1; j <= K; ++j)
+            // Tafel overload guard: the far end of the barrier (where contact is rarest) is dropped first
+            const int Ke = std::min (K, jawariLimit());
+            for (int j = 1; j <= Ke; ++j)
             {
                 float& rr = R[(w - (M - 1 - j)) & mask];
                 float& ll = L[(w - j) & mask];
