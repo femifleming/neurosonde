@@ -57,6 +57,8 @@ public final class Theme {
     public static final Field MIST = new Field("mist", 0xFFDFE9ED, 0xFF8FA9B5);
     public static final Field TEAL = new Field("teal", 0xFF2F4A52, 0xFF7FD3C8);
     public static final Field NIGHT = new Field("night", 0xFF1A242C, 0xFF5AAAD8);
+    /** neurosonde keeps its own look: black and white */
+    public static final Field IKEDA = new Field("ikeda", 0xFF000000, 0xFFFFFFFF);
 
     public static final int F_HOME = 16, F_SETUP = 17;
     /** field per module id (index = Native module id); 15 = master, 16 = home, 17 = setup/library */
@@ -70,7 +72,7 @@ public final class Theme {
         FROST,      // 6 convosolution (room)
         PAPER_WARM, // 7 openprocess (oval)
         APRICOT,    // 8 cassetter
-        TEAL,       // 9 neurosonde
+        IKEDA,      // 9 neurosonde (its own black-and-white look)
         STEEL,      // 10 obliqsound
         ACID,       // 11 seaflake grid
         CORAL,      // 12 balloon palace

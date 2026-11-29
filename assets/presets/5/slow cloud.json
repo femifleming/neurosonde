@@ -1,0 +1,16 @@
+{
+ "name": "slow cloud",
+ "params": {
+  "density": 12,
+  "size": 600,
+  "spray": 0.15,
+  "pjitter": 0.02,
+  "ytarget": 5,
+  "ydepth": 0.8,
+  "speed": 60,
+  "width": 0.15,
+  "variation": 0.2,
+  "spread": 0.6,
+  "cutoff": 20000
+ }
+}

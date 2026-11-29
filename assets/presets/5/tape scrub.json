@@ -1,0 +1,16 @@
+{
+ "name": "tape scrub",
+ "params": {
+  "density": 40,
+  "size": 90,
+  "spray": 0.0,
+  "pjitter": 0.0,
+  "ytarget": 0,
+  "ydepth": 0.25,
+  "speed": 8,
+  "width": 0.0,
+  "reverse": 0.0,
+  "spread": 0.2,
+  "xpan": 0.6
+ }
+}

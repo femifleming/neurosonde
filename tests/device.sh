@@ -8,7 +8,12 @@
 set -u
 APK="$1"; ACT="$2"; SECS="${3:-8}"; SHOT="${4:-/dev/null}"; SCRIPT="${5:-}"
 LOCK=/tmp/tafel-device.lock
-for i in $(seq 1 900); do mkdir "$LOCK" 2>/dev/null && break; sleep 1; done
+# wait for the lock as long as it takes; never run without it, never remove someone else's
+until mkdir "$LOCK" 2>/dev/null; do
+  # a lock older than 20 min is stale (its owner died): take it over
+  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +20 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null; fi
+  sleep 1
+done
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 adb shell input keyevent 224 >/dev/null 2>&1   # wake
 adb install -r "$APK" 2>&1 | tail -1
@@ -26,6 +31,8 @@ if [ -n "$SCRIPT" ] && [ -f "$SCRIPT" ]; then
       swipe) adb shell input swipe "$a" "$b" "$c" "$d" "${e:-300}" < /dev/null ;;
       text) adb shell input text "$a" < /dev/null ;;
       key) adb shell input keyevent "$a" < /dev/null ;;
+      shell) adb shell "$a $b $c $d $e" < /dev/null ;;
+      start) adb shell am start --activity-clear-top -n "com.femi.tafel/com.femi.tafel.$a" < /dev/null >/dev/null ;;
       shot) adb shell screencap -p /sdcard/t.png < /dev/null; adb pull /sdcard/t.png "$a" >/dev/null 2>&1; sips -r 90 "$a" >/dev/null 2>&1 ;;
     esac
   done 3< "$SCRIPT"

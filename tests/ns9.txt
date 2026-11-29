@@ -1,0 +1,23 @@
+shell am force-stop com.femi.tafel
+shell rm -f /sdcard/Tafel/session.json
+sleep 1
+start TapActivity
+sleep 4
+tap 1120 250
+sleep 2
+tap 480 445
+sleep 2
+start apps.NeuroActivity
+sleep 20
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/ns-learn.png
+swipe 100 200 600 700 1500
+swipe 600 200 150 650 1500
+sleep 2
+tap 906 109
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/ns-synth.png
+tap 1013 109
+sleep 2
+shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/ns-move.png
+tap 1226 109
+sleep 3
