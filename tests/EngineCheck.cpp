@@ -219,6 +219,36 @@ int main()
         CHECK (dist (ei0, eA) < 0.6 * dist (ei0, eB) && r (fi0, fB) > r (fi0, fA), "imprint at 0: the first layer's envelope (%.1f dB from it, %.1f from the other's) on the second's detail (r %.2f vs %.2f)", dist (ei0, eA), dist (ei0, eB), r (fi0, fB), r (fi0, fA));
         CHECK (dist (ei1, eB) < 0.6 * dist (ei1, eA) && r (fi1, fA) > r (fi1, fB), "imprint at 1: the reverse: the second's envelope (%.1f dB from it, %.1f from the other's) on the first's detail (r %.2f vs %.2f)", dist (ei1, eB), dist (ei1, eA), r (fi1, fA), r (fi1, fB));
         CHECK (std::abs (db (i0) - db (B)) < 3 && std::abs (db (i1) - db (A)) < 3, "imprint keeps the level (%.1f / %.1f dB)", db (i0), db (i1));
+        // four layers, each a tone of its own (300, 700, 1500, 3100 Hz): every one is in the merge; at 0.5 about equally
+        {
+            const float hz[4] = { 300, 700, 1500, 3100 };
+            auto tones = [&] (float morph, double* lvl)
+            {
+                float ww[4]; float s = 0; const float pos = morph * 3, sg = 2.4f, den = 2 * sg * sg;
+                for (int j = 0; j < 4; ++j) { const float d = j - pos; ww[j] = std::exp (-d * d / den); s += ww[j]; } for (auto& v : ww) v /= s;
+                SpectralCombiner sc; sc.prepare(); std::vector<float> y;
+                for (int i = 0; i < 48000; ++i) { float x[4]; for (int l = 0; l < 4; ++l) x[l] = 0.25f * std::sin (kTwoPi * hz[l] * i / sr); const float o = sc.process (x, ww, 0); if (i > 4096) y.push_back (o); }
+                for (int l = 0; l < 4; ++l) { double re = 0, im = 0; for (size_t i = 0; i < y.size(); ++i) { const double ph = kTwoPi * hz[l] * (i + 4097) / sr; re += y[i] * std::cos (ph); im += y[i] * std::sin (ph); }
+                                              lvl[l] = 20 * std::log10 (2 * std::sqrt (re * re + im * im) / y.size() + 1e-12); }
+            };
+            double a5[4], a0[4]; tones (0.5f, a5); tones (0.0f, a0);
+            const double lo5 = *std::min_element (a5, a5 + 4), hi5 = *std::max_element (a5, a5 + 4);
+            CHECK (hi5 - lo5 < 5 && a0[3] > a0[0] - 18 && a0[0] > a0[3],
+                   "merge of four layers: all four spectra in it (morph 0.5: %.1f %.1f %.1f %.1f dB; morph 0: %.1f %.1f %.1f %.1f)", a5[0], a5[1], a5[2], a5[3], a0[0], a0[1], a0[2], a0[3]);
+        }
+        // the layer rows show who takes part: merge at morph 0 (the first full, the second blended in), imprint (both)
+        {
+            auto shownAt = [&] (int comb, float morph, float out[2])
+            {
+                auto s = std::make_unique<Synth>(); s->prepare (sr, hop, &cc); s->layers = {};
+                s->layers[0] = { mA, true, 1.0f, 0.0f, 0.5f }; s->layers[1] = { mB, true, 1.0f, 0.0f, 0.5f };
+                std::vector<float> L (hop), R (hop); s->setControl (makeControl (220, false, -18, 0));
+                s->render (L.data(), R.data(), hop, (Combine) comb, morph); out[0] = s->lastW[0]; out[1] = s->lastW[1];
+            };
+            float mg0[2], mg5[2], im0[2]; shownAt (2, 0, mg0); shownAt (2, 0.5f, mg5); shownAt (3, 0, im0);
+            CHECK (mg0[0] > 0.99f && mg0[1] > 0.4f && mg0[1] < 0.95f && mg5[0] > 0.99f && mg5[1] > 0.99f && im0[0] > 0.99f && im0[1] > 0.99f,
+                   "the layer rows show who takes part: merge at 0 %.2f / %.2f, at 0.5 %.2f / %.2f; imprint %.2f / %.2f", mg0[0], mg0[1], mg5[0], mg5[1], im0[0], im0[1]);
+        }
     }
     // ---- every engine through every combine mode: with the harmonic engine both ways round, and the newer engines
     // with each other: finite, at the layers' level, no clicks the layers do not have, peaks bounded

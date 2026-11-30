@@ -820,7 +820,8 @@ int main (int argc, char** argv)
                 const auto f = dir.getChildFile ("p" + juce::String (pg) + "-" + juce::String (w) + "x" + juce::String (h) + ".png");
                 const bool r = ns::Editor::snapshot (*proc, pg, f, -1, w, h);
                 const auto img = juce::ImageFileFormat::loadFrom (f);
-                ok = ok && r && img.getWidth() == w && img.getHeight() == h;
+                const int sc = juce::roundToInt (ns::Editor::shotScale());
+                ok = ok && r && img.getWidth() == w * sc && img.getHeight() == h * sc;
                 if (! r) got << " page " << pg << " at " << w << "x" << h;
             }
         proc->editorW = 1280; proc->editorH = 800;

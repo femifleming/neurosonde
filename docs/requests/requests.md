@@ -228,3 +228,6 @@ Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how lon
 
 68. "test all features while your at is, epoctacualy radio stuff, cutting out, connections, etc."
     → A live soak test (listening, station changes, a retune storm, match mode with four receivers, the weather radio). It found the radio cutting out when the internet stalled longer than its 0.3 s buffer: the buffer now grows after a dropout and fades out instead of cutting.
+
+69. "should i see all level indicators on when merge is on and morph is in hand mode?" / "i still dont hear merge or inprint working correctly either, i dont hear the combination of the spcetra of all 4 layers"
+    → Merge now builds one spectrum from every live layer (a power mean: shared content reinforced, each layer's own kept), the morph only tilting the balance; imprint puts the first layer's envelope on all the others. The layer rows' bars show every layer that takes part. A four-layer test checks all four spectra are in the merge.

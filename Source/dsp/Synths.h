@@ -1285,7 +1285,8 @@ struct SpectralCombiner
         }
     }
     /** push one sample per layer; returns the combined sample (latency N). weights: per-layer, sum to 1.
-        mode 0 = merge (weighted log-magnitude, phase of the strongest; each frame keeps the layers' weighted energy),
+        mode 0 = merge (a weighted power mean of the magnitudes, p = 1/2, phase of the strongest; each frame keeps the layers'
+        weighted energy),
         1 = imprint (layer 0's envelope on the others), 2 = two-way imprint of layers 0 and 1: w[0] puts 0's envelope on 1,
         w[1] puts 1's envelope on 0 */
     float process (const float* x, const float* w, int mode)
@@ -1306,15 +1307,17 @@ struct SpectralCombiner
             {
                 for (int k = 0; k <= N / 2; ++k)
                 {
-                    double lm = 0; float best = -1; std::complex<float> ph (1, 0);
+                    // a power mean (p = 1/2) of the magnitudes: what the layers share is reinforced, and what only one layer
+                    // has is softened but kept (a geometric mean would cancel it: four different engines share little)
+                    double sm = 0; float best = -1; std::complex<float> ph (1, 0);
                     for (int l = 0; l < L; ++l)
                     {
                         if (w[l] <= 0) continue;
                         const float m = std::abs (X[(size_t) l][(size_t) k]);
-                        lm += w[l] * std::log (m + 1e-7f);
+                        sm += w[l] * std::sqrt ((double) m);
                         if (m * w[l] > best) { best = m * w[l]; ph = m > 1e-12f ? X[(size_t) l][(size_t) k] / m : std::complex<float> (1, 0); }
                     }
-                    Y[(size_t) k] = (float) std::exp (lm) * ph;
+                    Y[(size_t) k] = (float) (sm * sm) * ph;
                 }
                 // a geometric mean sinks where the spectra do not overlap: keep the layers' weighted energy
                 double et = 0, eo = 0;
@@ -1333,11 +1336,13 @@ struct SpectralCombiner
             {
                 smoothEnv (X[0], envA);
                 std::fill (Y.begin(), Y.end(), std::complex<float> (0, 0));
+                double ws = 0; for (int l = 1; l < L; ++l) if (w[l] > 0) ws += (double) w[l] * w[l];
+                const float wn = ws > 0 ? (float) (1.0 / std::sqrt (ws)) : 0.0f;   // (several carriers: their power sums to one)
                 for (int l = 1; l < L; ++l)
                 {
                     if (w[l] <= 0) continue;
                     smoothEnv (X[(size_t) l], envB);
-                    imprintInto (X[(size_t) l], envB, envA, X[0], w[l], 2 + l);
+                    imprintInto (X[(size_t) l], envB, envA, X[0], w[l] * wn, 2 + l);
                 }
             }
             fft.inverse (Y.data(), frame.data());
@@ -1368,7 +1373,7 @@ struct Synth
     std::array<Layer, kLayers> layers;
     std::array<std::vector<float>, kLayers> bufL, bufR;
     SpectralCombiner specL, specR;
-    float lastW[kLayers] {};
+    float lastW[kLayers] {}, lastShown[kLayers] {};
     float layerPeak[kLayers] {};       // each layer's peak this block, after its level (the gain page)
     // level matching (gain staging): each engine has its own idea of loud; every layer's loudness is steered to the
     // loudness the network decodes, over about 300 ms, so any engine sits where the input does and follows its
@@ -1449,10 +1454,19 @@ struct Synth
             float rest[kLayers] {}; int idx[kLayers]; int m = 0;
             for (int l = 0; l < kLayers; ++l) if (layerLive (l) && l != first) idx[m++] = l;
             if (m == 1) rest[idx[0]] = 1;
-            else if (m > 1) { const float p = std::clamp (morph, 0.0f, 1.0f) * (m - 1); const int i = std::min (m - 2, (int) p); const float f = p - i; rest[idx[i]] = std::cos (f * 1.5707963f); rest[idx[i + 1]] = std::sin (f * 1.5707963f); }
+            else if (m > 1)
+            {   // the envelope goes onto every other layer; the morph tilts the balance between them (as in merge)
+                const float p = std::clamp (morph, 0.0f, 1.0f) * (m - 1), sg = std::max (0.9f, 0.6f * (float) m), den = 2 * sg * sg;
+                float mx = 0; for (int j = 0; j < m; ++j) { const float d = (float) j - p; rest[idx[j]] = std::exp (-d * d / den); mx = std::max (mx, rest[idx[j]]); }
+                for (int j = 0; j < m; ++j) rest[idx[j]] /= mx;
+            }
             for (int l = 0; l < kLayers; ++l) w[l] = rest[l];
             if (first >= 0) w[first] = 0;
+            float shown[kLayers] {};   // (the layer rows: every layer that takes part; the envelope layer always does)
+            for (int l = 0; l < kLayers; ++l) shown[l] = m == 1 ? (layerLive (l) ? 1.0f : 0.0f) : w[l];
+            if (first >= 0) shown[first] = 1;
             // reorder so the envelope layer is slot 0 of the combiner
+            for (int l = 0; l < kLayers; ++l) lastShown[l] = shown[l];
             for (int i = 0; i < n; ++i)
             {
                 float xl[4] {}, xr[4] {}, ww[4] {};
@@ -1476,12 +1490,16 @@ struct Synth
         }
         else if (mode == Combine::Merge)
         {
-            // every live layer takes part; the morph moves the focus along them (at either end the far layer still
-            // has a fifth of the say, so a merge is always a merge)
+            // every live layer takes part, always; the morph tilts the balance along them (at 0.5 they count about
+            // equally; at an end that layer leads and the farthest still has about a quarter of its say)
             float ww[4] {}; { int live[kLayers]; int nl = 0; for (int l = 0; l < kLayers; ++l) if (layerLive (l)) live[nl++] = l;
               float s = 0; const float pos = std::clamp (morph, 0.0f, 1.0f) * (float) std::max (0, nl - 1);
-              for (int j = 0; j < nl; ++j) { const float d = (float) j - pos; ww[live[j]] = std::exp (-d * d / 0.72f); s += ww[live[j]]; }
-              for (int l = 0; l < kLayers; ++l) ww[l] = s > 0 ? ww[l] / s : 0; }
+              const float sg = std::max (0.9f, 0.6f * (float) nl), den = 2 * sg * sg;
+              for (int j = 0; j < nl; ++j) { const float d = (float) j - pos; ww[live[j]] = std::exp (-d * d / den); s += ww[live[j]]; }
+              for (int l = 0; l < kLayers; ++l) ww[l] = s > 0 ? ww[l] / s : 0;
+              // (the layer rows show how much each layer counts: the leading one full)
+              float mx = 0; for (int l = 0; l < kLayers; ++l) mx = std::max (mx, ww[l]);
+              for (int l = 0; l < kLayers; ++l) w[l] = mx > 0 ? ww[l] / mx : 0; }
             for (int i = 0; i < n; ++i)
             {
                 float xl[4], xr[4];
@@ -1499,7 +1517,7 @@ struct Synth
                 for (int i = 0; i < n; ++i) { outL[i] += bufL[(size_t) l][(size_t) i] * gl; outR[i] += bufR[(size_t) l][(size_t) i] * gr; }
             }
         }
-        for (int l = 0; l < kLayers; ++l) lastW[l] = w[l];
+        for (int l = 0; l < kLayers; ++l) lastW[l] = mode == Combine::Imprint ? lastShown[l] : w[l];
     }
     /** spatial output: each live layer (weighted by stack / morph and its level) into its own stereo pair, so it can be
         placed in space on its own. Merge / imprint make one sound: it goes to the first pair. */

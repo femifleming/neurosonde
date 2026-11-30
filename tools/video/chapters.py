@@ -182,9 +182,22 @@ CHAPTERS = [
                  "scanned, pulsar and swarm; and, new in one point two, shortwave, which plays real radios."),
         dict(shot=S, focus=(14, 296, 262, 84), point="stack, morph, merge, imprint",
              marks=[(118, 304, 150, 18, "combine", "n"), (118, 358, 150, 18, "morph by", "s")],
-             say="The layers combine by stack; by morph; by merge, a spectral log-magnitude interpolation; or by imprint, "
-                 "one layer's envelope pressed onto another. Morph moves by hand, by the network, by the stars, "
-                 "or by an L.F.O."),
+             say="The layers combine in four ways. Stack plays them all at once. Morph crossfades along them. Merge and "
+                 "imprint work on their spectra. Morph moves by hand, by the network, by the stars, or by an L.F.O."),
+        dict(shot=S, focus=(14, 296, 262, 84), point="merge: all four spectra in one sound",
+             marks=[(118, 304, 150, 18, "merge", "n")],
+             say="Merge cuts every live layer into short slices and builds one new spectrum from all of them: what the "
+                 "layers share is reinforced, and what only one layer has is softened but kept, so you hear one fused "
+                 "sound with every layer's colour in it. Every live layer always takes part. The morph only tilts the "
+                 "balance: at the middle they count about equally; at an end that layer leads, and the others stay in it. "
+                 "The small bar on each layer row shows how much it counts."),
+        dict(shot=S, focus=(14, 296, 262, 84), point="imprint: one envelope, another's detail",
+             marks=[(118, 304, 150, 18, "imprint", "n")],
+             say="Imprint takes the overall shape of one layer's spectrum, where it is bright and where it is dark, and "
+                 "presses it onto the fine detail of the others. With two layers the morph turns it round: at zero the "
+                 "first layer's shape on the second, at one the second's on the first. With three or four, the first "
+                 "layer's shape goes onto all the others. Both modes come back at the layers' own level, and they sound "
+                 "most different with engines that sound most different."),
         dict(shot=S, focus=(14, 392, 262, 88), point="dream with, autopilot",
              marks=[(118, 418, 150, 18, "gru / reservoir / both", "n"), (22, 444, 92, 26, "autopilot", "s"),
                     (122, 446, 146, 24, "speed", "s")],
