@@ -24,7 +24,7 @@ namespace tf
 Clock& EngineApi::clock() { return Engine::get().clock; }
 float EngineApi::follow() { return Engine::get().follow.load(std::memory_order_relaxed); }
 float EngineApi::followOnset() { return Engine::get().followOnset.load(std::memory_order_relaxed); }
-float EngineApi::quality() { return Engine::get().quality.load(std::memory_order_relaxed); }
+float EngineApi::quality() { Engine& e = Engine::get(); return std::min(e.quality.load(std::memory_order_relaxed), e.mprm[MP_QCAP].load(std::memory_order_relaxed)); }
 void EngineApi::sendNote(int to, int type, int tag, float pitch, float vel, float z) { Engine::get().sendNoteNow(to, type, tag, pitch, vel, z); }
 const float* EngineApi::tapHistory(int& size, int& writePos)
 {
@@ -62,6 +62,7 @@ static const float kMasterDefaults[MP_COUNT] = {
     1.0f,   // tap auto monitor
     2.0f,   // audio threads (1 or 2 cores)
     1.0f,   // overload guard on
+    0.75f,  // quality cap: 0.75 balanced (lighter apps, more at once), 1 full
 };
 
 Engine::Engine()

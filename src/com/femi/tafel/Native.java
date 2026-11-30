@@ -15,7 +15,7 @@ public final class Native {
     // master params (tf::MasterParam)
     public static final int MP_VOLUME = 0, MP_QUELL_ON = 1, MP_QUELL_DEPTH = 2, MP_QUELL_DETAIL = 3, MP_QUELL_ATTACK = 4,
             MP_QUELL_RELEASE = 5, MP_QUELL_MIX = 6, MP_QUELL_MAXCUT = 7, MP_GLUE_ON = 8, MP_GLUE = 9, MP_TILT = 10,
-            MP_LIMIT_ON = 11, MP_CEILING = 12, MP_BPM = 13, MP_SWING = 14, MP_TAP_GAIN = 15, MP_TAP_MONITOR = 16, MP_TAP_AUTO = 17, MP_THREADS = 18, MP_GUARD = 19;
+            MP_LIMIT_ON = 11, MP_CEILING = 12, MP_BPM = 13, MP_SWING = 14, MP_TAP_GAIN = 15, MP_TAP_MONITOR = 16, MP_TAP_AUTO = 17, MP_THREADS = 18, MP_GUARD = 19, MP_QCAP = 20;
     // master state (tf::MasterState)
     public static final int MS_CPU = 0, MS_PEAK_L = 1, MS_PEAK_R = 2, MS_QUELL_RED = 3, MS_GLUE_GR = 4, MS_LIMIT_GR = 5,
             MS_TAP_FILL = 6, MS_TAP_PEAK = 7, MS_UNDERRUNS = 8, MS_REC_SECONDS = 9, MS_BEAT = 10, MS_TAP_RATE = 11,

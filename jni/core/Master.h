@@ -13,7 +13,7 @@ namespace tf
 {
 struct QuellLite
 {
-    static constexpr int N = 1024, H = 256, B = N / 2 + 1;
+    static constexpr int N = 1024, H = 512, B = N / 2 + 1; // 50% overlap: half the work of 4x, sqrt-Hann still sums flat
     RealFFT fft;
     float win[N];
     float inRing[2][N] = {}, outAcc[2][N * 2] = {};
@@ -110,13 +110,13 @@ struct QuellLite
             for (int k = k0; k <= std::min(B - 1, k1); ++k) m = std::max(m, std::min(maxCut, red[k]) * mix);
             meterBand[b] = m;
         }
-        // synthesis: gain * spectrum, inverse, sqrt-Hann, overlap-add (sqrt-hann^2 at 4x overlap sums to 2)
+        // synthesis: gain * spectrum, inverse, sqrt-Hann, overlap-add (sqrt-hann^2 at 2x overlap sums to 1)
         for (int c = 0; c < 2; ++c)
         {
             float* s = spec[c];
             for (int k = 0; k < B; ++k) { s[2 * k] *= gain[k]; s[2 * k + 1] *= gain[k]; }
             fft.inverse(s, frame);
-            for (int i = 0; i < N; ++i) outAcc[c][(accPos + i) & (2 * N - 1)] += frame[i] * win[i] * 0.5f;
+            for (int i = 0; i < N; ++i) outAcc[c][(accPos + i) & (2 * N - 1)] += frame[i] * win[i];
         }
     }
 

@@ -24,6 +24,13 @@ public class SystemActivity extends BaseActivity {
         cores.title = "audio cores";
         g.add(cores, 15, 11, 9, 2);
         g.add(Btn.toggle(this, Param.of(Native.MASTER, "guard"), "overload guard (lowers quality, then stops the hungriest app)"), 15, 13, 9, 1);
+        final Param qc = Param.of(Native.MASTER, "qcap");
+        Seg q = new Seg(this, "quality · balanced fits more apps at once", new String[] { "light", "balanced", "full" }, new Seg.Pick() {
+            public void pick(int i) { qc.set(i == 0 ? 0.5f : (i == 1 ? 0.75f : 1f)); }
+        });
+        float qv = qc.get();
+        q.index = qv < 0.6f ? 0 : (qv < 0.9f ? 1 : 2);
+        g.add(q, 0, 14, 15, 2);
         g.add(Btn.action(this, "free memory", new Runnable() { public void run() { Native.gc(); System.gc(); toast("freed"); } }), 15, 14, 4, 2);
         g.add(Btn.action(this, "setup", new Runnable() { public void run() { startActivity(new android.content.Intent(SystemActivity.this, SetupActivity.class)); } }), 20, 14, 4, 2);
     }
