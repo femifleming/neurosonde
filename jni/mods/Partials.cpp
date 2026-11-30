@@ -33,7 +33,7 @@ enum
     VELSENS, NGLOBAL,
     HA = 64, HB = 112, HC = 160, NPARAMS = 184
 };
-constexpr int NBAR = 48, NCURVE = 24, MAXH = 128, MAXU = 5, MAXV = 8, CB = 128, RSH = 96;
+constexpr int NBAR = 48, NCURVE = 24, MAXH = 128, MAXU = 5, MAXV = 8, CB = 256, RSH = 96;
 
 // sin and cos of w in [0, pi] (a phasor increment): Taylor to x^11 after folding into [0, pi/2], ~1e-7
 inline void sinCos(float w, float& sn, float& cs)
@@ -58,6 +58,9 @@ struct Tabs
     }
 };
 static const Tabs gT;
+// start phases for new voices (built at load time, never on the audio thread)
+struct PhaseTab { float c[1024], s[1024]; PhaseTab() { for (int i = 0; i < 1024; ++i) { c[i] = std::cos(6.2831853f * i / 1024.0f); s[i] = std::sin(6.2831853f * i / 1024.0f); } } };
+static const PhaseTab gPhase;
 
 // bar i (0..47) -> harmonic number: 1..32 exact, then 16 log bands up to 128
 inline float barHarm(int i) { return i < 32 ? (float)(i + 1) : 32.0f * std::pow(4.0f, (float)(i - 31) / 16.0f); }
@@ -165,6 +168,18 @@ static void buildSpecs()
     }
 }
 
+// 2^x to ~1e-6 relative (polynomial on the fraction, exponent from the bits): the per-partial shapes run it a lot
+inline float fexp2(float x)
+{
+    x = clampf(x, -60.0f, 60.0f);
+    const float fi = std::floor(x), f = x - fi;
+    const float p = 1.0f + f * (0.6931472f + f * (0.2402265f + f * (0.0555041f + f * (0.0096181f + f * 0.0013334f))));
+    union { float f; int32_t i; } u;
+    u.i = ((int32_t)fi + 127) << 23;
+    return p * u.f;
+}
+inline float fexp(float x) { return fexp2(x * 1.4426950f); }
+
 // ---- the original's filter and resonance shapes (Engine.h filterShape / resShape)
 inline float filterShape(int type, float d, const float* custom)
 {
@@ -172,19 +187,19 @@ inline float filterShape(int type, float d, const float* custom)
     switch (type)
     {
         case 0: return d < 0 ? 1.0f : std::max(0.0f, 1.0f - d);
-        case 1: return 1.0f / std::sqrt(1.0f + std::exp2(4.0f * d));
-        case 2: return 1.0f / std::sqrt(1.0f + std::exp2(8.0f * d));
-        case 3: return 1.0f / std::sqrt(1.0f + std::exp2(2.0f * d));
+        case 1: return 1.0f / std::sqrt(1.0f + fexp2(4.0f * d));
+        case 2: return 1.0f / std::sqrt(1.0f + fexp2(8.0f * d));
+        case 3: return 1.0f / std::sqrt(1.0f + fexp2(2.0f * d));
         case 4: return d > 0 ? 1.0f : std::max(0.0f, 1.0f + d);
-        case 5: return 1.0f / std::sqrt(1.0f + std::exp2(-4.0f * d));
-        case 6: return 1.0f / std::sqrt(1.0f + std::exp2(-8.0f * d));
-        case 7: return 1.0f / std::sqrt(1.0f + std::exp2(-2.0f * d));
+        case 5: return 1.0f / std::sqrt(1.0f + fexp2(-4.0f * d));
+        case 6: return 1.0f / std::sqrt(1.0f + fexp2(-8.0f * d));
+        case 7: return 1.0f / std::sqrt(1.0f + fexp2(-2.0f * d));
         case 8: return std::max(0.0f, 1.0f - ad);
-        case 9: { const float q = std::exp2(d) - std::exp2(-d); return 1.0f / std::sqrt(1.0f + 1.5f * q * q); }
+        case 9: { const float q = fexp2(d) - fexp2(-d); return 1.0f / std::sqrt(1.0f + 1.5f * q * q); }
         case 10: return ad < 1.0f ? 1.0f : std::max(0.0f, 2.0f - ad);
         case 11: return 0.15f + 0.85f * std::max(0.0f, 1.0f - ad);
         case 12: return 1.0f - std::max(0.0f, 1.0f - ad);
-        case 13: return 1.0f - std::exp(-8.0f * d * d);
+        case 13: return 1.0f - fexp(-8.0f * d * d);
         case 14: return 0.5f + 0.5f * std::cos(kPi * d);
         case 15: return (0.5f + 0.5f * std::cos(kPi * d)) * std::max(0.0f, 1.0f - ad * 0.25f);
         case 16: { const float c = std::cos(1.5707963f * clampf(d, -1, 1)); return c * c * c * c; }
@@ -202,16 +217,16 @@ inline float resShape(int type, float d, Rng& r)
     const float ad = std::fabs(d);
     switch (type)
     {
-        case 0: return std::exp(-8.0f * d * d);
+        case 0: return fexp(-8.0f * d * d);
         case 1: { const float t = std::max(0.0f, 1.0f - ad); return t * std::sqrt(t); }
-        case 2: return (ad < 1.0f ? 0.4f : 0.4f * std::max(0.0f, 1.5f - ad) * 2.0f) + 0.6f * std::exp(-14.0f * d * d);
+        case 2: return (ad < 1.0f ? 0.4f : 0.4f * std::max(0.0f, 1.5f - ad) * 2.0f) + 0.6f * fexp(-14.0f * d * d);
         case 3: return 0.45f * std::max(0.0f, 1.0f - ad * 0.4f) + 0.55f * std::max(0.0f, 1.0f - ad * 2.0f);
         case 4: return 1.0f / (1.0f + d * d);
         case 5: return std::max(0.0f, 1.0f - std::fabs(ad - 0.9f) * 1.6f);
-        case 6: return std::exp(-5.0f * (ad - 1.0f) * (ad - 1.0f)) - 0.18f * std::exp(-5.0f * d * d);
-        case 7: return std::exp(-24.0f * (ad - 0.6f) * (ad - 0.6f)) - 0.2f * std::exp(-30.0f * d * d);
-        case 8: return std::exp(-2.0f * d * d) * 2.0f * r.uni();
-        default: return std::exp(-(d < 0 ? 2.0f : 6.0f) * d * d) - (d > 0 ? 0.16f * std::exp(-2.0f * (d - 1.3f) * (d - 1.3f)) : 0.0f);
+        case 6: return fexp(-5.0f * (ad - 1.0f) * (ad - 1.0f)) - 0.18f * fexp(-5.0f * d * d);
+        case 7: return fexp(-24.0f * (ad - 0.6f) * (ad - 0.6f)) - 0.2f * fexp(-30.0f * d * d);
+        case 8: return fexp(-2.0f * d * d) * 2.0f * r.uni();
+        default: return fexp(-(d < 0 ? 2.0f : 6.0f) * d * d) - (d > 0 ? 0.16f * fexp(-2.0f * (d - 1.3f) * (d - 1.3f)) : 0.0f);
     }
 }
 
@@ -311,6 +326,21 @@ public:
                 break;
             default: break;
         }
+    }
+
+    // switched on: page in the voices, delay lines and room here (UI thread), not in the first audio block
+    void warm() override
+    {
+        for (Voice* v : voices) if (v) touch(v, sizeof(Voice));
+        touch(dlL.buf.data(), dlL.buf.size() * sizeof(float));
+        touch(dlR.buf.data(), dlR.buf.size() * sizeof(float));
+        touch(chL.buf.data(), chL.buf.size() * sizeof(float));
+        touch(chR.buf.data(), chR.buf.size() * sizeof(float));
+        for (auto& d : verb.d) touch(d.buf.data(), d.buf.size() * sizeof(float));
+        touch(verb.pre.buf.data(), verb.pre.buf.size() * sizeof(float));
+        touch(peaks, sizeof(peaks));
+        touch(sono, sizeof(sono));
+        touch(this, sizeof(*this));
     }
 
     SampleBuf* adoptSample(int slot, SampleBuf* s) override
@@ -442,11 +472,13 @@ private:
 
     void seedPhases(Voice* v)
     {
+        // a note-on runs on the audio thread: start phases come from a table (was 1280 cos/sin per new voice)
+        const PhaseTab& tab = gPhase;
         const float pr = P(PHRAND);
         for (int k = 0; k < MAXH * MAXU; ++k)
         {
-            const float ph = kTwoPi * (0.25f + pr * v->rng.uni());
-            v->re[k] = std::cos(ph); v->im[k] = std::sin(ph);
+            const int idx = (int)((0.25f + pr * v->rng.uni()) * 1024.0f) & 1023;
+            v->re[k] = tab.c[idx]; v->im[k] = tab.s[idx];
             v->aL[k] = v->aR[k] = v->dL[k] = v->dR[k] = 0;
         }
         v->subRe = 1; v->subIm = 0; v->subA = 0;
@@ -605,7 +637,7 @@ private:
                 case 4: x = A + (std::min(A, B) - A) * morph; break;
                 default: x = A + (B - A) * morph; break;
             }
-            if (tilt != 0.0f) x *= std::exp2(tilt * gT.log2n[n]);
+            if (tilt != 0.0f) x *= fexp2(tilt * gT.log2n[n]);
             if (n > 1)
             {
                 if (oe > 0 && (n & 1) == 0) x *= 1.0f - oe;
@@ -645,9 +677,9 @@ private:
             for (int n = 1; n <= Kuse; ++n) tmp[n] = a[n] * rat[n];
             float y = tmp[1];
             up[1] = y;
-            for (int n = 2; n <= Kuse; ++n) { y = std::max(tmp[n], y * std::exp2(ru * (lf[n] - lf[n - 1]))); up[n] = y; }
+            for (int n = 2; n <= Kuse; ++n) { y = std::max(tmp[n], y * fexp2(ru * (lf[n] - lf[n - 1]))); up[n] = y; }
             y = up[Kuse];
-            for (int n = Kuse - 1; n >= 1; --n) { y = std::max(up[n], y * std::exp2(rd * (lf[n + 1] - lf[n]))); up[n] = y; }
+            for (int n = Kuse - 1; n >= 1; --n) { y = std::max(up[n], y * fexp2(rd * (lf[n + 1] - lf[n]))); up[n] = y; }
             for (int n = 1; n <= Kuse; ++n) a[n] = std::max(tmp[n], up[n]) / rat[n];
         }
         const float ba = P(BLURA), bd = P(BLURD);
@@ -666,7 +698,7 @@ private:
         if (pl > 1e-3f)
         {
             const float tau0 = 0.03f + 3.0f * (1.0f - pl) * (1.0f - pl);
-            for (int n = 2; n <= Kuse; ++n) a[n] *= std::exp(-v->age * (1.0f + (float)(n - 1) * 0.35f) / tau0);
+            for (int n = 2; n <= Kuse; ++n) a[n] *= fexp(-v->age * (1.0f + (float)(n - 1) * 0.35f) / tau0);
         }
         // filter
         {
@@ -728,7 +760,9 @@ private:
             const float fu = f0 * std::exp2(cents / 1200.0f);
             const float pan = U > 1 ? clampf(uoff[u] * wid, -1, 1) : 0.0f;
             const float gl = std::sqrt(0.5f * (1.0f - pan)) * 1.4142f, gr = std::sqrt(0.5f * (1.0f + pan)) * 1.4142f;
-            for (int n = 1; n <= MAXH; ++n)
+            // partials above both this block's range and what was sounding in this copy need no work
+            const int nTop = std::min(MAXH, std::max(Kuse, v->nOsc - u * MAXH));
+            for (int n = 1; n <= nTop; ++n)
             {
                 const int k = u * MAXH + (n - 1);
                 float tgt = 0.0f;
@@ -748,13 +782,19 @@ private:
                 if (n > Kuse && v->aL[k] == 0.0f && v->aR[k] == 0.0f) { v->c[k] = 1; v->s[k] = 0; }
             }
         }
-        // clear unison copies no longer used
-        for (int u = U; u < MAXU; ++u)
+        // clear unison copies no longer used (only those that were sounding)
+        const int prevTop = v->nOsc;
+        for (int u = U; u < MAXU && u * MAXH < prevTop; ++u)
             for (int n = 0; n < MAXH; ++n) { const int k = u * MAXH + n; v->dL[k] = -v->aL[k] * inv; v->dR[k] = -v->aR[k] * inv; }
-        v->nOsc = std::max(v->nOsc, U * MAXH);
-        // trim the bank to what is sounding
-        int top = 0;
-        for (int k = 0; k < MAXU * MAXH; ++k) if (v->aL[k] != 0.0f || v->aR[k] != 0.0f || v->dL[k] != 0.0f || v->dR[k] != 0.0f) top = k + 1;
+        // trim the bank to what is sounding: scan down from the larger of the old top and this block's range
+        int top = std::max(prevTop, (U - 1) * MAXH + Kuse);
+        top = std::min(top, MAXU * MAXH);
+        while (top > 0)
+        {
+            const int k = top - 1;
+            if (v->aL[k] != 0.0f || v->aR[k] != 0.0f || v->dL[k] != 0.0f || v->dR[k] != 0.0f) break;
+            --top;
+        }
         v->nOsc = top;
         // sub octave
         sinCos(kTwoPi * f0 * 0.5f / kSR, v->subS, v->subC);
@@ -784,19 +824,61 @@ private:
             const float* __restrict dR = v->dR;
             float sr = v->subRe, si = v->subIm;
             const float sa = v->subA;
+            typedef float v4 __attribute__((vector_size(16)));
+            const int N4 = (N + 3) >> 2;
+            v4* __restrict vre = (v4*)re;
+            v4* __restrict vim = (v4*)im;
+            const v4* __restrict vc = (const v4*)c;
+            const v4* __restrict vs = (const v4*)s;
+            v4* __restrict vaL = (v4*)aL;
+            v4* __restrict vaR = (v4*)aR;
+            const v4* __restrict vdL = (const v4*)dL;
+            const v4* __restrict vdR = (const v4*)dR;
+            // one unison copy (the default): left and right gains are equal, so ramp and sum once
+            const bool mono = N <= MAXH && P(UNI) < 1.5f;
+            if (mono)
+            {
+                for (int i = 0; i < m; ++i)
+                {
+                    v4 acc = { 0, 0, 0, 0 };
+                    for (int k = 0; k < N4; ++k)
+                    {
+                        const v4 r = vre[k] * vc[k] - vim[k] * vs[k];
+                        vim[k] = vre[k] * vs[k] + vim[k] * vc[k];
+                        vre[k] = r;
+                        acc += r * vaL[k];
+                        vaL[k] += vdL[k];
+                    }
+                    float sum = acc[0] + acc[1] + acc[2] + acc[3];
+                    if (sa > 0)
+                    {
+                        const float r = sr * v->subC - si * v->subS;
+                        si = sr * v->subS + si * v->subC;
+                        sr = r;
+                        sum += r * sa;
+                    }
+                    L[i] += sum;
+                    R[i] += sum;
+                }
+                std::memcpy(aR, aL, sizeof(float) * (size_t)N4 * 4);   // keep the right side in step
+                const float mm = 1.5f - 0.5f * (sr * sr + si * si);
+                v->subRe = sr * mm; v->subIm = si * mm;
+                continue;
+            }
             for (int i = 0; i < m; ++i)
             {
-                float sumL = 0, sumR = 0;
-                for (int k = 0; k < N; ++k)
+                v4 accL = { 0, 0, 0, 0 }, accR = { 0, 0, 0, 0 };
+                for (int k = 0; k < N4; ++k)
                 {
-                    const float r = re[k] * c[k] - im[k] * s[k];
-                    im[k] = re[k] * s[k] + im[k] * c[k];
-                    re[k] = r;
-                    sumL += r * aL[k];
-                    sumR += r * aR[k];
-                    aL[k] += dL[k];
-                    aR[k] += dR[k];
+                    const v4 r = vre[k] * vc[k] - vim[k] * vs[k];
+                    vim[k] = vre[k] * vs[k] + vim[k] * vc[k];
+                    vre[k] = r;
+                    accL += r * vaL[k];
+                    accR += r * vaR[k];
+                    vaL[k] += vdL[k];
+                    vaR[k] += vdR[k];
                 }
+                float sumL = accL[0] + accL[1] + accL[2] + accL[3], sumR = accR[0] + accR[1] + accR[2] + accR[3];
                 if (sa > 0)
                 {
                     const float r = sr * v->subC - si * v->subS;
@@ -813,6 +895,14 @@ private:
     }
 
     // ------------------------------------------------------------ fx
+    static inline float tapLin(const Delay& d, float dl)
+    {
+        const float rp = (float)d.w - dl;
+        const int i = (int)std::floor(rp);
+        const float f = rp - (float)i;
+        const float a = d.buf[i & d.mask], b = d.buf[(i + 1) & d.mask];
+        return a + (b - a) * f;
+    }
     void fx(float* L, float* R, int n)
     {
         const float drive = P(DRIVE), ch = P(CHORUS), dm = P(DLMIX), rv = P(RVMIX);
@@ -832,7 +922,7 @@ private:
                 if (chPh > 1) chPh -= 1;
                 chL.push(l); chR.push(r);
                 const float m1 = 300.0f + 120.0f * sin01(chPh), m2 = 340.0f + 120.0f * sin01(chPh + 0.33f);
-                const float cl = chL.tap(m1), cr = chR.tap(m2);
+                const float cl = tapLin(chL, m1), cr = tapLin(chR, m2);
                 l = l * (1.0f - ch * 0.4f) + cr * ch * 0.6f;
                 r = r * (1.0f - ch * 0.4f) + cl * ch * 0.6f;
             }

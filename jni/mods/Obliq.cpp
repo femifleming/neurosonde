@@ -40,6 +40,7 @@ enum
     PIN0 = 126, NPINS = 20, NPARAMS = PIN0 + NPINS * 3
 };
 constexpr int MAXV = 16, CB = 64, NSRC = 20, NDST = 37, OMAXP = 64;
+constexpr float kMakeup = 2.0f;   // output make-up gain (a default note peaks ~0.35, like the other instruments)
 
 static ParamSpec gSpecs[NPARAMS];
 static char gPinNames[NPINS * 3][8], gPinLabels[NPINS * 3][16];
@@ -53,14 +54,14 @@ static void buildSpecs()
     if (built) return;
     built = true;
     auto S = [](int i, const char* n, const char* l, float mn, float mx, float d, int c, const char* u) { gSpecs[i] = { n, mn, mx, d, c, u, l }; };
-    S(VOLUME, "volume", "output", 0, 12, 3, LIN, "");
+    S(VOLUME, "volume", "output", 0, 12, 6.6f, LIN, ""); // was 3: the init patch (1 unison, no bed) needs the extra level; presets keep theirs
     S(VCO, "VCO", "pitch", -24, 24, 0, LIN, "st");
     S(OCTAVE, "octave", "octave", -2, 2, 0, INT, "");
     S(WAVEFORM, "waveform", "wave", 1, 4, 3, INT, "");
     S(PW, "pw", "pulse width", 0.01f, 0.99f, 0.5f, LIN, "");
     S(DETUNE, "detune", "detune", 0, 1, 0.18f, LIN, "");
     S(VIB, "vib", "vibrato", 0, 1, 0, LIN, "");
-    S(UNI, "uni", "unison", 1, 7, 3, INT, "");
+    S(UNI, "uni", "unison", 1, 7, 1, INT, ""); // was 3: one copy by default (presets set their own)
     S(DRIFT, "drift", "drift", 0, 1, 0.3f, LIN, "");
     S(SPREAD, "spread", "spread", 0, 1, 0.6f, LIN, "");
     S(SUB, "sub", "sub", 0, 1, 0, LIN, "");
@@ -269,9 +270,49 @@ struct OFilt
     float ic1 = 0, ic2 = 0;
     std::vector<float> dl;
     int mask = 0, pos = 0;
-    void init() { dl.assign(4096, 0.0f); mask = 4095; pos = 0; }
+    void init() { dl.assign(2048, 0.0f); mask = 2047; pos = 0; }  // 44100 / 25 Hz = 1764 samples max
     void clear() { ic1 = ic2 = 0; std::fill(dl.begin(), dl.end(), 0.0f); }
     // g, k: precomputed SVF coefficients; mode 0..4; res 0..1; gain 0..1; delay = sr / fc
+    // the same filter with its coefficients worked out once per block (a1..a3 ramped by the caller, k and the
+    // output normaliser per block): no divisions per sample
+    inline float tickc(float x, float a1, float a2, float a3, float k, float norm, float res, float mode, float gain, float delay)
+    {
+        if (gain <= 0.5f) x *= gain * 2.0f;
+        else
+        {
+            const float d = (gain - 0.5f) * 2.0f;
+            const float soft = tanhFast(x * (1.0f + d * 5.0f));
+            const float hard = clampf(x * (1.0f + d * 10.0f), -0.8f, 0.8f) * 1.25f;
+            const float h = d * d * d;
+            x = soft * (1.0f - h) + hard * h;
+        }
+        const float v3 = x - ic2;
+        const float v1 = a1 * ic1 + a2 * v3;
+        const float v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2.0f * v1 - ic1;
+        ic2 = 2.0f * v2 - ic2;
+        const float lp = v2, bp = v1 * k, hp = x - k * v1 - v2, notch = lp + hp;
+        float y;
+        if (mode < 1.0f) y = lp + (bp - lp) * mode;
+        else if (mode < 2.0f) y = bp + (hp - bp) * (mode - 1.0f);
+        else if (mode < 3.0f) y = hp + (notch - hp) * (mode - 2.0f);
+        else
+        {
+            const float fb = (res < 0.5f ? res * 2.0f : -(res - 0.5f) * 2.0f) * 0.96f;
+            float rp = (float)pos - delay;
+            while (rp < 0) rp += (float)(mask + 1);
+            const int i0 = (int)rp;
+            const float fr = rp - (float)i0;
+            const float d0 = dl[i0 & mask], d1 = dl[(i0 + 1) & mask];
+            const float del = d0 + (d1 - d0) * fr;
+            dl[pos & mask] = x + fb * del;
+            const float comb = del * (1.0f - std::fabs(fb) * 0.6f);
+            y = notch + (comb - notch) * (mode - 3.0f);
+        }
+        if (mode < 3.0f) dl[pos & mask] = x;
+        pos = (pos + 1) & mask;
+        return y * norm;
+    }
     inline float tick(float x, float g, float res, float mode, float gain, float delay)
     {
         if (gain <= 0.5f) x *= gain * 2.0f;
@@ -339,9 +380,9 @@ struct Pink
         return o * 0.11f;
     }
 };
-struct BPF { Svf s; inline float tick(float x, float f, float rq) { s.set(f, 1.0f / std::max(0.01f, rq)); float b, h; s.tick(x, b, h); return b * s.k; } };
-struct LPF1 { Svf s; inline float tick(float x, float f) { s.set(f, 0.7071f); return s.lp(x); } };
-struct HPF1 { Svf s; inline float tick(float x, float f) { s.set(f, 0.7071f); return s.hp(x); } };
+struct BPF { Svf s; float lf = -1, lq = -1; inline float tick(float x, float f, float rq) { const float q = 1.0f / std::max(0.01f, rq); if (std::fabs(f - lf) > lf * 0.003f || q != lq) { s.set(f, q); lf = f; lq = q; } float b, h; s.tick(x, b, h); return b * s.k; } };
+struct LPF1 { Svf s; float lf = -1; inline float tick(float x, float f) { if (std::fabs(f - lf) > lf * 0.003f) { s.set(f, 0.7071f); lf = f; } return s.lp(x); } };
+struct HPF1 { Svf s; float lf = -1; inline float tick(float x, float f) { if (std::fabs(f - lf) > lf * 0.003f) { s.set(f, 0.7071f); lf = f; } return s.hp(x); } };
 // a triggered envelope through breakpoints (levels, times, curve)
 struct BEnv
 {
@@ -630,6 +671,8 @@ struct Voice
     OFilt fA[2], fB[2];
     // block controls (current and target for ramps)
     float amp0 = 0, gA0 = 0.1f, gB0 = 0.1f;
+    float cA[3] = {}, cB[3] = {};   // a1..a3 at the end of the last block (filters A, B)
+    float serL = 0, serR = 0, serAL = 0, serAR = 0; // pipelined series stage (vector path)
     float k[56];
     Rng rng;
 };
@@ -677,6 +720,24 @@ public:
             case EV_TOUCH: break;
             default: break;
         }
+    }
+
+    // switched on: page in every voice (filters, combs), the delay, chorus and reverb here (UI thread)
+    void warm() override
+    {
+        for (Voice* v : voices)
+        {
+            if (!v) continue;
+            touch(v, sizeof(Voice));
+            touch(v->comb.buf.data(), v->comb.buf.size() * sizeof(float));
+            for (auto& f : v->fA) touch(f.dl.data(), f.dl.size() * sizeof(float));
+            for (auto& f : v->fB) touch(f.dl.data(), f.dl.size() * sizeof(float));
+        }
+        touch(dlL.buf.data(), dlL.buf.size() * sizeof(float));
+        touch(dlR.buf.data(), dlR.buf.size() * sizeof(float));
+        for (auto& c : ch) touch(c.buf.data(), c.buf.size() * sizeof(float));
+        for (auto& d : verb.d) touch(d.buf.data(), d.buf.size() * sizeof(float));
+        touch(this, sizeof(*this));
     }
 
     SampleBuf* adoptSample(int slot, SampleBuf* s) override
@@ -750,7 +811,7 @@ private:
     float bedPh = 0, bedA = 0.3f, bedB = 0.5f, bedAt = 0.3f, bedBt = 0.5f;
     // master
     Delay dlL, dlR, ch[3];
-    Freeverb verb;
+    MiniVerb verb;   // the engine's 4-line FDN (was a Freeverb: 16 combs + 8 allpasses a sample)
     float chPh[3] = {}, dlyLP[2] = {}, rvLP[2] = {}, dcX[2] = {}, dcY[2] = {}, limG = 1;
     float dlyTimeS = 0.5f;
     // per-block buses
@@ -809,12 +870,17 @@ private:
         v.hasField = P(FVOICE) > 0.0005f && (int)p(SCENE) == 9 && smp;
         if (!was)
         {
-            for (int i = 0; i < 7; ++i) { v.uph[i] = v.rng.uni(); v.uDrA[i] = v.uDrB[i] = 0; v.uDrPh[i] = v.rng.uni(); }
+            // as the SynthDefs: Saw / Pulse start at phase 0, LFTri / SinOsc at Rand(); the polygon at 0. (Random
+            // phases between the saw and the polygon made one note's level swing several dB from the next.)
+            const int wave = clampi((int)p(WAVEFORM), 1, 4);
+            for (int i = 0; i < 7; ++i) { v.uph[i] = (wave == 2 || wave == 3) ? 0.0f : v.rng.uni(); v.uDrA[i] = v.uDrB[i] = 0; v.uDrPh[i] = v.rng.uni(); }
+            v.pph = v.pop = v.ppr = 0; v.subPh = 0; v.fmC = v.fmM = 0;
             for (int c = 0; c < 5; ++c) for (int q = 0; q < OMAXP; ++q) { v.oPhA[c][q] = v.rng.uni() * kTwoPi; v.oPhB[c][q] = v.rng.uni() * kTwoPi; v.oAmpA[c][q] = v.oAmpB[c][q] = 0; }
             for (float& x : v.oNorm) x = 0;
             v.amp0 = 0;
             v.fph = 0;
             for (auto& f : v.fA) { f.ic1 = f.ic2 = 0; }
+            v.cA[0] = 0;
             for (auto& f : v.fB) { f.ic1 = f.ic2 = 0; }
         }
     }
@@ -1298,39 +1364,136 @@ private:
         const int link = clampi((int)p(LINK), 1, 5);
         const float gA1 = std::tan(kPi * k[0] / kSR), gB1 = std::tan(kPi * k[1] / kSR);
         const float dA = kSR / k[0], dB = kSR / k[1];
+        // coefficients once per block (they were three divisions per filter per sample)
+        auto coef = [](float g, float r, float* c, float& kk) {
+            kk = 1.0f / (0.6f + r * r * 11.0f);
+            c[0] = 1.0f / (1.0f + g * (g + kk)); c[1] = g * c[0]; c[2] = g * c[1];
+        };
+        float cA1[3], cB1[3], kA, kB;
+        coef(gA1, k[4], cA1, kA);
+        coef(gB1, k[5], cB1, kB);
+        if (v.cA[0] == 0.0f) { for (int q = 0; q < 3; ++q) { v.cA[q] = cA1[q]; v.cB[q] = cB1[q]; } }
+        const float nA = 1.0f / (1.0f + k[4] * 1.2f + k[4] * k[4] * 2.5f), nB = 1.0f / (1.0f + k[5] * 1.2f + k[5] * k[5] * 2.5f);
         const float lmix = k[8];
         const float amp1 = k[9];
         const float drive = k[13], dg = 1.0f + drive * 7.0f, dc = 1.0f / (1.0f + drive * 2.5f);
         const float pan = k[10], pl = std::sqrt(1.0f - pan) * 1.414f, pr = std::sqrt(pan) * 1.414f;
         const float sd = k[11], sr = k[12];
         const float inv = 1.0f / (float)m;
+        float da[3], db[3];
+        for (int q = 0; q < 3; ++q) { da[q] = (cA1[q] - v.cA[q]) * inv; db[q] = (cB1[q] - v.cB[q]) * inv; }
+        float a1 = v.cA[0], a2 = v.cA[1], a3 = v.cA[2], b1 = v.cB[0], b2 = v.cB[1], b3 = v.cB[2];
+        // ---- vector path: the four filters (A left, A right, B left, B right) as the lanes of one 4-wide SVF.
+        // Series links (3, 4) are pipelined: stage 2 hears stage 1's previous sample (same response, +1 sample).
+        // Comb modes (>= 3) need the delay lines: they take the scalar path below.
+        const bool serial = link == 3 || link == 4;
+        const float mA2 = link == 4 ? k[2] : k[3];
+        if (k[2] < 3.0f && mA2 < 3.0f)
+        {
+            typedef float v4 __attribute__((vector_size(16)));
+            auto W = [](float md, float* w) { w[0] = w[1] = w[2] = w[3] = 0; if (md < 1) { w[0] = 1 - md; w[1] = md; } else if (md < 2) { w[1] = 2 - md; w[2] = md - 1; } else { w[2] = 3 - md; w[3] = md - 2; } };
+            float wA[4], wB[4];
+            W(k[2], wA);
+            W(mA2, wB);
+            const bool bUsesA = link == 4;
+            const float kB2 = bUsesA ? kA : kB, nB2 = bUsesA ? nA : nB, gnB = bUsesA ? k[6] : k[7];
+            const v4 wl = { wA[0], wA[0], wB[0], wB[0] }, wb = { wA[1], wA[1], wB[1], wB[1] }, wh = { wA[2], wA[2], wB[2], wB[2] }, wn = { wA[3], wA[3], wB[3], wB[3] };
+            const v4 kk = { kA, kA, kB2, kB2 }, nn = { nA, nA, nB2, nB2 };
+            const float gnA = k[6];
+            // gain stage per lane: linear up to noon, then soft into hard clipping (blend weights fixed per block)
+            const float gdA = gnA > 0.5f ? (gnA - 0.5f) * 2.0f : 0.0f, gdB = gnB > 0.5f ? (gnB - 0.5f) * 2.0f : 0.0f;
+            const v4 lin = { gnA <= 0.5f ? gnA * 2.0f : 0.0f, gnA <= 0.5f ? gnA * 2.0f : 0.0f, gnB <= 0.5f ? gnB * 2.0f : 0.0f, gnB <= 0.5f ? gnB * 2.0f : 0.0f };
+            const v4 drvOn = { gnA > 0.5f ? 1.0f : 0.0f, gnA > 0.5f ? 1.0f : 0.0f, gnB > 0.5f ? 1.0f : 0.0f, gnB > 0.5f ? 1.0f : 0.0f };
+            const v4 sGain = { 1 + gdA * 5, 1 + gdA * 5, 1 + gdB * 5, 1 + gdB * 5 }, hGain = { 1 + gdA * 10, 1 + gdA * 10, 1 + gdB * 10, 1 + gdB * 10 };
+            const v4 hW = { gdA * gdA * gdA, gdA * gdA * gdA, gdB * gdB * gdB, gdB * gdB * gdB };
+            const bool anyDrive = gnA > 0.5f || gnB > 0.5f;
+            // coefficient ramps per lane (B lanes take A's in four-pole)
+            const float* b0 = bUsesA ? v.cA : v.cB;
+            const float* b1 = bUsesA ? cA1 : cB1;
+            v4 c1 = { v.cA[0], v.cA[0], b0[0], b0[0] }, c2 = { v.cA[1], v.cA[1], b0[1], b0[1] }, c3 = { v.cA[2], v.cA[2], b0[2], b0[2] };
+            const v4 dc1 = { (cA1[0] - v.cA[0]) * inv, (cA1[0] - v.cA[0]) * inv, (b1[0] - b0[0]) * inv, (b1[0] - b0[0]) * inv };
+            const v4 dc2 = { (cA1[1] - v.cA[1]) * inv, (cA1[1] - v.cA[1]) * inv, (b1[1] - b0[1]) * inv, (b1[1] - b0[1]) * inv };
+            const v4 dc3 = { (cA1[2] - v.cA[2]) * inv, (cA1[2] - v.cA[2]) * inv, (b1[2] - b0[2]) * inv, (b1[2] - b0[2]) * inv };
+            v4 ic1 = { v.fA[0].ic1, v.fA[1].ic1, v.fB[0].ic1, v.fB[1].ic1 }, ic2 = { v.fA[0].ic2, v.fA[1].ic2, v.fB[0].ic2, v.fB[1].ic2 };
+            float s1L = v.serL, s1R = v.serR, aPL = v.serAL, aPR = v.serAR;
+            float pk = 0;
+            for (int i = 0; i < m; ++i)
+            {
+                const float t = (float)(i + 1) * inv;
+                c1 += dc1; c2 += dc2; c3 += dc3;
+                v4 x = { sigL[i], sigR[i], serial ? s1L : sigL[i], serial ? s1R : sigR[i] };
+                v4 xg = x * lin;
+                if (anyDrive)
+                {
+                    const v4 xs = x * sGain, x2 = xs * xs;
+                    v4 soft = xs * (27.0f + x2) / (27.0f + 9.0f * x2);
+                    for (int q = 0; q < 4; ++q) soft[q] = clampf(soft[q], -1.0f, 1.0f);
+                    v4 hard = x * hGain;
+                    for (int q = 0; q < 4; ++q) hard[q] = clampf(hard[q], -0.8f, 0.8f) * 1.25f;
+                    xg += drvOn * (soft * (1.0f - hW) + hard * hW);
+                }
+                const v4 v3 = xg - ic2;
+                const v4 v1 = c1 * ic1 + c2 * v3;
+                const v4 v2 = ic2 + c2 * ic1 + c3 * v3;
+                ic1 = 2.0f * v1 - ic1;
+                ic2 = 2.0f * v2 - ic2;
+                const v4 lp = v2, bp = v1 * kk, hp = xg - kk * v1 - v2;
+                const v4 y = (wl * lp + wb * bp + wh * hp + wn * (lp + hp)) * nn;
+                float yl, yr;
+                if (link == 5) { yl = y[0]; yr = y[3]; }
+                else if (serial)
+                {
+                    // stage 2 (lanes 2,3) is one sample behind: mix it with stage 1's previous sample
+                    yl = aPL + (y[2] - aPL) * lmix; yr = aPR + (y[3] - aPR) * lmix;
+                    aPL = y[0]; aPR = y[1];
+                    s1L = y[0]; s1R = y[1];
+                }
+                else { yl = y[0] + (y[2] - y[0]) * lmix; yr = y[1] + (y[3] - y[1]) * lmix; }
+                const float a = (v.amp0 + (amp1 - v.amp0) * t) * 0.26f;
+                yl = tanhFast(yl * a * dg) * dc * pl;
+                yr = tanhFast(yr * a * dg) * dc * pr;
+                busL[i] += yl; busR[i] += yr;
+                dlyL[i] += yl * sd; dlyR[i] += yr * sd;
+                revL[i] += yl * sr; revR[i] += yr * sr;
+                pk = std::max(pk, std::fabs(yl));
+            }
+            v.fA[0].ic1 = ic1[0]; v.fA[1].ic1 = ic1[1]; v.fB[0].ic1 = ic1[2]; v.fB[1].ic1 = ic1[3];
+            v.fA[0].ic2 = ic2[0]; v.fA[1].ic2 = ic2[1]; v.fB[0].ic2 = ic2[2]; v.fB[1].ic2 = ic2[3];
+            v.serL = s1L; v.serR = s1R; v.serAL = aPL; v.serAR = aPR;
+            v.gA0 = gA1; v.gB0 = gB1; v.amp0 = amp1;
+            for (int q = 0; q < 3; ++q) { v.cA[q] = cA1[q]; v.cB[q] = cB1[q]; }
+            if (!(v.fA[0].ic1 == v.fA[0].ic1) || !(v.fB[0].ic1 == v.fB[0].ic1) || !(v.serL == v.serL)) { for (auto& f : v.fA) f.clear(); for (auto& f : v.fB) f.clear(); v.serL = v.serR = v.serAL = v.serAR = 0; }
+            return;
+        }
         float pk = 0;
         for (int i = 0; i < m; ++i)
         {
             const float t = (float)(i + 1) * inv;
-            const float gA = v.gA0 + (gA1 - v.gA0) * t, gB = v.gB0 + (gB1 - v.gB0) * t;
+            a1 += da[0]; a2 += da[1]; a3 += da[2]; b1 += db[0]; b2 += db[1]; b3 += db[2];
             float yl, yr;
             switch (link)
             {
-                case 5: yl = v.fA[0].tick(sigL[i], gA, k[4], k[2], k[6], dA); yr = v.fB[1].tick(sigR[i], gB, k[5], k[3], k[7], dB); break;
+                case 5: yl = v.fA[0].tickc(sigL[i], a1, a2, a3, kA, nA, k[4], k[2], k[6], dA); yr = v.fB[1].tickc(sigR[i], b1, b2, b3, kB, nB, k[5], k[3], k[7], dB); break;
                 case 3:
                 {
-                    const float al = v.fA[0].tick(sigL[i], gA, k[4], k[2], k[6], dA), ar = v.fA[1].tick(sigR[i], gA, k[4], k[2], k[6], dA);
-                    const float bl = v.fB[0].tick(al, gB, k[5], k[3], k[7], dB), br = v.fB[1].tick(ar, gB, k[5], k[3], k[7], dB);
+                    const float al = v.fA[0].tickc(sigL[i], a1, a2, a3, kA, nA, k[4], k[2], k[6], dA), ar = v.fA[1].tickc(sigR[i], a1, a2, a3, kA, nA, k[4], k[2], k[6], dA);
+                    const float bl = v.fB[0].tickc(al, b1, b2, b3, kB, nB, k[5], k[3], k[7], dB), br = v.fB[1].tickc(ar, b1, b2, b3, kB, nB, k[5], k[3], k[7], dB);
                     yl = al + (bl - al) * lmix; yr = ar + (br - ar) * lmix;
                     break;
                 }
                 case 4:
                 {
-                    const float al = v.fA[0].tick(sigL[i], gA, k[4], k[2], k[6], dA), ar = v.fA[1].tick(sigR[i], gA, k[4], k[2], k[6], dA);
-                    const float bl = v.fB[0].tick(al, gA, k[4], k[2], k[6], dA), br = v.fB[1].tick(ar, gA, k[4], k[2], k[6], dA);
+                    const float al = v.fA[0].tickc(sigL[i], a1, a2, a3, kA, nA, k[4], k[2], k[6], dA), ar = v.fA[1].tickc(sigR[i], a1, a2, a3, kA, nA, k[4], k[2], k[6], dA);
+                    if (lmix <= 0.0005f) { yl = al; yr = ar; break; }
+                    const float bl = v.fB[0].tickc(al, a1, a2, a3, kA, nA, k[4], k[2], k[6], dA), br = v.fB[1].tickc(ar, a1, a2, a3, kA, nA, k[4], k[2], k[6], dA);
                     yl = al + (bl - al) * lmix; yr = ar + (br - ar) * lmix;
                     break;
                 }
                 default:
                 {
-                    const float al = v.fA[0].tick(sigL[i], gA, k[4], k[2], k[6], dA), ar = v.fA[1].tick(sigR[i], gA, k[4], k[2], k[6], dA);
-                    const float bl = v.fB[0].tick(sigL[i], gB, k[5], k[3], k[7], dB), br = v.fB[1].tick(sigR[i], gB, k[5], k[3], k[7], dB);
+                    float al = 0, ar = 0, bl = 0, br = 0;
+                    if (lmix < 0.9995f) { al = v.fA[0].tickc(sigL[i], a1, a2, a3, kA, nA, k[4], k[2], k[6], dA); ar = v.fA[1].tickc(sigR[i], a1, a2, a3, kA, nA, k[4], k[2], k[6], dA); }
+                    if (lmix > 0.0005f) { bl = v.fB[0].tickc(sigL[i], b1, b2, b3, kB, nB, k[5], k[3], k[7], dB); br = v.fB[1].tickc(sigR[i], b1, b2, b3, kB, nB, k[5], k[3], k[7], dB); }
                     yl = al + (bl - al) * lmix; yr = ar + (br - ar) * lmix;
                     break;
                 }
@@ -1345,6 +1508,7 @@ private:
             pk = std::max(pk, std::fabs(yl));
         }
         v.gA0 = gA1; v.gB0 = gB1; v.amp0 = amp1;
+        for (int q = 0; q < 3; ++q) { v.cA[q] = cA1[q]; v.cB[q] = cB1[q]; }
         if (!(v.fA[0].ic1 == v.fA[0].ic1) || !(v.fB[0].ic1 == v.fB[0].ic1)) { for (auto& f : v.fA) f.clear(); for (auto& f : v.fB) f.clear(); }
     }
 
@@ -1363,6 +1527,43 @@ private:
         const int os = (k[27] > 1200.0f && qs >= 0.999f) ? 2 : 1;
         const float step = 1.0f / (kSR * os);
         const float fos = 1.0f / (float)os;
+        if (amt < 0.035f && pfm < 0.035f)   // (the swarm alone keeps these within a few hundredths of 0)
+        {
+            // fast path: the polygon's radius depends only on where we are in a side -> a 65-point table per
+            // block; the angle advances linearly -> a phasor (no trig per sample)
+            float Ptab[65];
+            for (int j = 0; j <= 64; ++j) Ptab[j] = cp / clampf(fcos(2 * pin * (j / 64.0f) - pin + T), 0.04f, 1.0f);
+            const float f = clampf(k[27], 0.0f, kSR * 0.45f), inc = f * step;
+            const float dAng = kTwoPi * (inc + (cycle ? inc / nn : 0.0f));
+            const float ang0 = kTwoPi * (v.pph + roll) + (cycle ? kTwoPi * v.ppr : 0.0f);
+            float ca = fcos(ang0), sa = fsin(ang0);
+            const float cd = fcos(dAng), sd = fsin(dAng);
+            for (int i = 0; i < m; ++i)
+            {
+                float xs = 0, ys = 0;
+                for (int o = 0; o < os; ++o)
+                {
+                    float fr = v.pph * nn;
+                    fr -= std::floor(fr);
+                    const float x = fr * 64.0f;
+                    const int j = (int)x;
+                    const float Pr = Ptab[j] + (Ptab[j + 1] - Ptab[j]) * (x - (float)j);
+                    xs += Pr * ca;
+                    ys += Pr * (sa * skc + ca * sks);
+                    const float nc = ca * cd - sa * sd;
+                    sa = sa * cd + ca * sd;
+                    ca = nc;
+                    v.pph += inc; v.pop += inc * ratio; v.ppr += inc / nn;
+                    if (v.pph >= 1.0f) v.pph -= 1.0f;
+                }
+                float x = xs * fos, y = ys * fos;
+                if (fold > 0.0001f) { x = x + (fsin(x * (1 + fold * 6)) - x) * fold; y = y + (fsin(y * (1 + fold * 6)) - y) * fold; }
+                L[i] += ((x * (1 + w) * 0.5f) + (y * (1 - w) * 0.5f)) * level * 0.9f;
+                R[i] += ((y * (1 + w) * 0.5f) + (x * (1 - w) * 0.5f)) * level * 0.9f;
+            }
+            v.pph -= std::floor(v.pph); v.pop -= std::floor(v.pop); v.ppr -= std::floor(v.ppr);
+            return;
+        }
         for (int i = 0; i < m; ++i)
         {
             const float main = (L[i] + R[i]) * 0.5f;
@@ -1486,10 +1687,20 @@ private:
         }
     }
 
+    static inline float tapLin(const Delay& d, float dl)
+    {
+        const float rp = (float)d.w - dl;
+        const int i = (int)std::floor(rp);
+        const float f = rp - (float)i;
+        const float a = d.buf[i & d.mask], b = d.buf[(i + 1) & d.mask];
+        return a + (b - a) * f;
+    }
+
     // ------------------------------------------------------------ master: chorus > ping-pong delay > reverb > limiter
     void master(float* outL, float* outR, int m, int off)
     {
-        const float chA = P(CHORUS), dmix = P(DLYMIX), fb = P(DLYFB), rv = P(REVERB) * 1.7f, sp = P(SPACE), vol = P(VOLUME) / 3.0f;
+        // make-up: with one unison copy and no nature bed by default a note sat ~10 dB under the other instruments
+        const float chA = P(CHORUS), dmix = P(DLYMIX), fb = P(DLYFB), rv = P(REVERB) * 1.7f, sp = P(SPACE), vol = P(VOLUME) / 3.0f * kMakeup;
         const float dts = dlyTimeS * kSR;
         const float dlc = 1.0f - std::exp(-kTwoPi * 4200.0f / kSR);
         const float rlc = 1.0f - std::exp(-kTwoPi * (3500.0f + sp * 9000.0f) / kSR);
@@ -1505,14 +1716,14 @@ private:
             float sl = dl, sr = dr;
             if (chA > 0.0005f)
             {
-                const float c0 = ch[0].tap(std::max(4.0f, (0.011f + sin01(chPh[0]) * depth) * kSR));
-                const float c1 = ch[1].tap(std::max(4.0f, (0.013f + sin01(chPh[1] + 0.32f) * depth) * kSR));
-                const float c2 = ch[2].tap(std::max(4.0f, (0.017f + sin01(chPh[2] + 0.64f) * depth) * kSR));
+                const float c0 = tapLin(ch[0], std::max(4.0f, (0.011f + sin01(chPh[0]) * depth) * kSR));
+                const float c1 = tapLin(ch[1], std::max(4.0f, (0.013f + sin01(chPh[1] + 0.32f) * depth) * kSR));
+                const float c2 = tapLin(ch[2], std::max(4.0f, (0.017f + sin01(chPh[2] + 0.64f) * depth) * kSR));
                 sl = dl * (1 - chA * 0.45f) + c0 * 0.7f * chA + c2 * 0.4f * chA;
                 sr = dr * (1 - chA * 0.45f) + c1 * 0.7f * chA - c2 * 0.4f * chA;
             }
             // ping-pong delay with filtered, saturated feedback
-            const float tapL = dlL.tap(dts), tapR = dlR.tap(dts);
+            const float tapL = tapLin(dlL, dts), tapR = tapLin(dlR, dts);
             dlyLP[0] += (tapL - dlyLP[0]) * dlc;
             dlyLP[1] += (tapR - dlyLP[1]) * dlc;
             const float inD = ((dlyL[i] + dlyR[i]) * 0.5f + (nl + nr) * 0.15f) * dmix;
@@ -1521,7 +1732,14 @@ private:
             sl += tapL; sr += tapR;
             // reverb: amount + space (size and brightness)
             float vl, vr;
-            verb.tick(revL[i] + tapL * 0.5f + nl * 0.8f + fl * 0.5f, revR[i] + tapR * 0.5f + nr * 0.8f + fr * 0.5f, 0.55f + sp * 0.43f, 0.75f - sp * 0.55f, vl, vr);
+            vl = vr = 0;
+            if (rv > 0.0005f)
+            {
+                verb.size = 0.45f + sp * 0.5f;     // SPACE: size and brightness, as the FreeVerb2 room/damp did
+                verb.damp = 0.75f - sp * 0.55f;
+                verb.process(revL[i] + tapL * 0.5f + nl * 0.8f + fl * 0.5f, revR[i] + tapR * 0.5f + nr * 0.8f + fr * 0.5f, vl, vr);
+                vl *= 1.6f; vr *= 1.6f;
+            }
             rvLP[0] += (vl - rvLP[0]) * rlc;
             rvLP[1] += (vr - rvLP[1]) * rlc;
             sl += nl + fl + rvLP[0] * rv;

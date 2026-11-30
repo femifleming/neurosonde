@@ -24,7 +24,7 @@ namespace tf
 Clock& EngineApi::clock() { return Engine::get().clock; }
 float EngineApi::follow() { return Engine::get().follow.load(std::memory_order_relaxed); }
 float EngineApi::followOnset() { return Engine::get().followOnset.load(std::memory_order_relaxed); }
-float EngineApi::quality() { return Engine::get().quality.load(std::memory_order_relaxed); }
+float EngineApi::quality() { Engine& e = Engine::get(); return std::min(e.quality.load(std::memory_order_relaxed), e.mprm[MP_QCAP].load(std::memory_order_relaxed)); }
 void EngineApi::sendNote(int to, int type, int tag, float pitch, float vel, float z) { Engine::get().sendNoteNow(to, type, tag, pitch, vel, z); }
 const float* EngineApi::tapHistory(int& size, int& writePos)
 {
@@ -62,6 +62,7 @@ static const float kMasterDefaults[MP_COUNT] = {
     1.0f,   // tap auto monitor
     2.0f,   // audio threads (1 or 2 cores)
     1.0f,   // overload guard on
+    1.0f,   // quality cap: 1 full (default; the guard still lowers quality under load), 0.75 balanced, 0.5 light
 };
 
 Engine::Engine()
@@ -116,6 +117,9 @@ bool Engine::initModules()
 void Engine::setPower(int id, bool v)
 {
     if (id < 0 || id >= kMaxModules || !mods[id]) return;
+    // switching on: fault the app's memory in on this (UI) thread first, so the first audio block is ordinary;
+    // and give the guard ~4 s before it judges the load
+    if (v && !on[id].load()) { mods[id]->warm(); settle.store(46 * 4); }
     on[id].store(v);
 }
 
@@ -454,6 +458,7 @@ void Engine::guard(float load)
 {
     const int perSec = 46;
     if (load > loadPeak) loadPeak = load;
+    if (settle.load() > 0) { settle.store(settle.load() - 1); overCount = 0; hardCount = 0; }
     bool second = false;
     if (++peakWin >= perSec)
     {
@@ -486,7 +491,8 @@ void Engine::guard(float load)
         const int xr = (int)mst[MS_XRUNS].load();
         const int dx = xr - lastXruns;
         lastXruns = xr;
-        if (dx > 0)
+        if (settle.load() > 0) { /* apps just started: their first blocks are expensive; don't count it */ }
+        else if (dx > 0)
         {
             if (q > 0.5f)
             {
@@ -506,7 +512,7 @@ void Engine::guard(float load)
     quality.store(q);
     mst[MS_QUALITY].store(q);
     // hard limit: over budget for 3 s even at reduced quality -> stop the hungriest app not on screen
-    if (cpuAvg > 0.85f && q <= 0.5f) ++hardCount; else hardCount = std::max(0, hardCount - 2);
+    if (cpuAvg > 0.85f && q <= 0.5f && settle.load() == 0) ++hardCount; else hardCount = std::max(0, hardCount - 2);
     if (hardCount > perSec * 3)
     {
         hardCount = 0;

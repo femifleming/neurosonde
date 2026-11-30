@@ -117,6 +117,10 @@ public:
     const ParamSpec* specs(int& count) const override { initSpecs(); count = P_TRAJ0 + kTraj * 4; return gSpecs; }
     bool takesInput() const override { return true; }
 
+    // switched on: page in the grains, paths and buffers here (UI thread), not in the first audio block
+    // (the loaded sample is left alone: the audio thread may swap it meanwhile)
+    void warm() override { touch(this, sizeof(*this)); }
+
     void prepare() override
     {
         for (int i = 0; i < 1024; ++i) hann[i] = 0.5f - 0.5f * std::cos(kTwoPi * i / 1023.0f);

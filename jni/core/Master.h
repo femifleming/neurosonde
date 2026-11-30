@@ -13,7 +13,7 @@ namespace tf
 {
 struct QuellLite
 {
-    static constexpr int N = 1024, H = 256, B = N / 2 + 1;
+    static constexpr int N = 1024, H = 512, B = N / 2 + 1; // 50% overlap: half the work of 4x, sqrt-Hann still sums flat
     RealFFT fft;
     float win[N];
     float inRing[2][N] = {}, outAcc[2][N * 2] = {};
@@ -50,7 +50,7 @@ struct QuellLite
             const float ff = clampf(f, 30.0f, 20000.0f);
             tA[k] = 0.0006f * std::pow(2.0f, attack * 0.75f) * std::pow(1000.0f / ff, 0.35f);
             tR[k] = 0.006f * std::pow(2.0f, release * 0.72f) * std::pow(1000.0f / ff, 0.3f);
-            const float hopSec = (float)H / 44100.0f;
+            const float hopSec = (float)H / 44100.0f;   // the per-hop coefficients, made once here, not per bin per frame
             cA[k] = 1.0f - std::exp(-hopSec / tA[k]);
             cR[k] = 1.0f - std::exp(-hopSec / tR[k]);
         }
@@ -111,13 +111,13 @@ struct QuellLite
             for (int k = k0; k <= std::min(B - 1, k1); ++k) m = std::max(m, std::min(maxCut, red[k]) * mix);
             meterBand[b] = m;
         }
-        // synthesis: gain * spectrum, inverse, sqrt-Hann, overlap-add (sqrt-hann^2 at 4x overlap sums to 2)
+        // synthesis: gain * spectrum, inverse, sqrt-Hann, overlap-add (sqrt-hann^2 at 2x overlap sums to 1)
         for (int c = 0; c < 2; ++c)
         {
             float* s = spec[c];
             for (int k = 0; k < B; ++k) { s[2 * k] *= gain[k]; s[2 * k + 1] *= gain[k]; }
             fft.inverse(s, frame);
-            for (int i = 0; i < N; ++i) outAcc[c][(accPos + i) & (2 * N - 1)] += frame[i] * win[i] * 0.5f;
+            for (int i = 0; i < N; ++i) outAcc[c][(accPos + i) & (2 * N - 1)] += frame[i] * win[i];
         }
     }
 
@@ -144,67 +144,70 @@ struct QuellLite
     }
 };
 
-struct Glue // RMS bus compressor, gentle
+struct Glue // RMS bus compressor, gentle. Detector per sample; gain law every 16 samples (log/pow are costly).
 {
-    float env = 0, gr = 1, amount = 0.3f;
+    float env = 0, gr = 1, target = 1, amount = 0.3f;
     float grDb = 0;
     void process(float* l, float* r, int n)
     {
-        const float thrDb = -10.0f - 14.0f * amount, ratio = 1.5f + 2.5f * amount;
+        const float thrDb = -10.0f - 14.0f * amount, slope = 1.0f - 1.0f / (1.5f + 2.5f * amount);
         const float aA = 1.0f - std::exp(-1.0f / (0.010f * 44100.0f)), aR = 1.0f - std::exp(-1.0f / (0.180f * 44100.0f));
         const float makeup = dbToGain(amount * 4.0f);
-        float worst = 0;
-        for (int i = 0; i < n; ++i)
+        float minGr = gr;
+        for (int i = 0; i < n; i += 16)
         {
-            const float x = 0.5f * (l[i] * l[i] + r[i] * r[i]);
-            env += (x - env) * (x > env ? aA : aR);
-            const float db = 10.0f * std::log10(env + 1e-12f);
-            const float over = db - thrDb;
-            const float target = over > 0 ? dbToGain(-over * (1.0f - 1.0f / ratio)) : 1.0f;
-            gr += (target - gr) * 0.002f;
-            l[i] *= gr * makeup; r[i] *= gr * makeup;
-            worst = std::max(worst, -gainToDb(gr));
+            const int m = std::min(16, n - i);
+            for (int k = 0; k < m; ++k)
+            {
+                const float x = 0.5f * (l[i + k] * l[i + k] + r[i + k] * r[i + k]);
+                env += (x - env) * (x > env ? aA : aR);
+            }
+            const float over = 10.0f * std::log10(env + 1e-12f) - thrDb;
+            target = over > 0 ? dbToGain(-over * slope) : 1.0f;
+            for (int k = 0; k < m; ++k)
+            {
+                gr += (target - gr) * 0.002f;
+                const float g = gr * makeup;
+                l[i + k] *= g; r[i + k] *= g;
+            }
+            minGr = std::min(minGr, gr);
         }
-        grDb = worst;
+        grDb = -gainToDb(minGr);
     }
 };
 
-struct Limiter // 64-sample look-ahead peak limiter, ceiling in dB
+struct Limiter // 64-sample look-ahead peak limiter, ceiling in dB; running minimum via a monotonic queue (O(1)/sample)
 {
-    static constexpr int LA = 64, QN = LA + 1;
+    static constexpr int LA = 64;
     float dl[2][LA] = {}, g = 1;
     int pos = 0;
+    // monotonic queue of (sample index, needed gain) with increasing gains
+    float qv[LA + 1]; long qi[LA + 1]; int qh = 0, qt = 0; long t = 0;
     float ceiling = -0.5f, grDb = 0;
-    // the minimum gain needed over the last LA samples, as a monotonic queue: the same value the old per-sample scan
-    // of all LA needs gave (the window starts as LA zeros, as that scan's hold[] did), at O(1) a sample
-    float qv[QN] = { 0.0f };
-    int64_t qi[QN] = { -1 }, t = 0;
-    int qh = 0, qn = 1;
     void process(float* l, float* r, int n)
     {
         const float c = dbToGain(ceiling);
         const float rel = 1.0f - std::exp(-1.0f / (0.08f * 44100.0f));
-        float gmin = 1.0f;
-        for (int i = 0; i < n; ++i)
+        float minG = g;
+        for (int i = 0; i < n; ++i, ++t)
         {
             const float pk = std::max(std::fabs(l[i]), std::fabs(r[i]));
             const float need = pk > c ? c / pk : 1.0f;
-            while (qn > 0 && qv[(qh + qn - 1) % QN] >= need) --qn;
-            qv[(qh + qn) % QN] = need; qi[(qh + qn) % QN] = t; ++qn;
-            while (qi[qh] <= t - LA) { qh = (qh + 1) % QN; --qn; }
-            ++t;
-            const float mn = std::min(1.0f, qv[qh]);
-            if (mn < g) g += (mn - g) * 0.25f; // fast ramp down within the look-ahead
-            else g += (mn - g) * rel;
+            // push: drop larger-or-equal values from the back, then append; drop expired from the front
+            while (qt > qh && qv[(qt - 1) % (LA + 1)] >= need) --qt;
+            qv[qt % (LA + 1)] = need; qi[qt % (LA + 1)] = t; ++qt;
+            while (qi[qh % (LA + 1)] <= t - LA) ++qh;
+            if (qh > 1000000) { const int sh = (qh / (LA + 1)) * (LA + 1); qh -= sh; qt -= sh; } // same slots, smaller counters
+            const float mn = qv[qh % (LA + 1)];
+            if (mn < g) g += (mn - g) * 0.25f; else g += (mn - g) * rel;
             const float ol = dl[0][pos], orr = dl[1][pos];
             dl[0][pos] = l[i]; dl[1][pos] = r[i];
-            pos = (pos + 1) % LA;
-            float yl = ol * g, yr = orr * g;
-            yl = clampf(yl, -c, c); yr = clampf(yr, -c, c); // safety: never above the ceiling
-            l[i] = yl; r[i] = yr;
-            gmin = std::min(gmin, g);
+            if (++pos == LA) pos = 0;
+            l[i] = clampf(ol * g, -c, c);
+            r[i] = clampf(orr * g, -c, c);
+            if (g < minG) minG = g;
         }
-        grDb = std::max(0.0f, -gainToDb(gmin)); // = the most reduction this block (gainToDb is monotonic)
+        grDb = -gainToDb(minG);
     }
 };
 

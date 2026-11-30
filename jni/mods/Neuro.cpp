@@ -716,6 +716,18 @@ public:
     const ParamSpec* specs(int& count) const override { count = P_COUNT; return kSpecs; }
     bool takesInput() const override { return true; }
 
+    // switched on: page in the map, the engines, the neural reverb's spectra and the nebula here (UI thread), not in
+    // the first audio block
+    void warm() override
+    {
+        touch(this, sizeof(*this));
+        for (auto& b : nconv.H) for (auto& s : b) touch(s.data(), s.size() * sizeof(float));
+        touch(nconv.X.data(), nconv.X.size() * sizeof(float));
+        for (auto& d : verb.d) touch(d.buf.data(), d.buf.size() * sizeof(float));
+        touch(verb.pre.buf.data(), verb.pre.buf.size() * sizeof(float));
+        touch(&SineTable::get(), sizeof(SineTable));
+    }
+
     void prepare() override
     {
         eng[0] = &harm; eng[1] = &modal; eng[2] = &fm; eng[3] = &pulsar; eng[4] = &swarm; eng[5] = &scanned; eng[6] = &bowed; eng[7] = &shortwave;

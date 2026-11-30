@@ -183,19 +183,24 @@ public:
         float chikOut = chs * prm.chikari * 1.6f;
         // taraf driven by the bridge (all strings share it)
         float drive = (bridge + chs * 0.5f) * 0.012f + extDrive;
-        float tl = 0, tr = 0, tsum = 0;
+        float tl = 0, tr = 0, tsum = 0, gsum = 0;
         for (int i = 0; i < kTaraf; ++i)
         {
             // Tafel overload guard: strings beyond tarafActive fade out (~50 ms) and then sleep
             const float tgt = i < tarafActive ? 1.0f : 0.0f;
             if (tarafG[i] != tgt) tarafG[i] = tgt > tarafG[i] ? std::min (1.0f, tarafG[i] + 1.0f / 2048.0f) : std::max (0.0f, tarafG[i] - 1.0f / 2048.0f);
-            if (tarafG[i] <= 0.0f) { tarafEnv[i] *= 0.9995f; continue; }
+            if (tarafG[i] <= 0.0f || ! tarafAwake[i]) { tarafEnv[i] *= 0.9995f; continue; }
             float y = taraf[i].tick (drive) * tarafG[i];
             tarafEnv[i] = tarafEnv[i] * 0.9995f + 0.0005f * std::fabs (y) * 40.0f;
             tsum += y;
+            gsum += tarafG[i];
             if (i & 1) tr += y; else tl += y;
         }
         tarafFeedback = tsum;
+        // Tafel: when the overload guard thins the taraf (13 -> 4 strings), the ones left ring louder so the
+        // sympathetic shimmer keeps its level (sqrt: the strings ring roughly incoherently)
+        const float tcomp = gsum > 0.5f ? std::sqrt (float (kTaraf) / gsum) : 1.0f;
+        tl *= tcomp; tr *= tcomp;
         float tg = prm.taraf * prm.taraf * 1.6f;
         float force = bridge + chikOut * 0.5f + tsum * tg * 0.3f;
         float b = bodyLP.tick (body.tick (force)) * 0.9f;
@@ -213,7 +218,8 @@ public:
     float chikFlash = 0;
     float extDrive = 0;     // Tantri Akasha FX: the input sounding the taraf (sympathetic strings)
     float tarafEnv[kTaraf] {};
-    int tarafActive = kTaraf;                 // Tafel: how many taraf strings run (overload guard)
+    int tarafActive = kTaraf;
+    bool tarafAwake[kTaraf] = { true, true, true, true, true, true, true, true, true, true, true, true, true };                 // Tafel: how many taraf strings run (overload guard)
     float tarafG[kTaraf] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
     double tarafHz[kTaraf] {};
 
@@ -250,6 +256,8 @@ public:
     {
         const double dt = 16.0 / fs;
         int count = 0;
+        // which sympathetic strings need to run this control period
+        for (int t = 0; t < kTaraf; ++t) tarafAwake[t] = tarafEnv[t] > 2.0e-4f || tarafG[t] < 1.0f && tarafG[t] > 0.0f;
         for (auto& v : voices)
         {
             if (! v.active) continue;
@@ -270,7 +278,14 @@ public:
             v.b.setFreq (f * std::pow (2.0, 0.6 / 1200.0));
             v.pan = float (std::clamp ((v.oct * 1200 + scale.cents[v.swara] - 600) / 4000.0, -0.35, 0.35));
             float lev = v.a.level();
-            if (! v.held && lev < 1e-9f && v.age > 200) v.active = false;
+            for (int t = 0; t < kTaraf; ++t)
+            {
+                if (tarafAwake[t]) continue;
+                const double r = f > tarafHz[t] ? f / tarafHz[t] : tarafHz[t] / f;
+                const double nr = std::round (r);
+                if (nr <= 8.0 && std::fabs (r - nr) < 0.03 * nr) tarafAwake[t] = true;
+            }
+            if (! v.held && lev < 1e-7f && v.age > 200) v.active = false;
             if (v.held && lev < 1e-11f && v.age > 4000) v.active = false;
             activity[v.swara] = std::max (activity[v.swara], std::min (1.0f, std::sqrt (lev) * 30.0f));
         }
@@ -279,6 +294,13 @@ public:
 
 public:
     int voiceCount = 0;
+    void touchMem() const
+    {
+        for (auto& v : voices) { v.a.touchMem(); v.b.touchMem(); }
+        for (auto& t : taraf) t.touchMem();
+        for (auto& c : chik) c.touchMem();
+        touchBytes (this, sizeof (*this));
+    }
 
 private:
     double fs = 48000, sa = 138.59;

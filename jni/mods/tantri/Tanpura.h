@@ -222,6 +222,9 @@ private:
 
     double fs = 48000, sa = 138.59, timer = 0.3;
     std::array<Str, 4> str;
+public:
+    void touchMem() const { for (auto& s : str) { s.a.touchMem(); s.b.touchMem(); } touchBytes (this, sizeof (*this)); }
+private:
     double drift[4] {};
     ModalBody body;
     Biquad lp;

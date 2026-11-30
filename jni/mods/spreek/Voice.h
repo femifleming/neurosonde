@@ -96,6 +96,7 @@ private:
     float av = 0, af = 0, ah = 0, nas = 0, f0s = 110, env = 0, envTarget = 1;
     float trillPhase = 0, trillDepth = 0;
     float avSlew = 0.01f, afSlew = 0.01f;
+    float kSlewAV = 0.0075f, kSlewF0 = 0.0013f, kEnvUp = 0.0057f, kEnvDn = 0.0009f;   // Tafel: set in prepare()
 
     // glottal source
     float phase = 0, periodF0 = 110, periodAmp = 1, oq = 0.55f, tiltY = 0, tiltA = 0.3f;

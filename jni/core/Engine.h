@@ -16,7 +16,7 @@ enum MasterParam
 {
     MP_VOLUME = 0, MP_QUELL_ON, MP_QUELL_DEPTH, MP_QUELL_DETAIL, MP_QUELL_ATTACK, MP_QUELL_RELEASE, MP_QUELL_MIX,
     MP_QUELL_MAXCUT, MP_GLUE_ON, MP_GLUE, MP_TILT, MP_LIMIT_ON, MP_CEILING, MP_BPM, MP_SWING, MP_TAP_GAIN,
-    MP_TAP_MONITOR, MP_TAP_AUTO, MP_THREADS, MP_GUARD, MP_COUNT
+    MP_TAP_MONITOR, MP_TAP_AUTO, MP_THREADS, MP_GUARD, MP_QCAP, MP_COUNT
 };
 
 // master state ids (Engine::mst) read by the UI
@@ -119,6 +119,7 @@ public:
     std::atomic<float> follow { 0 }, followOnset { 0 };
     std::atomic<float> quality { 1.0f };  // overload guard scale, modules may read EngineApi::quality()
     std::atomic<int> focusMod { -1 };    // the app on screen (never stopped by the guard)
+    std::atomic<int> settle { 0 };       // callbacks left in which the guard ignores start-up load
 
     Clock clock;
     // tap history: last 30 s of the Tap bus (after tap gain), for grab/capture by modules and the UI

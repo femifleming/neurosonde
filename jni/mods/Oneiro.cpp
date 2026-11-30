@@ -398,6 +398,19 @@ public:
     }
 
     // ---------------------------------------------------------------- render
+    // switched on: page in the voices, reverb and blur delay here (UI thread), not in the first audio block
+    void warm() override
+    {
+        touch(voices.data(), sizeof(voices));
+        for (int s = 0; s < 2; ++s)
+        {
+            for (auto& c : reverb.comb[s]) touch(c.data(), c.size() * sizeof(float));
+            for (auto& a : reverb.ap[s]) touch(a.data(), a.size() * sizeof(float));
+            touch(delay[s].data(), delay[s].size() * sizeof(float));
+        }
+        touch(this, sizeof(*this));
+    }
+
     void process(const float*, const float*, float* L, float* R, int n) override
     {
         readParams();

@@ -148,6 +148,15 @@ public:
     const char* name() const override { return "kt1 kit"; }
     const ParamSpec* specs(int& count) const override { initSpecs(); count = kNumParams; return gSpecs; }
 
+    // switched on: page in the voices, the dub delays and the room here (UI thread), not in the first audio block
+    void warm() override
+    {
+        touch(this, sizeof(*this));
+        for (auto& d : dub) touch(d.buf.data(), d.buf.size() * sizeof(float));
+        for (auto& d : room.d) touch(d.buf.data(), d.buf.size() * sizeof(float));
+        touch(room.pre.buf.data(), room.pre.buf.size() * sizeof(float));
+    }
+
     void prepare() override
     {
         for (int v = 0; v < kV; ++v)

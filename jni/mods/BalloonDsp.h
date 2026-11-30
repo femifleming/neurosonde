@@ -218,9 +218,10 @@ struct DLine
     }
     float readLin(float delay) const
     {
-        const float p = (float)(w - 1) - delay, fl = std::floor(p);
-        const int i = (int)fl;
-        const float t = p - fl;
+        // floor without std::floor: shift into positive range (the ring is a power of two, so the offset is invisible)
+        const float p = (float)(w - 1) - delay + (float)(mask + 1) * 4.0f;
+        const int i = (int)p;
+        const float t = p - (float)i;
         const float a = buf[(size_t)(i & mask)], b = buf[(size_t)((i + 1) & mask)];
         return a + t * (b - a);
     }
@@ -322,13 +323,14 @@ inline float scaleNote(int scale, int degree) // cents of the degree-th note (ma
 class SpectralGate
 {
 public:
-    static constexpr int N = 2048, HOP = N / 2, BINS = N / 2 + 1;
+    static constexpr int N = 512, HOP = N / 2, BINS = N / 2 + 1;
+    static constexpr double HSR = SR / 2; // it runs at half the sample rate
     void prepare()
     {
         fft.init(N);
         for (int i = 0; i < N; ++i) window[i] = (float)std::sqrt(0.5 - 0.5 * std::cos(kTwoPiD * i / N)); // sqrt-Hann in and out: 50 % overlap sums to 1
         for (int k = 0; k < BINS; ++k) omega[k] = (float)((double)k * HOP / N - std::floor((double)k * HOP / N)); // turns per hop
-        hopSec = (double)HOP / SR;
+        hopSec = (double)HOP / HSR;
         gateCoef = (float)(1.0 - std::exp(-hopSec / 0.030));
         magNorm = 4.0f / (float)N;
         lastAttack = lastSmear = lastTilt = -1e9f;
@@ -356,7 +358,7 @@ public:
         double num = 0, den = 0;
         for (int k = 0; k < BINS; ++k)
         {
-            const double f = std::max(30.0, (double)k * SR / N);
+            const double f = std::max(30.0, (double)k * HSR / N);
             const double g = std::pow(10.0, clampf((float)(dbPerOct * std::log2(f / 1000.0)), -30, 30) / 20.0);
             tiltGain[k] = (float)g;
             if (k > 0) { num += 1.0 / f; den += g * g / f; }
@@ -366,11 +368,22 @@ public:
     }
     void process(float inL, float inR, float& outL, float& outR)
     {
-        outL = ch[0].out[idx]; ch[0].out[idx] = 0; ch[0].in[idx] = inL;
-        outR = ch[1].out[idx]; ch[1].out[idx] = 0; ch[1].in[idx] = inR;
-        idx = (idx + 1) & (N - 1);
-        if (++hopCount >= HOP) { hopCount = 0; frame(); }
+        // the smear runs on the mid, at half the sample rate (a quarter of the spectral work): pairs of samples
+        // are averaged going in, and the half-rate output is interpolated coming out
+        const float m = 0.5f * (inL + inR);
+        if (!odd) { acc = m; outL = outR = 0.5f * (prevOut + curOut); }
+        else
+        {
+            prevOut = curOut;
+            curOut = ch[0].out[idx]; ch[0].out[idx] = 0; ch[0].in[idx] = 0.5f * (acc + m);
+            idx = (idx + 1) & (N - 1);
+            if (++hopCount >= HOP) { hopCount = 0; frame(); }
+            outL = outR = curOut;
+        }
+        odd = !odd;
     }
+    bool odd = false;
+    float acc = 0, prevOut = 0, curOut = 0;
 
 private:
     struct Channel
@@ -497,7 +510,7 @@ private:
     }
     RealFFT fft;
     float window[N], omega[BINS], blurBuf[BINS], tiltGain[BINS], frameIn[N], spec[N + 2];
-    Channel ch[2];
+    Channel ch[1];
     R64 rng;
     bool freezeOn = false, captured = false;
     float fz = 0, frozenEnergy = 0;
@@ -532,6 +545,20 @@ public:
     {
         if (logRatio.left > 0 || ratioC < 0) { ratioC = std::exp2(logRatio.next()); } 
         const float ratio = ratioC;
+        if (mono)
+        {
+            // one tape for the mid (the shop's shifter: its wet layer sits in the middle, the dry keeps the stereo)
+            line[0].push(0.5f * (inL + inR) + feedback * fbState[0]);
+            phase += (1.0f - ratio) / windowLen;
+            phase -= std::floor(phase);
+            float q2 = phase + 0.5f;
+            if (q2 >= 1.0f) q2 -= 1.0f;
+            const float g1 = 1.0f - std::fabs(2.0f * phase - 1.0f);
+            const float o = g1 * line[0].readLin(minDelay + phase * windowLen) + (1.0f - g1) * line[0].readLin(minDelay + q2 * windowLen);
+            fbState[0] = feedback > 0.0005f ? softClipB(fbHP[0].process(fbLP[0].process(dc[0].process(o)))) : 0.0f;
+            outL = outR = o;
+            return;
+        }
         const float in[2] = { inL, inR };
         for (int c = 0; c < 2; ++c) line[c].push(in[c] + feedback * fbState[c]);
         phase += (1.0f - ratio) / windowLen;
@@ -539,18 +566,20 @@ public:
         float p2 = phase + 0.5f;
         if (p2 >= 1.0f) p2 -= 1.0f;
         const float d1 = minDelay + phase * windowLen, d2 = minDelay + p2 * windowLen;
-        const float s1 = fsin(0.5f * phase), s2 = fsin(0.5f * p2);
-        const float g1 = s1 * s1, g2 = s2 * s2;
+        const float g1 = 1.0f - std::fabs(2.0f * phase - 1.0f), g2 = 1.0f - g1; // complementary triangles: they sum to one
         float out[2];
         for (int c = 0; c < 2; ++c)
         {
-            out[c] = g1 * line[c].read(d1) + g2 * line[c].read(d2);
-            fbState[c] = softClipB(fbHP[c].process(fbLP[c].process(dc[c].process(out[c]))));
+            out[c] = g1 * line[c].readLin(d1) + g2 * line[c].readLin(d2);
+            fbState[c] = feedback > 0.0005f ? softClipB(fbHP[c].process(fbLP[c].process(dc[c].process(out[c])))) : 0.0f; // (no feedback: no filters)
         }
         outL = out[0]; outR = out[1];
     }
 private:
     float windowLen = 3000, minDelay = 4, phase = 0, ratioC = -1;
+public:
+    bool mono = false;
+private:
     DLine line[2];
     LP1 fbLP[2];
     BQ fbHP[2];
@@ -564,7 +593,7 @@ private:
 class GrainShifter
 {
 public:
-    static constexpr int kGrains = 32;
+    static constexpr int kGrains = 16;
     const Chalk* chalk = nullptr;
     float quality = 1; // 1 .. 0.5 (EngineApi::quality): caps the grains sounding at once
     void prepare(uint64_t seed)
@@ -579,16 +608,29 @@ public:
     }
     void reset()
     {
-        for (auto& t : tapes) { for (auto& b : t.data) for (auto& c : b) std::fill(c.begin(), c.end(), 0.0f); t.recording = true; t.validLen = 0; }
+        // (cheap on purpose: it runs on the audio thread when the grains wake up; the tapes were zeroed in prepare)
+        tapes[0].recording = true; tapes[0].validLen = 0;
+        tapes[1].recording = false; tapes[1].validLen = 0;
         for (auto& g : grains) g.active = false;
         for (int c = 0; c < 2; ++c) { aa1[c].reset(); aa2[c].reset(); }
         w = 0; frozen = false; heldTape = -1; x = 0; nextSpawn[0] = nextSpawn[1] = 0;
         oct.cur = oct.prev = 0; oct.q = 1;
     }
     void setFadeTime(float s) { xInc = 1.0f / (float)std::max(1.0, s * SR); }
+    float envTab[257] = {};
+    unsigned slow = 0;
+    int envShape = -1;
+    float envChalk = -1;
+    void buildEnv()
+    {
+        envShape = shape;
+        envChalk = chalk ? chalk->power : 0;
+        for (int i = 0; i <= 256; ++i) envTab[i] = grainShape(shape, i / 256.0f, chalk);
+    }
     void setGrainParams(float sizeMs, float dens, int shp, float pan, float rev)
     {
         sizeSec = clampf(sizeMs, 5, 3000) * 0.001f; density = clampf(dens, 0.5f, 32.0f); shape = clampi(shp, 0, 6); panAmt = clampf(pan, 0, 1); reverseAmt = clampf(rev, 0, 1);
+        if (shape != envShape || (shape == 6 && chalk && chalk->power != envChalk)) buildEnv();
     }
     void setPosition(float p, float r) { posC = clampf(p, 0, 1); posRand = clampf(r, 0, 1); }
     void setOctave(int o, bool rnd) { oct.manual = clampi(o, -2, 2); oct.random = rnd; }
@@ -598,10 +640,12 @@ public:
         frozen = on;
         if (on && heldTape < 0)
         {
-            heldTape = tapes[0].validLen >= tapes[1].validLen ? 0 : 1;
+            heldTape = tapes[0].recording ? 0 : 1;          // hold the tape that was recording ...
             auto& t = tapes[heldTape];
             t.recording = false;
             t.heldAt = w;
+            tapes[1 - heldTape].recording = true;          // ... and the other one carries on recording
+            tapes[1 - heldTape].validLen = 0;
             for (auto& g : grains)
                 if (g.active && g.tape == heldTape)
                 {
@@ -615,7 +659,10 @@ public:
     {
         const float in[2] = { inL, inR };
         float b1[2], b2[2];
-        for (int c = 0; c < 2; ++c) { b1[c] = aa1[c].process(in[c]); b2[c] = aa2[c].process(in[c]); }
+        // the anti-aliased copies are only needed when a grain can play an octave (or two) up
+        const bool need1 = oct.random || oct.manual >= 1 || oct.cur >= 1 || oct.prev >= 1;
+        const bool need2 = oct.manual >= 1 || oct.cur >= 2 || oct.prev >= 2;
+        for (int c = 0; c < 2; ++c) { b1[c] = need1 ? aa1[c].process(in[c]) : in[c]; b2[c] = need2 ? aa2[c].process(in[c]) : b1[c]; }
         for (auto& t : tapes)
             if (t.recording)
             {
@@ -627,10 +674,10 @@ public:
         if (!frozen && x <= 0 && heldTape >= 0)
         {
             for (auto& g : grains) if (g.active && !g.live) g.active = false;
-            tapes[heldTape].recording = true; tapes[heldTape].validLen = 0; heldTape = -1;
+            tapes[heldTape].validLen = 0; heldTape = -1;   // (the other tape is the one recording now)
         }
-        const float layerGain[2] = { std::cos(x * (float)kPiD * 0.5f), std::sin(x * (float)kPiD * 0.5f) };
-        sizeWalk.next(); posWalk.next(); oct.tick(rng);
+        const float layerGain[2] = { x <= 0 ? 1.0f : fcos(x * 0.25f), x <= 0 ? 0.0f : fsin(x * 0.25f) };
+        if ((++slow & 7) == 0) { for (int k = 0; k < 8; ++k) { sizeWalk.next(); posWalk.next(); } oct.tick(rng); } // slow movers: every 8 samples
         for (int layer = 0; layer < 2; ++layer)
         {
             if (--nextSpawn[layer] > 0) continue;
@@ -644,7 +691,9 @@ public:
         {
             if (!g.active) continue;
             const auto& t = tapes[g.tape];
-            const float env = g.envelope(chalk) * layerGain[g.live ? 0 : 1];
+            float e = envTab[(g.age * 256) / g.len];
+            if (g.killStep > 0) { g.kill = std::max(0.0f, g.kill - g.killStep); e *= g.kill; }
+            const float env = e * layerGain[g.live ? 0 : 1];
             accL += env * g.gl * readTape(t, g.band, 0, g.pos);
             accR += env * g.gr * readTape(t, g.band, 1, g.pos);
             g.pos += g.rate;
@@ -687,6 +736,9 @@ private:
         const auto& d = t.data[band][c];
         const int i = (int)pos;
         const float f = (float)(pos - i);
+        if (f == 0.0f) return d[(size_t)i];                                          // on a sample: rate 1 or 2
+        if (f == 0.5f && i + 1 < N) return 0.5f * (d[(size_t)i] + d[(size_t)i + 1]);  // half way: rate 1/2
+        if (i >= 1 && i + 2 < N) { const float* q = d.data() + i; return hermite4(q[-1], q[0], q[1], q[2], f); } // (the usual case: no wrap)
         auto at = [&](int k) { k += i; if (k < 0) k += N; else if (k >= N) k -= N; return d[(size_t)k]; };
         return hermite4(at(-1), at(0), at(1), at(2), f);
     }
@@ -718,7 +770,7 @@ private:
         const double age0 = lo + v * (hi - lo);
         const double hp = t.recording ? (double)w : (double)t.heldAt;
         g->active = true; g->live = live; g->tape = ti; g->band = o >= 2 ? 2 : (o == 1 ? 1 : 0); g->rate = rate;
-        g->len = (int)L; g->age = 0; g->pos = wrapAge(hp - age0); g->kill = 1; g->killStep = 0; g->shape = shape;
+        g->len = (int)L; g->age = 0; g->pos = std::floor(wrapAge(hp - age0)); g->kill = 1; g->killStep = 0; g->shape = shape;
         const float pan = rng.bi() * panAmt;
         g->gl = 1.0f - std::max(0.0f, pan); g->gr = 1.0f + std::min(0.0f, pan);
         nextSpawn[live ? 0 : 1] = std::max(1, (int)(L / density * rng.range(0.6f, 1.4f)));
@@ -810,6 +862,45 @@ private:
     int apLen[2][4] = {};
     Ramp decay;
     int counter = 0;
+};
+
+// ------------------------------------------------------------------------------------------------
+// a light 4-line FDN reverb for the tablet: integer delay taps (no interpolation), a 500 Hz high-pass in front,
+// one-pole damping in the loop, Householder mixing; decay set by a T60 in seconds
+class LiteVerb
+{
+public:
+    void prepare()
+    {
+        static const int L[4] = { 1559, 1867, 2207, 2593 };
+        for (int i = 0; i < 4; ++i) { len[i] = L[i]; line[i].assign(4096, 0.0f); }
+        hp[0].setup(500.0); hp[1].setup(500.0);
+        setDecay(3.0f, 0.4f);
+    }
+    void reset() { for (auto& l : line) std::fill(l.begin(), l.end(), 0.0f); for (float& v : lp) v = 0; w = 0; hp[0].reset(); hp[1].reset(); }
+    void setDecay(float t60, float damp)
+    {
+        if (t60 == lastT && damp == lastD) return;
+        lastT = t60; lastD = damp;
+        for (int i = 0; i < 4; ++i) g[i] = (float)std::pow(10.0, -3.0 * len[i] / (std::max(0.1f, t60) * SR));
+        a = 1.0f - clampf(damp, 0.0f, 0.95f);
+    }
+    void process(float inL, float inR, float& outL, float& outR)
+    {
+        const float xl = inL - hp[0].process(inL), xr = inR - hp[1].process(inR); // one-pole high-pass
+        float o[4];
+        for (int i = 0; i < 4; ++i) { o[i] = line[i][(size_t)((w - len[i]) & 4095)]; lp[i] += a * (o[i] - lp[i]); }
+        const float sum = 0.5f * (lp[0] * g[0] + lp[1] * g[1] + lp[2] * g[2] + lp[3] * g[3]);
+        const float in[4] = { xl, xr, xr, xl };
+        for (int i = 0; i < 4; ++i) line[i][(size_t)w] = flushD(lp[i] * g[i] - sum + 0.35f * in[i]);
+        w = (w + 1) & 4095;
+        outL = 0.9f * (o[0] - o[2]); outR = 0.9f * (o[1] - o[3]);
+    }
+private:
+    std::vector<float> line[4];
+    int len[4] = {}, w = 0;
+    float g[4] = {}, lp[4] = {}, a = 0.6f, lastT = -1, lastD = -1;
+    LP1 hp[2];
 };
 
 // ------------------------------------------------------------------------------------------------
