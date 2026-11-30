@@ -163,6 +163,7 @@ int main (int argc, char** argv)
         matchClicks.createDirectory();
         ns::Processor P; P.setPlayConfigDetails (2, 2, 48000, 512); P.prepareToPlay (48000, 512);
         juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; double ph = 0;
+        const bool hf = std::getenv ("NS_HF") != nullptr;
         std::vector<float> rec, out; struct Ev { int64_t block; int u, t, l, s; }; std::vector<Ev> evs;
         double next = juce::Time::getMillisecondCounterHiRes(); int64_t blk = 0;
         auto run = [&] (double seconds, bool record)
@@ -170,7 +171,9 @@ int main (int argc, char** argv)
             const int nb = (int) (seconds * 48000 / 512);
             for (int k = 0; k < nb; ++k)
             {
-                for (int i = 0; i < 512; ++i) { ph += 2 * M_PI * 220.0 * (1 + ((blk / 60) % 4) * 0.25) / 48000; const float x = 0.2f * (float) std::sin (ph) + 0.05f * (float) std::sin (2.7 * ph); b.setSample (0, i, x); b.setSample (1, i, x); }
+                for (int i = 0; i < 512; ++i) { ph += 2 * M_PI * 220.0 * (1 + ((blk / 60) % 4) * 0.25) / 48000; float x = 0.2f * (float) std::sin (ph) + 0.05f * (float) std::sin (2.7 * ph);
+                                                if (hf) { const double t = (double) (blk * 512 + i) / 48000.0; x += 0.05f * (float) (std::sin (2 * M_PI * 3500 * t) + std::sin (2 * M_PI * 4200 * t)); }   // NS_HF: 3.5 + 4.2 kHz too
+                                                b.setSample (0, i, x); b.setSample (1, i, x); }
                 P.processBlock (b, m); ++blk;
                 if (record)
                 {
@@ -190,10 +193,14 @@ int main (int argc, char** argv)
         P.apvts.getParameter ("l1mode")->setValueNotifyingHost (P.apvts.getParameter ("l1mode")->convertTo0to1 ((float) ns::Mode::Shortwave));
         P.apvts.getParameter ("l1on")->setValueNotifyingHost (1.0f);
         P.apvts.getParameter ("swvoices")->setValueNotifyingHost (P.apvts.getParameter ("swvoices")->convertTo0to1 ((float) (voices - 1)));
+        const int demod = std::getenv ("NS_DEMOD") ? std::atoi (std::getenv ("NS_DEMOD")) : 0;     // radios use: 0 LSB / USB, 1 AM, 2 both
+        P.apvts.getParameter ("swdemod")->setValueNotifyingHost (P.apvts.getParameter ("swdemod")->convertTo0to1 ((float) demod));
+        if (hf) P.apvts.getParameter ("swtarget")->setValueNotifyingHost (0.0f);     // match the input itself
         for (int i = 0; i < (int) ns::radio::bandPresets().size(); ++i) if (juce::String (ns::radio::bandPresets()[(size_t) i].name) == "49 m") rx.setMatchRangeToBand (i);
         run (35.0, false);
         std::cout << "connected to " << rx.stationInfo().name << ", match " << (rx.isMatchMode() ? "on" : "off") << ", " << voices << " voices; recording 30 s\n";
         run (30.0, true);
+        { ns::radio::match::TunerView tv; rx.getMatchView (tv); std::cout << "  voices:"; for (int k = 0; k < tv.voiceCount; ++k) std::cout << " " << juce::String (tv.voices[(size_t) k].chosen.dialKHz, 3) << " kHz " << ns::radio::match::sideName (tv.voices[(size_t) k].chosen.side); std::cout << "\n"; }
         auto analyse = [&] (const std::vector<float>& rec, const char* what)
         {
         std::cout << "  -- " << what << "\n";
@@ -224,6 +231,11 @@ int main (int argc, char** argv)
             if (! any) ++none;
         }
         const auto& e0 = evs.front(); const auto& e1 = evs.back();
+        // the share of the energy above 3 kHz (two 2nd-order high-passes at 3 kHz)
+        { juce::IIRFilter h1, h2; h1.setCoefficients (juce::IIRCoefficients::makeHighPass (48000, 3000)); h2.setCoefficients (juce::IIRCoefficients::makeHighPass (48000, 3000));
+          std::vector<float> hp (rec); h1.processSamples (hp.data(), (int) N); h2.processSamples (hp.data(), (int) N);
+          double eh = 0, ea = 0; for (size_t i = 0; i < N; ++i) { eh += (double) hp[i] * hp[i]; ea += (double) rec[i] * rec[i]; }
+          std::cout << "  energy above 3 kHz: " << juce::String (ea > 0 ? 100.0 * eh / ea : 0.0, 1) << " % (radios use: " << P.apvts.getParameter ("swdemod")->getCurrentValueAsText() << ")\n"; }
         std::cout << "  " << clicks.size() << " clicks in 30 s, " << gaps << " gaps of silence\n"
                   << "  events in 30 s: underruns " << (e1.u - e0.u) << ", buffer skips " << (e1.t - e0.t) << ", local retunes " << (e1.l - e0.l) << ", server retunes " << (e1.s - e0.s) << "\n"
                   << "  clicks with an event in their block: underrun " << byU << ", skip " << byT << ", local retune " << byL << ", server retune " << byS << ", none " << none << "\n";
@@ -616,43 +628,289 @@ int main (int argc, char** argv)
         check (std::abs (realEff ("lucid") - 0.21f) < 0.01f, "preset morph at 100% plays b");
         setReal ("pmon", 0); play (0.05);
         check (P.deleteUserPreset ("my test sound") && ! P.presetFolder().getChildFile ("my test sound.nspreset").exists(), "a user preset is deleted");
-        // snapshots on the timeline: morph and cut, on the free clock
-        P.snapshots.clear(); P.setMarkers ({});
-        setReal ("lucid", 0.1f); setReal ("l1mode", 0); const int s0 = P.addSnapshot ("low");
-        setReal ("lucid", 0.9f); setReal ("l1mode", 11); const int s1 = P.addSnapshot ("high");
-        check (s0 == 0 && s1 == 1 && P.snapshots.size() == 2, "two snapshots captured");
+        // ---- snapshots on the timeline (seconds): segments that cut or glide, every parameter, the knobs following,
+        //      the words on top, the snapshots' audio, and all of it saved (songs, presets, the session, old songs)
+        auto knobReal = [&] (const char* id) { return P.apvts.getParameter (id)->convertFrom0to1 (P.apvts.getParameter (id)->getValue()); };
+        auto block = [&] (float amp, double hz, int64_t& ph)   // one block of a stereo sine (right a little quieter)
+        {
+            for (int i = 0; i < 512; ++i) { const float x = amp * (float) std::sin (2 * M_PI * hz * (double) (ph + i) / 48000.0); sb.setSample (0, i, x); sb.setSample (1, i, 0.8f * x); }
+            ph += 512; P.processBlock (sb, midi);
+        };
+        auto silentBlocks = [&] (int k) { for (int b = 0; b < k; ++b) { sb.clear(); P.processBlock (sb, midi); } };
+        auto pump = [&] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };   // the message thread's timers run
+        P.snapshots.clear(); P.setSegments ({});
+        setReal ("tlon", 0); setReal ("tlplay", 0); setReal ("tlsync", 1); setReal ("tlaudio", 1); setReal ("wxon", 0);
+        int64_t ph = 0;
+        // three snapshots; the first two hear a 331.7 hz tone, the third silence (so it keeps no audio)
+        setReal ("lucid", 0.1f); setReal ("l1mode", 0); setReal ("temp", 0.2f);
+        for (int b = 0; b < 48000 * 5 / 512; ++b) block (0.3f, 331.7, ph);
+        const int s0 = P.addSnapshot ("low");
+        const int64_t endS0 = ph;
+        setReal ("lucid", 0.9f); setReal ("l1mode", 11); setReal ("temp", 1.5f);
+        for (int b = 0; b < 48000 * 5 / 512; ++b) block (0.3f, 331.7, ph);
+        const int s1 = P.addSnapshot ("high");
+        setReal ("lucid", 0.5f); setReal ("l1mode", 5); setReal ("temp", 0.8f);
+        silentBlocks (48000 * 5 / 512);
+        const int s2 = P.addSnapshot ("mid, silent");
+        check (s0 == 0 && s1 == 1 && s2 == 2 && P.snapshots.size() == 3, "three snapshots captured");
+        // the audio: the last 4 s of the input (the tone), seamless; none when the input was silent
+        {
+            const auto& a = P.snapshots[0].audio;
+            bool same = a != nullptr && a->length() == 4 * 48000 && a->rate == 48000;
+            float err = 0;
+            if (same)
+            {
+                const int X = (int) std::round (0.05 * 48000), len = a->length();
+                const int64_t first = endS0 - len - X;   // the loop holds input samples first + X .. first + X + len (its head crossfaded)
+                for (int i = X; i < len; ++i) err = std::max (err, std::abs (a->buf.getSample (0, i) - 0.3f * (float) std::sin (2 * M_PI * 331.7 * (double) (first + i) / 48000.0)));
+            }
+            check (same && err < 1e-5f, "a snapshot keeps the last 4 s of the input (48 kHz, max error " + juce::String (err, 7) + ")");
+            check (P.snapshots[1].audio != nullptr && P.snapshots[2].audio == nullptr, "a snapshot of silence keeps no audio");
+            // seamless: the curvature across the seam (end -> start) is no bigger than the tone's own; cutting the same
+            // 4 s naively would click
+            if (a != nullptr)
+            {
+                const int len = a->length();
+                auto at = [&] (int i) { return a->buf.getSample (0, ((i % len) + len) % len); };
+                auto curv = [&] (int i) { return std::abs (at (i + 1) - 2 * at (i) + at (i - 1)); };
+                float seam = 0, body = 0;
+                for (int i = len - 64; i < len + 64; ++i) seam = std::max (seam, curv (i));
+                for (int i = 4000; i < len - 4000; ++i) body = std::max (body, curv (i));
+                const int64_t lastIn = endS0;   // the naive loop: the same 4 s, no crossfade
+                const float naive = std::abs (0.3f * (float) std::sin (2 * M_PI * 331.7 * (double) (lastIn - len) / 48000.0) - 0.3f * (float) std::sin (2 * M_PI * 331.7 * (double) (lastIn - 1) / 48000.0));
+                check (seam <= body * 1.5f + 1e-6f, "the loop is seamless: curvature at the seam " + juce::String (seam, 6) + ", in the tone " + juce::String (body, 6)
+                       + " (a naive cut would jump " + juce::String (naive, 3) + ")");
+            }
+        }
+        // the timeline: 10 s; low cuts in at 0, high glides in from it over 2 s at 3, mid cuts in at 6, a gap from 8
+        setReal ("tllen", 10); setReal ("lucid", 0.3f); setReal ("l1mode", 2); setReal ("temp", 1.0f);
+        {
+            std::vector<ns::Segment> sg (3);
+            sg[0] = { 0.0, 3.0, 0, true, 0.0 }; sg[1] = { 3.0, 3.0, 1, false, 2.0 }; sg[2] = { 6.0, 2.0, 2, true, 0.0 };
+            P.setSegments (sg);
+        }
+        auto smooth = [] (double u) { u = juce::jlimit (0.0, 1.0, u); return u * u * (3 - 2 * u); };
+        auto expLucid = [&] (double t) { return t < 3 ? 0.1 : t < 5 ? 0.1 + 0.8 * smooth ((t - 3) / 2) : t < 6 ? 0.9 : t < 8 ? 0.5 : 0.3; };
+        auto expMode = [&] (double t) { return t < 3 ? 0.0 : t < 5 ? (smooth ((t - 3) / 2) < 0.5 ? 0.0 : 11.0) : t < 6 ? 11.0 : t < 8 ? 5.0 : 2.0; };
+        auto expTemp = [&] (double t) { return t < 3 ? 0.2 : t < 5 ? 0.2 + 1.3 * smooth ((t - 3) / 2) : t < 6 ? 1.5 : t < 8 ? 0.8 : 1.0; };
+        setReal ("tlon", 1); setReal ("tlplay", 0); P.rewindTimeline(); silentBlocks (2);
+        check (std::abs (realEff ("lucid") - 0.3f) < 1e-4f && ! P.sceneEngine().timelineIsActive(), "stopped, the timeline leaves the knobs playing");
+        setReal ("tlplay", 1); P.rewindTimeline();
+        {
+            int n = 0, bad = 0, glideN = 0, beforeCut = 0, afterCut = 0, gapN = 0; float worst = 0; juce::String firstBad;
+            for (int b = 0; b < (int) (10.0 * 48000 / 512); ++b)
+            {
+                silentBlocks (1);
+                const double t = P.timelineSeconds();
+                const float dl = std::abs (realEff ("lucid") - (float) expLucid (t)), dt = std::abs (realEff ("temp") - (float) expTemp (t));
+                const bool ok = dl < 2e-4f && dt < 4e-4f && realEff ("l1mode") == (float) expMode (t);
+                worst = std::max (worst, dl); ++n;
+                if (! ok && firstBad.isEmpty()) firstBad = " (first at " + juce::String (t, 3) + " s: lucidity " + juce::String (realEff ("lucid"), 4) + ", expected " + juce::String (expLucid (t), 4) + ")";
+                bad += ok ? 0 : 1;
+                if (t > 3.1 && t < 4.9) ++glideN;
+                if (t > 5.9 && t < 6.0 && ok && realEff ("lucid") > 0.89f) ++beforeCut;
+                if (t >= 6.0 && t < 6.1 && ok && std::abs (realEff ("lucid") - 0.5f) < 1e-4f) ++afterCut;
+                if (t > 8.0 && ok) ++gapN;
+            }
+            check (bad == 0 && glideN > 100 && beforeCut > 0 && afterCut > 0 && gapN > 100,
+                   "glides and cuts per segment: " + juce::String (n - bad) + " of " + juce::String (n) + " blocks exactly as expected (" + juce::String (glideN) + " mid-glide, "
+                   + juce::String (beforeCut) + " just before the cut at 6 s, " + juce::String (afterCut) + " just after, " + juce::String (gapN) + " in the gap; worst " + juce::String (worst, 6) + ")" + firstBad);
+        }
+        // every parameter a snapshot keeps: random values, captured, recalled and played by the timeline
+        {
+            juce::Random rnd (7);
+            const auto& meta = P.sceneEngine().params();
+            auto randomise = [&]
+            {
+                for (int i = 0; i < (int) meta.size(); ++i) if (meta[(size_t) i].captured) P.getParameters()[i]->setValueNotifyingHost (rnd.nextFloat());
+                setReal ("notesinf", 0); setReal ("wxon", 0);   // (so the words and the weather add nothing on top)
+            };
+            setReal ("tlon", 0); silentBlocks (1);
+            const auto saved = P.knobs();
+            randomise(); const auto want = P.knobs(); P.addSnapshot ("everything"); const int se = (int) P.snapshots.size() - 1;
+            randomise(); P.recallSnapshot (se);
+            int total = 0, same = 0, notCaptured = 0;
+            for (int i = 0; i < (int) meta.size(); ++i)
+            {
+                if (! meta[(size_t) i].captured) { ++notCaptured; continue; }
+                ++total; same += std::abs (P.getParameters()[i]->getValue() - want[(size_t) i]) < 1e-6f ? 1 : 0;
+            }
+            check (total > 80 && same == total, "a snapshot keeps and recalls every parameter: " + juce::String (same) + " of " + juce::String (total) + " (" + juce::String (notCaptured) + " timeline / preset morph / bus / words controls left out)");
+            randomise(); setReal ("tlsync", 1); setReal ("tllen", 10); setReal ("tlaudio", 1); setReal ("pmon", 0); setReal ("pmglide", 0);
+            P.setSegments ({ { 0.0, 10.0, se, true, 0.0 } }); setReal ("tlon", 1); setReal ("tlplay", 1); P.rewindTimeline(); silentBlocks (3);
+            int played = 0;
+            for (int i = 0; i < (int) meta.size(); ++i) if (meta[(size_t) i].captured) played += std::abs (P.effectiveValue (i) - want[(size_t) i]) < 1e-6f ? 1 : 0;
+            check (played == total, "the timeline plays every parameter of a snapshot: " + juce::String (played) + " of " + juce::String (total));
+            setReal ("tlon", 0); silentBlocks (1);
+            P.deleteSnapshot (se);
+            // back as it was (the radio, the weather, learning too)
+            for (int i = 0; i < (int) meta.size(); ++i) P.getParameters()[i]->setValueNotifyingHost (saved[(size_t) i]);
+        }
+        // the knobs follow the timeline while it plays (the message thread's timer), and stop when it stops
+        {
+            P.setSegments ({ { 0.0, 3.0, 0, true, 0.0 }, { 3.0, 3.0, 1, false, 2.0 }, { 6.0, 2.0, 2, true, 0.0 } });
+            setReal ("tllen", 10); setReal ("tlsync", 1); setReal ("lucid", 0.3f); setReal ("l1mode", 2); setReal ("temp", 1.0f);
+            setReal ("tlon", 1); setReal ("tlplay", 1); P.rewindTimeline();
+            silentBlocks ((int) (4.0 * 48000 / 512));   // mid-glide
+            pump (150);
+            const double t = P.timelineSeconds();
+            const auto& meta = P.sceneEngine().params();
+            int follow = 0, total = 0;
+            for (int i = 0; i < (int) meta.size(); ++i) if (meta[(size_t) i].captured) { ++total; follow += std::abs (P.getParameters()[i]->getValue() - P.effectiveValue (i)) < 1e-5f ? 1 : 0; }
+            check (std::abs (knobReal ("lucid") - (float) expLucid (t)) < 2e-4f && knobReal ("l1mode") == (float) expMode (t) && follow == total,
+                   "while it plays the knobs follow: lucidity knob " + juce::String (knobReal ("lucid"), 4) + " at " + juce::String (t, 2) + " s (expected " + juce::String (expLucid (t), 4)
+                   + "), " + juce::String (follow) + " of " + juce::String (total) + " parameters where the timeline plays them");
+            silentBlocks ((int) (2.5 * 48000 / 512)); pump (150);   // in the third segment (a cut to mid)
+            check (std::abs (knobReal ("lucid") - 0.5f) < 1e-4f && knobReal ("l1mode") == 5.0f, "the knobs follow a cut");
+            setReal ("tlplay", 0); silentBlocks (2); pump (100);
+            setReal ("lucid", 0.42f); pump (150); silentBlocks (2);
+            check (std::abs (knobReal ("lucid") - 0.42f) < 1e-4f && std::abs (realEff ("lucid") - 0.42f) < 1e-4f, "stopped, nothing is written: a knob turned by hand stays (and plays)");
+            // the words: a separate layer on top of the timeline (the knob shows the timeline, the dot where the words push)
+            setReal ("tlplay", 1); P.rewindTimeline(); silentBlocks ((int) (6.5 * 48000 / 512)); pump (150);   // in mid (cut, held)
+            const float knobW = P.apvts.getParameter ("width")->getValue(), snapW = P.snapshots[2].sound[(size_t) P.paramIndex ("width")];
+            P.setNotes ("a dark, slow, vast cathedral in the fog"); setReal ("notesinf", 1.0f); silentBlocks (4); pump (120);
+            const float onTl = P.effectiveValue (P.paramIndex ("width")) - P.apvts.getParameter ("width")->getValue();
+            const bool knobStill = std::abs (P.apvts.getParameter ("width")->getValue() - snapW) < 1e-5f && std::abs (knobW - snapW) < 1e-5f;
+            setReal ("tlon", 0); P.apvts.getParameter ("width")->setValueNotifyingHost (snapW); silentBlocks (4);
+            const float offTl = P.effectiveValue (P.paramIndex ("width")) - P.apvts.getParameter ("width")->getValue();
+            check (knobStill && onTl > 0.05f && std::abs (onTl - offTl) < 1e-4f,
+                   "the words move the parameters on top of the timeline: width +" + juce::String (onTl, 3) + " over the scene (+" + juce::String (offTl, 3) + " over the same knob without the timeline), the knob shows the scene");
+            setReal ("notesinf", 0.0f); P.setNotes ({});
+        }
+        // the snapshots' audio becomes the network's input while the timeline plays
+        {
+            setReal ("tlon", 1); setReal ("tlplay", 1); setReal ("tlaudio", 1); P.rewindTimeline();
+            silentBlocks ((int) (1.0 * 48000 / 512));   // in 'low' (with audio), the live input silent
+            float pk = 0; for (int b = 0; b < 40; ++b) { silentBlocks (1); pk = std::max (pk, P.networkInputPeak()); }
+            const float telIn = P.instance().telemetry().gInPeak;
+            silentBlocks ((int) (5.5 * 48000 / 512));   // in 'mid' (no audio): the live input (silence)
+            float pkMid = 0; for (int b = 0; b < 20; ++b) { silentBlocks (1); pkMid = std::max (pkMid, P.networkInputPeak()); }
+            setReal ("tlaudio", 0); P.rewindTimeline(); silentBlocks (60);
+            float pkOff = 0; for (int b = 0; b < 20; ++b) { silentBlocks (1); pkOff = std::max (pkOff, P.networkInputPeak()); }
+            setReal ("tlaudio", 2); P.rewindTimeline(); silentBlocks (60);
+            float pkWith = 0; for (int b = 0; b < 20; ++b) { silentBlocks (1); pkWith = std::max (pkWith, P.networkInputPeak()); }
+            check (pk > 0.25f && pk < 0.35f && telIn > -16.0f && pkMid < 1e-6f && pkOff < 1e-6f && pkWith > 0.25f,
+                   "the snapshot's loop is what the network hears (peak " + juce::String (pk, 3) + ", the instance's input meter " + juce::String (telIn, 1) + " dBFS, the live input silent); "
+                   "a snapshot without audio passes the live input (" + juce::String (pkMid, 4) + "); 'off' " + juce::String (pkOff, 4) + ", 'with the input' " + juce::String (pkWith, 3));
+            // across the loop's own seam while it plays (one segment longer than the loop): no click
+            setReal ("tlaudio", 1); P.setSegments ({ { 0.0, 10.0, 0, true, 0.0 } }); P.rewindTimeline(); silentBlocks (4);
+            std::vector<float> rec;
+            for (int b = 0; b < (int) (5.0 * 48000 / 512); ++b) { silentBlocks (1); rec.insert (rec.end(), P.networkInputBlock(), P.networkInputBlock() + 512); }
+            float curv = 0; for (size_t i = 1; i + 1 < rec.size(); ++i) curv = std::max (curv, std::abs (rec[i + 1] - 2 * rec[i] + rec[i - 1]));
+            const float toneCurv = 0.3f * (float) std::pow (2 * M_PI * 331.7 / 48000.0, 2.0);
+            check (curv < toneCurv * 2.0f, "playing the loop round its seam: no click (curvature " + juce::String (curv, 6) + ", the tone's own " + juce::String (toneCurv, 6) + ")");
+        }
+        // crossfaded across a glide, switched at a cut: two loops of different tones (375 hz, 1500 hz: whole cycles per block)
+        {
+            setReal ("tlon", 0); silentBlocks (1);
+            for (int b = 0; b < 48000 * 5 / 512; ++b) block (0.3f, 375.0, ph);
+            const int a = P.addSnapshot ("tone a");
+            for (int b = 0; b < 48000 * 5 / 512; ++b) block (0.3f, 1500.0, ph);
+            const int c = P.addSnapshot ("tone b");
+            P.setSegments ({ { 0.0, 2.0, a, true, 0.0 }, { 2.0, 3.0, c, false, 2.0 }, { 5.0, 2.0, a, true, 0.0 } });
+            auto amp = [&] (double hz)
+            {
+                const float* x = P.networkInputBlock(); double re = 0, im = 0;
+                for (int i = 0; i < 512; ++i) { re += x[i] * std::cos (2 * M_PI * hz * i / 48000.0); im += x[i] * std::sin (2 * M_PI * hz * i / 48000.0); }
+                return 2.0 / 512 * std::sqrt (re * re + im * im);
+            };
+            setReal ("tlon", 1); setReal ("tlplay", 1); P.rewindTimeline(); silentBlocks (1);
+            auto at = [&] (double secs) { while (P.timelineSeconds() + 512 / 48000.0 < secs) silentBlocks (1); silentBlocks (1); return std::pair { amp (375.0), amp (1500.0) }; };
+            const auto before = at (1.0), mid = at (3.0), after = at (4.6), cutAfter = at (5.1);
+            const double w = smooth ((P.timelineSeconds() - 3.0) / 2.0); (void) w;
+            check (before.first > 0.27 && before.second < 0.01 && mid.first > 0.08 && mid.second > 0.08 && std::abs (mid.first + mid.second - 0.3) < 0.04
+                   && after.second > 0.28 && after.first < 0.02 && cutAfter.first > 0.28 && cutAfter.second < 0.01,
+                   "a glide crossfades the loops (before it: a " + juce::String (before.first, 3) + ", b " + juce::String (before.second, 3) + "; half way: a " + juce::String (mid.first, 3) + " + b "
+                   + juce::String (mid.second, 3) + "; after: a " + juce::String (after.first, 3) + ", b " + juce::String (after.second, 3) + "), a cut switches (after it: a "
+                   + juce::String (cutAfter.first, 3) + ", b " + juce::String (cutAfter.second, 3) + ")");
+            setReal ("tlon", 0); silentBlocks (2);
+            P.deleteSnapshot (c); P.deleteSnapshot (a);
+        }
+        P.setSegments ({ { 0.0, 3.0, 0, true, 0.0 }, { 3.0, 3.0, 1, false, 2.0 }, { 6.0, 2.0, 2, true, 0.0 } });
+        setReal ("tlon", 0); setReal ("tlplay", 0); silentBlocks (2);
         setReal ("lucid", 0.5f);
-        setReal ("tllen", 1); setReal ("tlbpm", 120); setReal ("tlsync", 1); setReal ("tlmode", 0);
-        P.setMarkers ({ { 0.0, 0 }, { 2.0, 1 } });   // one bar of 4 beats: low at 1, high at 3
-        setReal ("tlon", 1); setReal ("tlplay", 0); P.rewindTimeline(); play (0.02);
-        check (std::abs (realEff ("lucid") - 0.1f) < 0.02f, "timeline holding at the start plays the first snapshot");
-        setReal ("tlplay", 1); play (0.5);   // 1 beat at 120 bpm: half way from low to high
-        const float tmid = realEff ("lucid"), tl1 = P.apvts.getParameter ("l1mode")->convertFrom0to1 (P.effectiveValue (idx ("l1mode")));
-        check (tmid > 0.4f && tmid < 0.6f, "timeline morph: lucidity " + juce::String (tmid, 3) + " half way between the markers (beat " + juce::String (P.timelineBeat(), 2) + ")");
-        check (tl1 == 0.0f || tl1 == 11.0f, "timeline morph: an engine choice is one of the two, never in between");
-        setReal ("tlmode", 1); play (0.02);
-        check (std::abs (realEff ("lucid") - 0.1f) < 0.02f, "timeline cut: the first snapshot holds until the next marker");
-        play (0.55);   // (whole blocks: a little past the marker on beat 2)
-        check (std::abs (realEff ("lucid") - 0.9f) < 0.02f && P.apvts.getParameter ("l1mode")->convertFrom0to1 (P.effectiveValue (idx ("l1mode"))) == 11.0f,
-               "timeline cut: hard cut to the second snapshot at its marker (beat " + juce::String (P.timelineBeat(), 2) + ", lucidity " + juce::String (realEff ("lucid"), 3)
-               + ", engine " + juce::String (P.apvts.getParameter ("l1mode")->convertFrom0to1 (P.effectiveValue (idx ("l1mode")))) + ")");
-        play (1.2);   // past the end of the bar: round the loop, back to the first
-        check (std::abs (realEff ("lucid") - 0.1f) < 0.02f, "the timeline loops (beat " + juce::String (P.timelineBeat(), 2) + ")");
-        setReal ("tlon", 0); play (0.05);
-        check (std::abs (realEff ("lucid") - 0.5f) < 0.01f, "timeline off: the knobs play again");
-        // snapshot recall, delete (markers follow)
-        P.recallSnapshot (1); play (0.05);
-        check (std::abs (P.apvts.getParameter ("lucid")->convertFrom0to1 (P.apvts.getParameter ("lucid")->getValue()) - 0.9f) < 0.01f, "a snapshot recalls its knobs");
-        // songs: save, change, recall, delete
+        // snapshot recall
+        P.recallSnapshot (1); silentBlocks (4);
+        check (std::abs (knobReal ("lucid") - 0.9f) < 0.01f, "a snapshot recalls its knobs");
+        auto sameAudio = [] (const ns::SnapAudioPtr& x, const ns::SnapAudioPtr& y, float& err)
+        {
+            err = 0;
+            if (x == nullptr || y == nullptr) return x == y;
+            if (x->length() != y->length() || x->rate != y->rate) return false;
+            for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < x->length(); ++i) err = std::max (err, std::abs (x->buf.getSample (ch, i) - y->buf.getSample (ch, i)));
+            return err < 2.0f / 8388608.0f;   // 24-bit
+        };
+        auto sameSegments = [] (const std::vector<ns::Segment>& x, const std::vector<ns::Segment>& y)
+        {
+            if (x.size() != y.size()) return false;
+            for (size_t k = 0; k < x.size(); ++k)
+                if (std::abs (x[k].start - y[k].start) > 1e-9 || std::abs (x[k].len - y[k].len) > 1e-9 || x[k].snap != y[k].snap || x[k].cut != y[k].cut || std::abs (x[k].glide - y[k].glide) > 1e-9) return false;
+            return true;
+        };
+        auto sameSnaps = [&] (ns::Processor& q, juce::String& why)
+        {
+            float worst = 0; bool ok = q.snapshots.size() == P.snapshots.size();
+            for (size_t k = 0; ok && k < P.snapshots.size(); ++k)
+            {
+                float e = 0; ok = ok && q.snapshots[k].name == P.snapshots[k].name && sameAudio (q.snapshots[k].audio, P.snapshots[k].audio, e); worst = std::max (worst, e);
+                for (int i = 0; ok && i < (int) P.snapshots[k].sound.size(); ++i)
+                    if (P.sceneEngine().params()[(size_t) i].captured) ok = std::abs (q.snapshots[k].sound[(size_t) i] - P.snapshots[k].sound[(size_t) i]) < 1e-5f;
+            }
+            why = "audio within " + juce::String (worst * 8388608.0f, 2) + " lsb of 24 bit";
+            return ok && sameSegments (q.segments, P.segments);
+        };
+        // songs: save, change, recall (audio and segments too), delete
         P.songFolder().deleteRecursively();
         check (P.saveSong ("test song") && P.songList().contains ("test song"), "a song is saved and listed");
+        const auto keepSnaps = P.snapshots; const auto keepSegs = P.segments;
         P.deleteSnapshot (0);
-        check (P.snapshots.size() == 1 && P.markers.size() == 1 && P.markers[0].snap == 0, "deleting a snapshot takes its markers and renumbers the rest");
-        check (P.recallSong ("test song") && P.snapshots.size() == 2 && P.markers.size() == 2 && P.snapshots[1].name == "high", "a song recalls every snapshot and marker");
-        // the session keeps snapshots, markers, the morph ends
-        { juce::MemoryBlock m2; P.getStateInformation (m2); ns::Processor q; q.setStateInformation (m2.getData(), (int) m2.getSize());
-          check (q.snapshots.size() == 2 && q.markers.size() == 2 && q.morphA == "first light" && q.currentSong == "test song", "the session keeps the snapshots, the timeline and the morph ends"); }
+        check (P.snapshots.size() == 2 && P.segments.size() == 2 && P.segments[0].snap == 0, "deleting a snapshot takes its segments and renumbers the rest");
+        {
+            ns::Processor q; juce::String why;
+            P.snapshots = keepSnaps; P.setSegments (keepSegs);
+            check (q.recallSong ("test song") && sameSnaps (q, why) && q.snapshots[0].audio != nullptr && q.snapshots[2].audio == nullptr,
+                   "a song recalls every snapshot (with its audio) and every segment (" + why + ")");
+        }
+        // a preset saved with snapshots brings them back
+        {
+            P.presetFolder().getChildFile ("with snapshots.nspreset").deleteFile();
+            check (P.saveUserPreset ("with snapshots"), "a preset with snapshots is saved");
+            ns::Processor q; juce::String why;
+            check (q.recallPreset ("with snapshots") && sameSnaps (q, why), "recalling it restores the snapshots, their audio and the timeline (" + why + ")");
+            P.deleteUserPreset ("with snapshots");
+        }
+        // the session keeps snapshots (with audio), segments, the morph ends; a different sample rate resamples the loops
+        { juce::MemoryBlock m2; P.getStateInformation (m2);
+          ns::Processor q; q.setPlayConfigDetails (2, 2, 44100, 512); q.prepareToPlay (44100, 512); q.setStateInformation (m2.getData(), (int) m2.getSize());
+          juce::String why;
+          check (sameSnaps (q, why) && q.morphA == "first light" && q.currentSong == "test song" && (int) q.apvts.getRawParameterValue ("tlaudio")->load() == (int) P.apvts.getRawParameterValue ("tlaudio")->load(),
+                 "the session keeps the snapshots (" + why + "), the segments and the morph ends");
+          q.followTimeline();
+          const auto& pl = q.snapshots[0].playable;
+          check (pl != nullptr && pl->rate == 44100 && std::abs (pl->length() - 4 * 44100) <= 1, "at 44.1 kHz the 48 kHz loops are resampled (" + juce::String (pl ? pl->length() : 0) + " samples)"); }
         check (P.deleteSong ("test song") && P.songList().isEmpty(), "a song is deleted");
+        // an old song (markers on beats, one tempo, morph or cut for all) still loads, as segments in seconds
+        {
+            const char* old = R"(<NSSONG version="1" tllen="2" tlmode="0" tlsync="1" tlbpm="120">
+                <SNAP name="a"><SOUND><P id="lucid" v="0.2"/></SOUND></SNAP><SNAP name="b"><SOUND><P id="lucid" v="0.8"/></SOUND></SNAP>
+                <MARK beat="0" snap="0"/><MARK beat="4" snap="1"/></NSSONG>)";
+            P.songFolder().createDirectory(); P.songFolder().getChildFile ("old one.nssong").replaceWithText (old);
+            const bool ok = P.recallSong ("old one");
+            const auto& g = P.segments;
+            check (ok && P.snapshots.size() == 2 && g.size() == 2 && g[0].start == 0 && g[0].len == 2 && g[1].start == 2 && g[1].len == 2 && ! g[1].cut && g[1].glide == 1.0
+                   && std::abs (P.apvts.getRawParameterValue ("tllen")->load() - 4.0f) < 1e-3f && std::abs (P.apvts.getParameter ("lucid")->convertFrom0to1 (P.snapshots[1].sound[(size_t) P.paramIndex ("lucid")]) - 0.8f) < 1e-4f,
+                   "an old song (2 bars at 120 bpm, markers on beats 1 and 5) loads as two 2 s segments in a 4 s timeline");
+            // and inside an old session
+            juce::MemoryBlock m3; P.getStateInformation (m3);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (m3.getData(), (int) m3.getSize());
+            if (auto* e = xml->getChildByName ("NSSONG")) xml->removeChildElement (e, true);
+            xml->addChildElement (juce::XmlDocument::parse (old).release());
+            juce::MemoryBlock m4; juce::AudioProcessor::copyXmlToBinary (*xml, m4);
+            ns::Processor q; q.setStateInformation (m4.getData(), (int) m4.getSize());
+            check (q.snapshots.size() == 2 && q.segments.size() == 2 && q.segments[1].start == 2.0, "an old session's timeline loads too");
+            P.deleteSong ("old one");
+        }
+        P.snapshots.clear(); P.setSegments ({}); setReal ("tlon", 0); setReal ("tlplay", 0); setReal ("tllen", 30);
         // the journal: legacy import, save, overwrite, recall, delete, init
         {
             auto jdir = juce::File (juce::String (P.brain().folder()));
@@ -675,7 +933,7 @@ int main (int argc, char** argv)
             auto p3 = std::make_unique<ns::Processor>();
             check (p3->journalEntries().size() == 1, "the journal is shared by every instance");
         }
-        P.snapshots.clear(); P.setMarkers ({}); setReal ("tlon", 0); setReal ("pmon", 0); setReal ("notesinf", 0.6f);
+        P.snapshots.clear(); P.setSegments ({}); setReal ("tlon", 0); setReal ("pmon", 0); setReal ("notesinf", 0.6f);
     }
     // ---- the neural convolution: the network writes responses, and they ring in the output after the input stops
     {
@@ -686,16 +944,23 @@ int main (int argc, char** argv)
         {
             setReal ("cvmix", mixv); setReal ("cvlen", 2.0f); setReal ("cvrate", 0.5f); setReal ("nebula", 0.0f); setReal ("mix", 1.0f);
             for (int k = 0; k < 48000 * 3 / 512; ++k) { for (int i = 0; i < 512; ++i) { const float x = 0.3f * std::sin ((float) (k * 512 + i) * 0.04f); sb.setSample (0, i, x); sb.setSample (1, i, x); } P.processBlock (sb, midi); juce::Thread::sleep (1); }
-            double e = 0;   // the input stops: what is left 0.3 .. 0.8 s later
-            for (int k = 0; k < 48000 * 8 / 10 / 512; ++k) { sb.clear(); P.processBlock (sb, midi); if (k > 48000 * 3 / 10 / 512) for (int i = 0; i < 512; ++i) e += sb.getSample (0, i) * sb.getSample (0, i); }
+            // the sound stops: the input and every layer (the instrument would otherwise dream on, by design); what is left
+            // 0.3 .. 1.0 s later is the reverb's tail
+            for (auto* id : { "l1on", "l2on", "l3on", "l4on" }) setReal (id, 0.0f);
+            double e = 0;
+            for (int k = 0; k < 48000 / 512; ++k) { sb.clear(); P.processBlock (sb, midi); if (k > 48000 * 3 / 10 / 512) for (int i = 0; i < 512; ++i) e += sb.getSample (0, i) * sb.getSample (0, i); }
+            setReal ("l1on", 1.0f); setReal ("l2on", 1.0f);
             return e;
         };
         // (Neurogrande: the room's own late field, which the room network keeps reshaping, would mask the measurement)
         if (P.apvts.getParameter ("late") != nullptr) { setReal ("late", 0.0f); setReal ("roomlearn", 0.0f); setReal ("early", 0.0f); }
+        // (the network must not learn between the two measurements, or the baseline drifts: offline = the brain frozen)
+        setReal ("learnmode", 1.0f); setReal ("tlon", 0.0f);
         const auto g0 = P.instance().convolution().generationCount();
         const double dry = tailAfter (0.0f), wet = tailAfter (0.8f);
         check (P.instance().convolution().generationCount() > g0, "neural convolution: the network wrote " + juce::String ((juce::int64) (P.instance().convolution().generationCount() - g0)) + " responses while playing");
-        check (wet > dry * 2 && wet > 1e-6, "neural convolution: it rings after the input stops (" + juce::String (10 * std::log10 ((wet + 1e-20) / (dry + 1e-20)), 1) + " db more tail than without)");
+        check (wet > dry * 10 && wet > 1e-6, "neural convolution: it rings after the sound stops (" + juce::String (10 * std::log10 ((wet + 1e-20) / (dry + 1e-20)), 1) + " db more tail than without)");
+        setReal ("learnmode", 0.0f);
         setReal ("cvmix", 0.0f); setReal ("nebula", 0.25f);
     }
     // ---- the words: a story moves almost every parameter; read along walks through it
@@ -839,11 +1104,18 @@ int main (int argc, char** argv)
             P.journalSave();
             setReal ("nrmode", 1); setReal ("nrwpm", 90); setReal ("notesinf", 1.0f);
             P.snapshots.clear();
-            setReal ("lucid", 0.8f); setReal ("nebula", 0.2f); P.addSnapshot ("corridor");
-            setReal ("lucid", 0.3f); setReal ("nebula", 0.7f); setReal ("temp", 1.2f); P.addSnapshot ("night sky");
-            setReal ("drift", 0.6f); setReal ("tilt", -0.5f); P.addSnapshot ("static, fog");
-            P.setMarkers ({ { 0.0, 0 }, { 8.0, 1 }, { 16.0, 2 }, { 26.0, 1 } });
-            setReal ("tlon", 1); setReal ("tllen", 8); setReal ("tlsync", 1); setReal ("tlplay", 1); setReal ("tlmode", 0); setReal ("pmglide", 1.5f);
+            // (the snapshots hear the input: a low tone, a brighter one; the third a quiet moment, so it keeps no audio)
+            auto hear = [&] (float amp, float w, double secs)
+            {
+                juce::AudioBuffer<float> hb (2, 512);
+                for (int k = 0; k < (int) (secs * 48000 / 512); ++k)
+                { for (int i = 0; i < 512; ++i) { const float x = amp * std::sin ((float) (k * 512 + i) * w) * (0.6f + 0.4f * std::sin ((float) (k * 512 + i) * 0.0002f)); hb.setSample (0, i, x); hb.setSample (1, i, x * 0.7f); } P.processBlock (hb, midi); }
+            };
+            hear (0.25f, 0.02f, 4.5); setReal ("lucid", 0.8f); setReal ("nebula", 0.2f); P.addSnapshot ("corridor");
+            hear (0.2f, 0.07f, 4.5); setReal ("lucid", 0.3f); setReal ("nebula", 0.7f); setReal ("temp", 1.2f); P.addSnapshot ("night sky");
+            hear (0.0f, 0.01f, 4.5); setReal ("drift", 0.6f); setReal ("tilt", -0.5f); P.addSnapshot ("static, fog");
+            P.setSegments ({ { 0.0, 7.0, 0, true, 0.0 }, { 7.0, 9.0, 1, false, 4.0 }, { 16.0, 5.5, 2, true, 0.0 }, { 23.0, 7.0, 1, false, 2.5 } });
+            setReal ("tlon", 1); setReal ("tllen", 30); setReal ("tlsync", 1); setReal ("tlplay", 1); setReal ("tlmode", 0); setReal ("tlaudio", 1); setReal ("pmglide", 1.5f);
             P.saveSong ("expedition"); P.saveUserPreset ("dream ship");
             P.setMorphEnds ("first light", "wormhole"); setReal ("pmorph", 0.35f);
             P.setWeatherMap (0, 6, "nebula"); P.setWeatherMap (1, 8, "drift"); P.setWeatherMap (2, 15, "tilt");

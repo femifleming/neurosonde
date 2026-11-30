@@ -7,8 +7,9 @@
 //   live       the IQ slice the receiver streams (+-~5.9 kHz around its centre), analysed here: fresh, and
 //              a retune inside it needs no server round trip
 //   matching   weighted normalised cross-correlation of the input's dB shape against every dial position, for
-//              USB (RF f..f+B -> audio 0..B), LSB (mirrored) and AM (both sides); best candidates, a score
-//              curve, and a choice with hysteresis (dwell, gain to jump, follow speed)
+//              USB (RF f..f+B -> audio 0..B), LSB (mirrored), and AM on carriers only (both sidebands folded onto
+//              the audio band, as an envelope detector hears them; carriers put on the broadcast raster); best
+//              candidates, a score curve, and a choice with hysteresis (dwell, gain to jump, follow speed)
 // JUCE-free; the analysers' push() is realtime-safe, everything else runs on a worker (Radio's matcher thread).
 #pragma once
 #include "RadioDsp.h"
@@ -287,19 +288,70 @@ struct Candidate
     int64_t ageMs = 0;           // age of the RF data it was judged on
 };
 
+/** AM: what an envelope detector makes of a carrier in cell c, as audio cells 0..K (dB): both sidebands folded
+    onto the audio band, their powers averaged (|X(fc+f)|^2 + |X(fc-f)|^2; a sideband the other lacks is heard
+    too), and the lowest cells, which are the carrier itself (the detector takes it out as DC), as the next one.
+    False if the carrier is too near the edge for K cells on both sides. */
+inline bool amFold (const float* rf, int n, int c, int K, float* out)
+{
+    if (c - K < 0 || c + K >= n || K < 4) return false;
+    for (int k = 3; k < K; ++k) out[k] = toDb (0.5f * (std::pow (10.0f, rf[c + k] / 10.0f) + std::pow (10.0f, rf[c - k] / 10.0f)));
+    out[0] = out[1] = out[2] = out[3];
+    return true;
+}
+
+/** cells that look like AM carriers: the highest point within +-200 Hz, standing at least minProm dB above the
+    median of the +-2.5 kHz around it (outside +-100 Hz), with K cells free on both sides */
+inline void findCarriers (const float* rf, int n, int K, std::vector<int>& out, float minProm = 10.0f)
+{
+    out.clear();
+    std::vector<float> win;
+    for (int c = std::max (K, 8); c < n - std::max (K, 8); ++c)
+    {
+        const float v = rf[c];
+        if (v < -135.0f) continue;
+        bool peak = true;
+        for (int d = 1; d <= 8 && peak; ++d) peak = v > rf[c - d] && v >= rf[c + d];
+        if (! peak) continue;
+        win.clear();
+        for (int d = 4; d <= 100; ++d) { if (c - d >= 0) win.push_back (rf[c - d]); if (c + d < n) win.push_back (rf[c + d]); }
+        if (win.empty()) continue;
+        std::nth_element (win.begin(), win.begin() + (long) win.size() / 2, win.end());
+        if (v - win[win.size() / 2] >= minProm) out.push_back (c);
+    }
+}
+/** a carrier's frequency (kHz) from its cell (base = the kHz of cell 0's lower edge): the peak refined between the
+    cells around it, then put on the broadcast raster (5 kHz on shortwave, 9 or 10 kHz below 1.8 MHz) when it is
+    within 60 Hz of it */
+inline double carrierKHz (const float* rf, int n, int c, double baseKHz)
+{
+    double d = 0;
+    if (c > 0 && c + 1 < n)
+    {
+        const double l = rf[c - 1], m = rf[c], r = rf[c + 1], den = l - 2 * m + r;
+        if (den < -1e-6) d = std::clamp (0.5 * (l - r) / den, -0.5, 0.5);
+    }
+    const double f = baseKHz + (c + 0.5 + d) * kCellHz / 1000.0;
+    auto snap = [f] (double step) { return std::round (f / step) * step; };
+    double best = snap (5.0);
+    if (f < 1800.0) { const double a = snap (9.0), b = snap (10.0); best = std::abs (a - f) < std::abs (b - f) ? a : b; }
+    return std::abs (best - f) <= 0.060 ? best : f;
+}
+
 /** Weighted normalised cross-correlation of the input shape a[0..K) against an RF dB array at dial cell c.
-    USB: r[k] = rf[c + k]; LSB: r[k] = rf[c - 1 - k]; AM: the mean of both. Returns -1 if out of range. */
+    USB: r[k] = rf[c + k]; LSB: r[k] = rf[c - 1 - k]; AM (c the carrier's cell): amFold. Returns -1 if out of range. */
 inline float nccAt (const float* a, const float* w, int K, const float* rf, int n, int c, Side side)
 {
     if (side == Side::USB && (c < 0 || c + K > n)) return -1;
     if (side == Side::LSB && (c - K < 0 || c > n)) return -1;
-    if (side == Side::AM && (c - K < 0 || c + K > n)) return -1;
+    std::array<float, kAudioCells> fold {};
+    if (side == Side::AM && (K > kAudioCells || ! amFold (rf, n, c, K, fold.data()))) return -1;
     double sw = 0, sa = 0, sr = 0;
     auto r = [&] (int k) -> float
     {
         if (side == Side::USB) return rf[c + k];
         if (side == Side::LSB) return rf[c - 1 - k];
-        return 0.5f * (rf[c + k] + rf[c - 1 - k]);
+        return fold[(size_t) k];
     };
     for (int k = 0; k < K; ++k) { sw += w[k]; sa += w[k] * a[k]; sr += w[k] * r (k); }
     if (sw <= 0) return -1;
@@ -318,8 +370,8 @@ inline float nccAt (const float* a, const float* w, int K, const float* rf, int 
 struct TunerOptions
 {
     int voices = 1;                    // 1..4 receivers searching together (matching pursuit)
-    float bandwidthHz = 3000.0f;       // how much of the target spectrum is matched (<= 6000)
-    bool usb = true, lsb = true, am = false;
+    float bandwidthHz = 3000.0f;       // how much of the target spectrum is matched (<= 6000); also the voices' passband
+    bool usb = true, lsb = true, am = false;   // what the voices may use: sidebands, and AM (on carriers only)
     bool energyWeighted = true;        // weight cells by the target's energy (quiet cells matter less)
     float followSpeed = 0.5f;          // 0 = sticky, 1 = jumps as soon as something matches better
     float minScore = 0.35f;            // below this a voice holds where it is
@@ -329,6 +381,18 @@ struct TunerOptions
     bool shaping = true;               // EQ each voice so the sum follows the target envelope
     float minContrastDb = 3.0f;        // a target flatter than this (std of its dB shape) is not matched
 };
+
+/** the "radios use" choice (parameter swdemod): sidebands matched to 3 kHz (as always); AM on broadcast carriers,
+    matched to 4.5 kHz (an AM broadcast carries audio to 4.5 kHz, and a +-4.5 kHz passband keeps the next channel's
+    carrier, 5 kHz away, out); or both, each voice whichever matches best, sidebands then also to 4.5 kHz (the
+    receiver's IQ, 12 kS/s, is +-5.85 kHz wide: room for 4.5 kHz on either side of the dial) */
+enum class RadiosUse : int { Sidebands = 0, AM, Both };
+inline void setRadiosUse (TunerOptions& o, RadiosUse u)
+{
+    o.usb = o.lsb = u != RadiosUse::AM;
+    o.am = u != RadiosUse::Sidebands;
+    o.bandwidthHz = u == RadiosUse::Sidebands ? 3000.0f : 4500.0f;
+}
 
 struct Decision
 {
@@ -590,10 +654,10 @@ public:
             searchLive (v, K, found);
             if (atlasPass) { vs_.atlasCands.clear(); searchAtlas (v, K, nowMs, vs_.atlasCands); }
             for (auto& c : vs_.atlasCands) found.push_back (c);
-            // other voices' places are taken
+            // other voices' places are taken (the earlier ones' as just decided, the later ones' as they stand)
             found.erase (std::remove_if (found.begin(), found.end(), [&] (const Candidate& c)
             {
-                for (int u = 0; u < v; ++u) if (std::abs (vs[(size_t) u].dial - c.dialKHz) * 1000.0 < K * kCellHz * 0.5) return true;
+                for (int u = 0; u < V; ++u) if (u != v && std::abs (vs[(size_t) u].dial - c.dialKHz) * 1000.0 < K * kCellHz * 0.5) return true;
                 return false;
             }), found.end());
             std::sort (found.begin(), found.end(), [] (const Candidate& x, const Candidate& y) { return x.score > y.score; });
@@ -758,13 +822,23 @@ private:
         if (! opt.useLive || ! lv.ready()) return;
         const auto& r = lv.dB();
         const double c0 = lv.centreKHz() - IqSpectrum::kHalf * kCellHz / 1000.0;
-        for (int c = 0; c <= IqSpectrum::kCells; ++c)
-            for (Side s : { Side::USB, Side::LSB, Side::AM })
+        if (opt.usb || opt.lsb)
+            for (int c = 0; c <= IqSpectrum::kCells; ++c)
+                for (Side s : { Side::USB, Side::LSB })
+                {
+                    if (! sideOn (s)) continue;
+                    const float sc = nccAt (a.data(), w.data(), K, r.data(), IqSpectrum::kCells, c, s);
+                    if (sc > -1) found.push_back ({ c0 + c * kCellHz / 1000.0, s, sc + opt.liveBonus, true, 0 });
+                }
+        if (opt.am)
+        {
+            findCarriers (r.data(), IqSpectrum::kCells, K, carriers);
+            for (int c : carriers)
             {
-                if (! sideOn (s)) continue;
-                const float sc = nccAt (a.data(), w.data(), K, r.data(), IqSpectrum::kCells, c, s);
-                if (sc > -1) found.push_back ({ c0 + c * kCellHz / 1000.0, s, sc + opt.liveBonus, true, 0 });
+                const float sc = nccAt (a.data(), w.data(), K, r.data(), IqSpectrum::kCells, c, Side::AM);
+                if (sc > -1) found.push_back ({ carrierKHz (r.data(), IqSpectrum::kCells, c, c0), Side::AM, sc + opt.liveBonus, true, 0 });
             }
+        }
         if (v == 0) { liveDb.assign (r.begin(), r.end()); liveCentre = lv.centreKHz(); }
     }
     void searchAtlas (int v, int K, int64_t nowMs, std::vector<Candidate>& found)
@@ -772,36 +846,54 @@ private:
         const int n = atlas.cells();
         const float* rf = atlas.dB().data();
         const int step = std::max (1, n / 16000);
-        auto best = [&] (int c, Side& bs)
+        // sidebands: every dial position (on a coarser step for very wide ranges)
+        auto bestSsb = [&] (int c, Side& bs)
         {
             float b = -2;
-            for (Side s : { Side::USB, Side::LSB, Side::AM })
+            for (Side s : { Side::USB, Side::LSB })
                 if (sideOn (s)) { const float sc = nccAt (a.data(), w.data(), K, rf, n, c, s); if (sc > b) { b = sc; bs = s; } }
             return b;
         };
         std::vector<float> sc ((size_t) n, -1.0f);
-        Side bs = Side::USB;
-        for (int c = 0; c < n; c += step) sc[(size_t) c] = best (c, bs);
+        std::vector<uint8_t> sd ((size_t) n, (uint8_t) Side::USB);
+        if (opt.usb || opt.lsb)
+            for (int c = 0; c < n; c += step) { Side bs = Side::USB; sc[(size_t) c] = bestSsb (c, bs); sd[(size_t) c] = (uint8_t) bs; }
+        // AM: only on carriers (anywhere else an envelope detector makes a mess of whatever is there, not this)
+        if (opt.am)
+        {
+            findCarriers (rf, n, K, carriers);
+            for (int c : carriers)
+            {
+                const float b = nccAt (a.data(), w.data(), K, rf, n, c, Side::AM);
+                if (b > sc[(size_t) c]) { sc[(size_t) c] = b; sd[(size_t) c] = (uint8_t) Side::AM; }
+            }
+        }
         std::vector<int> top;
-        for (int c = 0; c < n; c += step)
+        for (int c = 0; c < n; ++c)
         {
             if (sc[(size_t) c] <= -1) continue;
+            if (top.size() == 8 && sc[(size_t) c] <= sc[(size_t) top.back()]) continue;
             top.push_back (c);
             std::sort (top.begin(), top.end(), [&] (int x, int y) { return sc[(size_t) x] > sc[(size_t) y]; });
             if (top.size() > 8) top.pop_back();
         }
+        auto add = [&] (int c, Side s, float b)
+        {
+            int64_t oldest = nowMs;
+            for (int k = -K; k < K; ++k) if (c + k >= 0 && c + k < n && atlas.times()[(size_t) (c + k)] > 0) oldest = std::min (oldest, atlas.times()[(size_t) (c + k)]);
+            found.push_back ({ s == Side::AM ? carrierKHz (rf, n, c, atlas.loKHz()) : atlas.kHzAt (c), s, b, false, nowMs - oldest });
+        };
         for (int c0 : top)
+        {
+            if ((Side) sd[(size_t) c0] == Side::AM) { add (c0, Side::AM, sc[(size_t) c0]); continue; }
             for (int c = std::max (0, c0 - step); c <= std::min (n - 1, c0 + step); ++c)
             {
-                const float b = best (c, bs);
-                sc[(size_t) c] = b;
-                if (b > -1)
-                {
-                    int64_t oldest = nowMs;
-                    for (int k = -K; k < K; ++k) if (c + k >= 0 && c + k < n && atlas.times()[(size_t) (c + k)] > 0) oldest = std::min (oldest, atlas.times()[(size_t) (c + k)]);
-                    found.push_back ({ atlas.kHzAt (c), bs, b, false, nowMs - oldest });
-                }
+                Side bs = Side::USB;
+                const float b = bestSsb (c, bs);
+                if (b > sc[(size_t) c]) { sc[(size_t) c] = b; sd[(size_t) c] = (uint8_t) bs; }
+                if (b > -1) add (c, bs, b);
             }
+        }
         if (v == 0) scores.swap (sc);
     }
     /** linear power of the RF at a dial position, as audio cells: the voice's live slice if it covers it, else the atlas */
@@ -815,6 +907,16 @@ private:
         const int n = inLive ? IqSpectrum::kCells : atlas.cells();
         const double base = inLive ? lv.centreKHz() - half : atlas.loKHz();
         if (n <= 0) return;
+        if (side == Side::AM)
+        {
+            // the carrier: the strongest cell at the dial (+-50 Hz)
+            const int cd = (int) std::floor ((dial - base) * 1000.0 / kCellHz);
+            int c = cd;
+            for (int d = -2; d <= 2; ++d) if (cd + d >= 0 && cd + d < n && (c < 0 || c >= n || rf[cd + d] > rf[c])) c = cd + d;
+            float fold[kAudioCells];
+            if (K <= kAudioCells && amFold (rf, n, c, K, fold)) for (int k = 0; k < K; ++k) out[k] = std::pow (10.0f, fold[k] / 10.0f);
+            return;
+        }
         const int c = (int) std::lround ((dial - base) * 1000.0 / kCellHz);
         for (int k = 0; k < K; ++k)
         {
@@ -831,6 +933,7 @@ private:
     TunerOptions opt;
     Atlas atlas;
     std::vector<float> scores, liveDb;
+    std::vector<int> carriers;                        // scratch (worker)
     std::array<float, kAudioCells> a {}, w {}, tgtDb {};
     std::array<VoiceState, kVoices> vs;
     std::vector<Candidate> cands;

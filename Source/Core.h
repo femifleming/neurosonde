@@ -687,7 +687,9 @@ private:
         ctl = c;
         synth.setControl (c);
         if (controlTap) controlTap (c);
-        nconv.setSeed (c);   // the convolution's impulse response is written from what the network decodes   // (the shortwave match: the network's decoded spectrum is what the radios search for)
+        // the convolution's impulse response is written from what the network decodes, while something is heard: when the
+        // input falls silent the last response stays, so a sound's reverb rings out instead of being cut by a silent one
+        if (present) nconv.setSeed (c);
         synth.grains.density *= std::max (0.2f, 1 + axis (TextEmbed::Dense));
 
         // morph source

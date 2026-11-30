@@ -23,9 +23,9 @@ public:
     void tune (double dialKHz, dsp::Mode mode, dsp::Passband pb, bool allowLocal = true, int64_t decisionMs = 0)
     {
         std::lock_guard<std::mutex> l (tuneLock);
-        const double half = kiwi.sampleRate() * 0.5 - 150.0;
-        const double edge = std::max (std::abs ((double) pb.lo), std::abs ((double) pb.hi));
-        const bool inside = allowLocal && centre >= 0 && std::abs (dialKHz - centre) * 1000.0 + edge <= half * 0.97;
+        // local if the passband (its real edges: a sideband sits on one side of the dial) stays inside the slice
+        const double half = (kiwi.sampleRate() * 0.5 - 150.0) * 0.97, off = (dialKHz - centre) * 1000.0;
+        const bool inside = allowLocal && centre >= 0 && off + pb.lo >= -half && off + pb.hi <= half;
         if (! inside) { centre = dialKHz; kiwi.setFrequency (centre); }
         lastTuneMs = net::nowMs();
         modeA = (int) mode; loA = pb.lo; hiA = pb.hi;
@@ -41,6 +41,8 @@ public:
     }
     double serverCentreKHz() const { std::lock_guard<std::mutex> l (tuneLock); return centre; }
     double dialKHz() const { return dial.load(); }
+    dsp::Mode mode() const { return (dsp::Mode) modeA.load(); }
+    dsp::Passband passband() const { return { loA.load(), hiA.load() }; }
     /** match mode keeps the buffer as small as the network allows (it adapts to underruns) */
     void setLowLatency (bool on) { lowLatency = on; }
 

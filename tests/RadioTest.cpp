@@ -47,6 +47,7 @@ struct FakeKiwi
     // behaviour
     bool tooBusy = false;           // too_busy on the audio socket
     bool statusFull = false;        // /status says users == users_max
+    bool noAudio = false;           // accepts the audio socket, answers, but never streams
     double rate = 12001.0;          // a little off 12 kHz, as real ones are
     float rssiDbm = -73.0f;         // S9
     double toneHz = 1000.0;
@@ -165,7 +166,7 @@ struct FakeKiwi
             }
             if (r == net::WebSocket::kClosed) break;
             if (net::nowMs() - lastKeep > 10000) break;          // as a real one does without keepalives
-            if (streaming)
+            if (streaming && ! noAudio)
             {
                 const int64_t due = (int64_t) ((double) (net::nowMs() - t0) / 1000.0 * rate) + 1024;   // a little ahead, like a network buffer
                 while (sent < due)
@@ -567,6 +568,45 @@ static void fakeServerChecks()
 }
 
 //==============================================================================
+/** what the receiver view's waterfall shows over a few seconds, read the way WaterfallView reads it: rows per
+    second, how much of the view each new row covers, how often the spectrum line restarts (its average resets
+    when its span changes), how much of the view the spectrum line covers, and the longest gap between rows that
+    cover the view */
+struct WfStats { double rowsPerSec = 0, meanCover = 0, specCover = 0, longestGapS = 0; int rows = 0, specRestarts = 0, historyResets = 0; };
+static WfStats measureWaterfall (Radio& radio, double seconds)
+{
+    WfStats st;
+    int64_t seen = radio.waterfallRowsWritten();
+    const uint32_t epoch0 = radio.waterfallEpoch();
+    double s0 = -1, sp = -1, coverSum = 0, specSum = 0; int specN = 0;
+    const int64_t t0 = net::nowMs(); int64_t lastGood = t0, worstGap = 0;
+    while (net::nowMs() - t0 < (int64_t) (seconds * 1000))
+    {
+        sleepMs (33);
+        const auto v = radio.getWaterfallView();
+        const int64_t w = radio.waterfallRowsWritten();
+        for (int64_t i = std::max (seen, w - 200); i < w; ++i)
+        {
+            WaterfallRow r; if (! radio.waterfallRow (i, r)) continue;
+            const double a = std::max (v.startKHz, r.startKHz), b = std::min (v.startKHz + v.spanKHz, r.startKHz + r.spanKHz);
+            const double c = std::max (0.0, b - a) / std::max (1e-9, v.spanKHz);
+            ++st.rows; coverSum += c;
+            if (c >= 0.9) { worstGap = std::max (worstGap, net::nowMs() - lastGood); lastGood = net::nowMs(); }
+        }
+        seen = w;
+        float avg[1024], pk[1024]; double a0 = 0, as = 0; radio.spectrum (avg, pk, a0, as);
+        if (s0 >= 0 && (std::abs (a0 - s0) > 1e-6 || std::abs (as - sp) > 1e-6)) ++st.specRestarts;
+        s0 = a0; sp = as;
+        const double a = std::max (v.startKHz, a0), b = std::min (v.startKHz + v.spanKHz, a0 + as);
+        specSum += std::max (0.0, b - a) / std::max (1e-9, v.spanKHz); ++specN;
+    }
+    worstGap = std::max (worstGap, net::nowMs() - lastGood);
+    st.historyResets = (int) (radio.waterfallEpoch() - epoch0);
+    st.rowsPerSec = st.rows / seconds; st.meanCover = st.rows ? coverSum / st.rows : 0; st.specCover = specN ? specSum / specN : 0; st.longestGapS = worstGap / 1000.0;
+    return st;
+}
+
+//==============================================================================
 static void matchChecks()
 {
     std::printf ("match mode (fake KiwiSDR)\n");
@@ -575,6 +615,7 @@ static void matchChecks()
     Radio radio (juce::File (juce::String (testDir ("ns_radio_match"))));
     radio.prepare (48000, 256);
     radio.setMode (Mode::USB); radio.setFrequency (7100.0);
+    radio.setWaterfallZoom (8); radio.setWaterfallCentre (7100.0);     // the user's view: 117 kHz around the dial
     radio.connectTo (fk.url()); radio.setEnabled (true);
     double ph = 0;
     AudioThread audio (radio, 48000, [&ph] (float* x, int n) { for (int i = 0; i < n; ++i) { x[i] = 0.2f * (float) std::sin (ph); ph += 2 * dsp::kPi * 700.0 / 48000.0; } });
@@ -593,6 +634,14 @@ static void matchChecks()
            at, fr * 100, v.chosen.dialKHz, match::sideName (v.chosen.side), v.chosen.score);
     CHECK (v.localRetunes >= 1 && radio.lastRetuneLatencyMs() < 120, "local retunes: %d (last heard %.0f ms after the decision, incl. ~40 ms of filters), server retunes %d, buffer + chain %.0f ms",
            v.localRetunes, radio.lastRetuneLatencyMs(), v.serverRetunes, radio.latencyMs());
+    {
+        // the receiver view while match mode scans: a live waterfall and spectrum over the search range
+        const auto ws = measureWaterfall (radio, 4.0);
+        std::printf ("  waterfall in match mode: %.1f rows/s, each covers %.0f %% of the view on average, spectrum line covers %.0f %% of it and restarted %d times, longest gap between rows covering the view %.2f s, history reset %d times\n",
+                     ws.rowsPerSec, ws.meanCover * 100, ws.specCover * 100, ws.specRestarts, ws.longestGapS, ws.historyResets);
+        CHECK (ws.rowsPerSec >= 4 && ws.meanCover > 0.95 && ws.specCover > 0.95 && ws.specRestarts == 0 && ws.longestGapS < 0.6 && ws.historyResets == 0,
+               "the receiver view keeps a live waterfall + spectrum over the search range in match mode");
+    }
     CHECK (fk.sawWf ("SET zoom=10 cf=") && v.atlasCoverage > 0.0f && v.curve.size() == 1024 && v.input.size() == (size_t) match::kAudioCells && v.inputHistory.size() == (size_t) match::kHistory * match::kAudioCells,
            "atlas scan (zoom 10 views; %.0f %% of the range seen), score curve, spectrograms for the visual", v.atlasCoverage * 100);
     // a second voice on the same receiver (it has room)
@@ -612,6 +661,67 @@ static void matchChecks()
     radio.setMatchMode (false);
     const bool back = waitFor ([&] { return radio.getVfo (0).kHz > 0 && fk.wfc().size() > 0; }, 1000);
     CHECK (back && net::nowMs() - t0 < 30000, "match mode off");
+    const bool own = waitFor ([&] { auto c = fk.wfc(); for (auto it = c.rbegin(); it != c.rend(); ++it) if (it->rfind ("SET zoom=", 0) == 0) return it->rfind ("SET zoom=8 cf=7100", 0) == 0; return false; }, 3000);
+    CHECK (own && ! radio.waterfallShowsMatch() && radio.getWaterfallView().zoom == 8 && std::abs (radio.getWaterfallView().centreKHz - 7100) < 1e-6,
+           "after match mode the waterfall is the user's own view again (zoom 8 at 7100 kHz)");
+}
+
+//==============================================================================
+/** a receiver that answers but sends no audio, one that refuses (nothing listening), one that is busy: the radio
+    moves on to the one that works within the time limit, and says what happened */
+static void advanceChecks()
+{
+    std::printf ("moving on from receivers that do not work (fake KiwiSDRs)\n");
+    FakeKiwi silent, busy, good;
+    silent.noAudio = true; busy.tooBusy = true;
+    silent.start(); busy.start(); good.start();
+    // a port nobody listens on
+    int deadPort = 0;
+    { juce::StreamingSocket s; for (int t = 0; t < 50 && deadPort == 0; ++t) { const int p = 20000 + juce::Random::getSystemRandom().nextInt (30000); if (s.createListener (p, "127.0.0.1")) deadPort = p; } s.close(); }
+    const std::string dead = "http://127.0.0.1:" + std::to_string (deadPort);
+    const auto dir = juce::File (juce::String (testDir ("ns_radio_advance")));
+    dir.createDirectory();
+    auto entry = [] (const std::string& name, const std::string& url, double lat, double lon)
+    {
+        return "{\"status\": \"active\", \"offline\": \"no\", \"name\": \"" + name + " | Testland\", \"url\": \"" + url + "\", \"bands\": \"0-30000000\", \"users\": \"0\", \"users_max\": \"4\", \"gps\": \"("
+               + std::to_string (lat) + ", " + std::to_string (lon) + ")\", \"loc\": \"Testland\", \"antenna\": \"dummy\"},\n";
+    };
+    // nearest first (from Enschede): the silent one, the dead one, the busy one, the good one
+    const std::string js = "var kiwisdr_com =\n[\n" + entry ("Silent", silent.url(), 52.22, 6.90) + entry ("Dead", dead, 52.30, 7.00) + entry ("Busy", busy.url(), 52.40, 7.20)
+                         + entry ("Good", good.url(), 52.60, 7.60) + "];\n";
+    dir.getChildFile ("kiwisdr_com.js").replaceWithText (js);
+    {
+        Radio radio (dir);
+        radio.prepare (48000, 256);
+        radio.refreshStationList (false);
+        waitFor ([&] { return radio.stations() != nullptr; }, 3000);
+        radio.setAutoAdvance (true);
+        radio.setMode (Mode::AM); radio.setFrequency (6070);
+        radio.connectTo (silent.url()); radio.setEnabled (true);
+        AudioThread audio (radio, 48000);
+        const auto t0 = net::nowMs();
+        sleepMs (3000);
+        const auto r3 = radio.linkReport();
+        std::printf ("  at 3 s: %s\n", r3.text.toRawUTF8());
+        CHECK (r3.phase != Radio::LinkReport::Playing && r3.text.contains ("Silent") && (r3.text.contains ("no audio yet") || r3.text.contains ("connecting")) && r3.text.contains ("8 s"),
+               "while it waits, the indicator says so: \"%s\"", r3.text.toRawUTF8());
+        std::vector<juce::String> moves;
+        const bool there = waitFor ([&] { const auto r = radio.linkReport(); if (r.moved.isNotEmpty() && (moves.empty() || moves.back() != r.moved)) moves.push_back (r.moved);
+                                          return Radio::urlKey (radio.getReceiverUrl()) == Radio::urlKey (good.url()) && r.phase == Radio::LinkReport::Playing; }, 20000);
+        const double secs = (double) (net::nowMs() - t0) / 1000.0;
+        for (auto& m : moves) std::printf ("  moved: %s\n", m.toRawUTF8());
+        const auto rp = radio.linkReport();
+        CHECK (there && secs < 8 + 6, "it reached the receiver that works after %.1f s (limit 14 s: 8 s for the silent one, then the refusing and the busy one at once): \"%s\"", secs, rp.text.toRawUTF8());
+        CHECK (radio.receiverFailure (silent.url()).contains ("no audio") && radio.receiverFailure (juce::String (dead)).isNotEmpty() && radio.receiverFailure (busy.url()).contains ("in use")
+                   && radio.receiverFailure (good.url()).isEmpty(),
+               "failures remembered: silent \"%s\", dead \"%s\", busy \"%s\"", radio.receiverFailure (silent.url()).toRawUTF8(), radio.receiverFailure (juce::String (dead)).toRawUTF8(), radio.receiverFailure (busy.url()).toRawUTF8());
+        sleepMs (3000);
+        CHECK (Radio::urlKey (radio.getReceiverUrl()) == Radio::urlKey (good.url()) && radio.linkReport().phase == Radio::LinkReport::Playing && rp.text.contains ("audio flowing"),
+               "it stays on the working one (no bouncing back to failed ones)");
+        radio.connectTo (silent.url());
+        CHECK (radio.receiverFailure (silent.url()).isEmpty(), "choosing a failed receiver yourself gives it another chance");
+        radio.setEnabled (false);
+    }
 }
 
 //==============================================================================
@@ -632,9 +742,12 @@ static void liveChecks()
     {
         for (int i = 0; i < n; ++i) { x[i] = 0.1f * (float) (std::sin (ph1) + 0.5 * std::sin (ph2)); ph1 += 2 * dsp::kPi * 440 / 48000.0; ph2 += 2 * dsp::kPi * 1250 / 48000.0; }
     });
-    radio.setEnabled (true);     // picks the default receiver
-    const bool up = waitFor ([&] { return radio.linkState() == LinkState::Connected; }, 20000);
-    CHECK (up, "connected to %s: %s", radio.getReceiverUrl().toRawUTF8(), radio.statusText().toRawUTF8());
+    radio.setAutoAdvance (true);
+    radio.setEnabled (true);     // picks the default receiver (and moves on from ones that do not work)
+    juce::String lastMove;
+    const bool up = waitFor ([&] { const auto r = radio.linkReport(); if (r.moved.isNotEmpty() && r.moved != lastMove) { lastMove = r.moved; std::printf ("  moved: %s\n", r.moved.toRawUTF8()); }
+                                   return r.phase == Radio::LinkReport::Playing && radio.waterfallStatus() == "waterfall on"; }, 60000);
+    CHECK (up, "connected to %s: %s", radio.getReceiverUrl().toRawUTF8(), radio.linkReport().text.toRawUTF8());
     if (up)
     {
         sleepMs (6000);
@@ -675,6 +788,7 @@ int main()
     parserChecks();
     fakeServerChecks();
     matchChecks();
+    advanceChecks();
     if (juce::SystemStats::getEnvironmentVariable ("NS_RADIO_LIVE", {}) == "1") liveChecks();
     std::printf (fails ? "\n%d radio check(s) FAILED\n" : "\nall radio checks passed\n", fails);
     return fails > 0;

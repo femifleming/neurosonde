@@ -231,3 +231,21 @@ Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how lon
 
 69. "should i see all level indicators on when merge is on and morph is in hand mode?" / "i still dont hear merge or inprint working correctly either, i dont hear the combination of the spcetra of all 4 layers"
     → Merge now builds one spectrum from every live layer (a power mean: shared content reinforced, each layer's own kept), the morph only tilting the balance; imprint puts the first layer's envelope on all the others. The layer rows' bars show every layer that takes part. A four-layer test checks all four spectra are in the merge.
+
+70. "on the timeline, i dont see params changing when i create snapshots and add them to the grid, and the grid shoukd be in seconds nopt bars, and i want to be abel for some snapshots to fade and some to cut ... the snapchots shoudl snapchot evey param ... capture and loop a small portion of the audio inout ... when i save the preset or save the song it should save the audio in too ... notes should still mvoe the paramets on top of the morphing params happening from the timeline"
+    → The timeline rebuilt: seconds, segments, glide or cut per segment, snapshots of every parameter (91), the knobs visibly following playback, a 4 s loop of the input in every snapshot that becomes the network's input during playback (saved in songs, presets and the session), the words on top as their own layer.
+
+71. "the timeline captures shoudl work like they do on openprocess, take inperation from that."
+    → Segments like openprocess's reels: drag to move, right end to stretch, left end to glide (double-click: glide / cut), alt-drag copies, drag away deletes; the host's time is the timeline's time; gaps play the knobs.
+
+72. "remove all au effects, this can just live as vsts, and apps. remove from here and from github."
+    → VST3 and the apps only: no Audio Unit is built, packaged, installed or in the cask.
+
+73. "why didnt you catch these things when you tested every feature? test all features a new way so you catch these mistakes." / "read the original manual and all the updated manuals for how things are suppost to work and test them so you know they work correctly."
+    → A black-box acceptance suite, written from these requests and every version of the manual, driving the editor and judging the sound, for both plug-ins.
+
+74. "the wagterfall and spectogram in the reveiver window seem to not update or work as well when match mode is on. also ... i also want to ahve the option for it to use am, so that i can get content above 3khz" / "have the option to siwth between a mode thats am, and a mode thats lsb/msb" / "and add the combined mode also as an ootion."
+    → The receiver view shows the whole searched band live in match mode, with the voices marked; "radios use": LSB / USB, AM, or both (AM on real carriers, up to 4.5 kHz).
+
+75. "if a radio station takes too long to load or doesnt load, jsut go to the next working one in the list ... i need an indicator to tell me it wont load"
+    → A receiver that does not answer, is full, or sends no audio in 8 s is left for the next working one; a banner says what is happening; failed stations are marked in the list.

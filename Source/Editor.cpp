@@ -797,19 +797,19 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         // the timeline and its transport
         timeline = make<ui::TimelineView> (pg, proc);
         make<ParamToggle> (pg, P ("tlon"), "timeline");
-        make<ChoiceRow> (pg, P ("tlmode"), "between markers");
+        make<ChoiceRow> (pg, P ("tlmode"), "new segments");
         make<ChoiceRow> (pg, P ("tlsync"), "clock");
         make<ParamToggle> (pg, P ("tlplay"), "play");
         auto* rew = make<CutButton> (pg, "rewind"); rew->onClick = [this] { proc.rewindTimeline(); };
         make<ParamBar> (pg, P ("tllen"), "length");
-        make<ParamBar> (pg, P ("tlbpm"), "tempo (free clock, no host tempo)");
+        make<ChoiceRow> (pg, P ("tlaudio"), "snapshot audio");
         // snapshots
         snapStrip = make<ui::SnapshotStrip> (pg, proc);
         timeline->selectedSnapshot = [this] { return snapStrip->selected; };
         auto snapSel = [this] { return snapStrip->selected; };
         auto* sCap = make<CutButton> (pg, "capture"); sCap->onClick = [this] { snapStrip->selected = proc.addSnapshot(); refreshScenes(); };
         auto* sRec = make<CutButton> (pg, "recall"); sRec->onClick = [this, snapSel] { proc.recallSnapshot (snapSel()); };
-        auto* sUpd = make<CutButton> (pg, "update"); sUpd->onClick = [this, snapSel] { const int i = snapSel(); if (juce::isPositiveAndBelow (i, (int) proc.snapshots.size())) { proc.snapshots[(size_t) i].sound = proc.knobs(); proc.publishScenes(); } };
+        auto* sUpd = make<CutButton> (pg, "update"); sUpd->onClick = [this, snapSel] { proc.updateSnapshot (snapSel()); refreshScenes(); };
         auto* sRen = make<CutButton> (pg, "rename");
         sRen->onClick = [this, snapSel]
         {
@@ -835,7 +835,7 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
             juce::AlertWindow::showAsync (opts, [this, n] (int r) { if (r == 1) { proc.deleteSong (n); refreshScenes(); } });
         };
         auto* gNew = make<CutButton> (pg, "new");
-        gNew->onClick = [this] { proc.snapshots.clear(); proc.setMarkers ({}); proc.currentSong = {}; snapStrip->selected = -1; refreshScenes(); };
+        gNew->onClick = [this] { proc.snapshots.clear(); proc.setSegments ({}); proc.currentSong = {}; snapStrip->selected = -1; refreshScenes(); };
     }
     // ---- radio (filled in below)
     {
@@ -1174,11 +1174,11 @@ void Editor::resized()
         auto transport = a.removeFromBottom (92);
         v[i++]->setBounds (a.withTrimmedBottom (8));                    // the lane
         auto t1 = transport.removeFromTop (26); transport.removeFromTop (6);
-        {   // timeline on | morph / cut | host / own clock | play | rewind: the first three share what play and rewind leave
+        {   // timeline on | new segments glide / cut | host / own clock | play | rewind: the first three share what play and rewind leave
             const int btn = 72, flex = std::max (90, t1.getWidth() - 2 * btn - 38);
-            v[i++]->setBounds (t1.removeFromLeft (flex * 110 / 600)); t1.removeFromLeft (10);
-            v[i++]->setBounds (t1.removeFromLeft (flex * 290 / 600)); t1.removeFromLeft (10);
-            v[i++]->setBounds (t1.removeFromLeft (flex * 200 / 600)); t1.removeFromLeft (10);
+            v[i++]->setBounds (t1.removeFromLeft (flex * 105 / 600)); t1.removeFromLeft (10);
+            v[i++]->setBounds (t1.removeFromLeft (flex * 265 / 600)); t1.removeFromLeft (10);
+            v[i++]->setBounds (t1.removeFromLeft (flex * 230 / 600)); t1.removeFromLeft (10);
             v[i++]->setBounds (t1.removeFromLeft (btn)); t1.removeFromLeft (8);
             v[i++]->setBounds (t1.removeFromLeft (btn));
         }
@@ -1345,12 +1345,15 @@ void Editor::paintPanels (juce::Graphics& g)
         { auto rr = r.removeFromTop (16); g.setColour (C::muted); g.drawText (k, rr, juce::Justification::centredLeft); g.setColour (C::text); g.drawText (v2, rr, juce::Justification::centredRight); };
         line ("song", proc.currentSong.isNotEmpty() ? proc.currentSong : juce::String ("(unsaved)"));
         line ("snapshots", juce::String ((int) proc.snapshots.size()));
-        line ("markers", juce::String ((int) proc.markers.size()));
-        line ("length", juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("tllen")->load())) + " bars");
-        line ("between markers", (int) proc.apvts.getRawParameterValue ("tlmode")->load() == 1 ? "hard cuts" : "morph");
+        int withAudio = 0, cuts = 0; for (auto& sn : proc.snapshots) withAudio += sn.audio != nullptr ? 1 : 0;
+        for (auto& sg : proc.segments) cuts += sg.cut ? 1 : 0;
+        line ("with audio", juce::String (withAudio));
+        line ("segments", juce::String ((int) proc.segments.size()) + "  (" + juce::String ((int) proc.segments.size() - cuts) + " glide, " + juce::String (cuts) + " cut)");
+        line ("length", ui::TimelineView::clock (proc.apvts.getRawParameterValue ("tllen")->load()) + "  (" + juce::String (juce::roundToInt (proc.apvts.getRawParameterValue ("tllen")->load())) + " s)");
+        line ("snapshot audio", proc.apvts.getParameter ("tlaudio")->getCurrentValueAsText());
         r.removeFromTop (8);
         g.setColour (C::muted); g.setFont (font (11));
-        g.drawFittedText ("a song is every snapshot and the whole timeline, kept as a file next to the brain; 'new' clears both", r.removeFromTop (40), juce::Justification::topLeft, 3);
+        g.drawFittedText ("a song is every snapshot (with its audio) and the whole timeline, kept as a file next to the brain; 'new' clears both", r.removeFromTop (40), juce::Justification::topLeft, 3);
     }
     if (page == 3)
     {

@@ -240,17 +240,39 @@ and a word the lexicon does not know still moves the sound a little (a vector fr
 
 ## presets, snapshots, the timeline, songs
 Every control is one normalised value; the instrument plays, block by block: the knobs → the **preset morph** (when
-on) → the **timeline** (when on) → a **recall glide** → the words → the weather maps. Choices change at the midpoint of
-a blend; everything else moves continuously.
+on) → the **timeline** (while it plays) → a **recall glide** → the words → the weather maps. Choices change at the
+midpoint of a blend; everything else moves continuously. The timeline works like openprocess's.
 - **presets**: the ten factory presets and your own (files next to the brain: `presets/*.nspreset`, the knobs and the
-  notes). Recall glides over *recall glide* seconds. **Preset morph**: choose a and b, and *a — b* blends them.
-- **snapshots**: *capture* keeps the knobs; recall (double-click), update, rename, delete. Drag a snapshot onto the
-  timeline, or click the lane to place the selected one; drag markers, right-click to delete or change them, shift for
-  off the grid.
-- **the timeline**: a loop of *length* bars on the host's clock (bars and beats from the host) or its own (*play*,
-  *tempo*); between markers it **morphs** (a ramp, drawn dashed) or **cuts** (hard switches at the markers).
-- **songs**: every snapshot and the whole timeline saved as one file (`songs/*.nssong`), recalled whole. The session
-  keeps the snapshots, the timeline and the morph ends too.
+  notes; when there are snapshots, the snapshots with their audio and the whole timeline too, and recalling the preset
+  brings them back). Recall glides over *recall glide* seconds. **Preset morph**: choose a and b, and *a — b* blends them.
+- **snapshots**: *capture* keeps every parameter (all but the timeline's and the preset morph's own controls, the
+  output format and order, and the words' own controls — influence and reading — so the words stay a layer on top)
+  and a **loop of the last 4 s of the input** the network heard (after the radio; made seamless with a 50 ms crossfade
+  at the seam; nothing is kept when the input was silent). Each chip shows its audio (length and outline) or *no
+  audio*. Recall (double-click), update (the knobs and the input again), rename, delete.
+- **the timeline** is in **seconds** (*length* 4–600 s, a ruler in seconds, a 0.5 s grid; shift: off the grid). Drop a
+  snapshot on it (or click the lane to place the selected one) and it becomes a **segment**: drag it to move it, drag
+  its right end to resize it, alt-drag copies it, drag it off the lane (well above or below) to delete it. Each segment
+  either **cuts** to its scene (a hard edge) or **glides** into it (a ramp): drag its left end to set the glide time —
+  the scene before it (the segment that ends where it starts, or up to 0.5 s before) morphs into it over that time;
+  double-click toggles glide / cut; right-click: glide / cut, change snapshot, delete. *new segments* (glide / cut) is
+  only how newly placed ones start. **Gaps**: as in openprocess, where nothing is on the timeline nothing of it plays —
+  the knobs do (they hold where the timeline left them, see below; a glide after a gap starts from them).
+  **Clock**: *host*: the DAW's time position is the timeline's (1:30 in the song is 1:30 on the timeline; past the
+  end it comes round) and it plays while the DAW plays; *free*: *play* and *rewind*. Stopped, the knobs play.
+  **The knobs follow**: while the timeline plays, every parameter a snapshot keeps is set to what the timeline plays
+  (about 30 times a second), so every control visibly moves with it; stopped, nothing is written. **The words** stay a
+  separate layer on top: they move the parameters from where the timeline has them (the small dots under the controls
+  show where they push).
+  **Snapshot audio** (*off* / *as the input* / *with the input*): while the timeline plays, the segments' loops are
+  what the network hears (instead of, or on top of, the live input): crossfaded across a glide, switched at a cut
+  (over one block); a loop starts with its segment; a segment whose snapshot has no audio, or a gap, passes the live
+  input.
+- **songs**: every snapshot (with its audio: FLAC, 24 bit, in the file) and the whole timeline (its segments, length,
+  new-segment mode, clock, snapshot audio) saved as one file (`songs/*.nssong`), recalled whole; a loop recorded at
+  another sample rate is resampled. The session keeps all of it too, and the morph ends. Old songs and sessions
+  (markers on beats) load as segments in seconds (at their tempo, a segment from each marker to the next; *morph*
+  becomes a glide over each segment's first half).
 - **the journal** (`journal.xml` next to the brain, shared by every instance and the app; the old journal.txt is read
   in): *save* writes the notes and the knobs; *recall* brings both back (gliding); *overwrite*, *delete*; *init* clears
   the notes and puts every sound parameter back to its default.
@@ -278,7 +300,10 @@ the shortwave, the weather radio, or the input with either. To hear the radio it
 - **stations**: every public KiwiSDR (name, place, antenna, listeners), searched and sorted by distance, users, free
   slots or SNR, with favourites; a receiver that does not answer, is full, or (in match mode) has no free waterfall
   is left for the nearest other one. The websdr.org directory opens its receivers in your browser, with the nearest
-  KiwiSDR offered instead.
+  KiwiSDR offered instead. A receiver that does not answer, is full or offline, sends no audio within 8 s (or, in
+  match mode, no waterfall) is left for the next one likely to work, and the failure is remembered for the session
+  (marked in the list; choosing it again gives it another chance). What the link is doing is shown over the waterfall
+  and on the stations page: connecting and for how long, no audio yet, which receiver was given up on and why.
 - **space weather**: N0NBH's solar-terrestrial data in full: solar flux, sunspots, A and K, X-ray, 304 Å, proton and
   electron flux, aurora and its latitude, Bz, solar wind, geomagnetic field, noise, MUF; the HF conditions by band day
   and night, the VHF phenomena, the condition legend, every field of the feed; and NOAA SWPC's Kp and solar wind as plots.
@@ -290,10 +315,14 @@ and the words change what the radios search for.
 - **the atlas**: the band (the *search range*) is scanned through the receiver's waterfall at 28.6 Hz resolution and
   kept current; each receiver also analyses its own live IQ slice (±5.9 kHz).
 - **matching**: voice 1 finds the frequency and sideband (USB, LSB) whose spectrum best matches the target (normalised
-  cross-correlation, energy-weighted); voices 2–4 match what is left (matching pursuit); their gains are fitted
+  cross-correlation, energy-weighted); *radios use* chooses sidebands (matched to 3 kHz), **AM** (broadcast carriers
+  on the 5 / 9 / 10 kHz raster, both sidebands folded as an envelope detector hears them, matched and played to
+  4.5 kHz: content above 3 kHz) or both (each voice whichever matches best, sidebands then also to 4.5 kHz); voices 2–4 match what is left (matching pursuit); their gains are fitted
   together (non-negative least squares) and each voice is shaped by a short-STFT EQ toward its share.
 - **retuning**: inside a receiver's slice the retune happens here, at once (a crossfade of a few milliseconds); outside
   it the receiver is retuned and the new audio crossfades in when it arrives (about 50 ms after the decision).
+- while match mode scans, the receiver view's waterfall and spectrum show the whole search range, put together from
+  the scan's views (each part as last seen) at the speed set, with each voice marked where it is tuned.
 - the **match** view shows the target's spectrogram against the radios', the score over the search range with the
   candidates and each voice's place, each voice's frequency, score, gain and shaped spectrum, the fit error, the atlas
   coverage, the retunes and their latency.

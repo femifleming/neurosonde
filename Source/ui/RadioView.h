@@ -97,6 +97,7 @@ public:
         auto X = [&] (double kHz) { return (float) ((kHz - lo) / span * getWidth()); };
         // the waterfall: newest row at the top, grey levels between min and max dB
         const int64_t written = rx.waterfallRowsWritten();
+        if (rx.waterfallEpoch() != epoch) { epoch = rx.waterfallEpoch(); img = {}; }     // the rows' source changed (match mode's range view <-> the receiver's own)
         if (img.getWidth() != std::max (1, wf.getWidth()) || img.getHeight() != std::max (1, wf.getHeight())) { img = juce::Image (juce::Image::RGB, std::max (1, wf.getWidth()), std::max (1, wf.getHeight()), true); lastRow = std::max<int64_t> (0, written - img.getHeight()); }   // (draw the history already received)
         if (written > lastRow)
         {
@@ -171,6 +172,22 @@ public:
             g.setColour (juce::Colours::white.withAlpha (0.15f + 0.6f * allocationGrey (b.kind) * 0.6f)); g.fillRect (x0, (float) plan.getY() + 2, std::max (1.0f, x1 - x0), 4.0f);
             if (x1 - x0 > 40) { g.setColour (C::muted); g.setFont (mono (8.5f)); g.drawText (b.label, juce::Rectangle<float> (x0 + 2, (float) plan.getY() + 5, x1 - x0 - 4, 9), juce::Justification::centredLeft, true); }
         }
+        // match mode: every voice where it is tuned, numbered, its passband shaded
+        if (rx.isMatchMode())
+        {
+            const auto vt = rx.voiceTunings();
+            g.setFont (mono (9));
+            for (int k = 1; k < 4; ++k)
+            {
+                const auto& t = vt[(size_t) k]; if (! t.active) continue;
+                const float xf = X (t.kHz), xa = X (t.kHz + t.pb.lo / 1000.0), xb = X (t.kHz + t.pb.hi / 1000.0);
+                if (xb < 0 || xa > getWidth()) continue;
+                g.setColour (juce::Colours::white.withAlpha (0.08f)); g.fillRect (std::min (xa, xb), (float) spec.getY(), std::max (1.0f, std::abs (xb - xa)), (float) spec.getHeight());
+                g.setColour (juce::Colours::white.withAlpha (0.7f)); g.fillRect (xf - 0.5f, (float) spec.getY(), 1.0f, (float) (getHeight() - spec.getY()));
+                g.drawText (juce::String (k + 1), juce::Rectangle<float> (xf + 2, (float) spec.getY() + 2, 12, 10), juce::Justification::centredLeft);
+            }
+            g.setColour (juce::Colours::white); g.drawText ("1", juce::Rectangle<float> (X (rx.getFrequency()) + 2, (float) spec.getY() + 2, 12, 10), juce::Justification::centredLeft);
+        }
         // the tuned frequency and its passband (brackets), the second VFO (dashed)
         {
             const double f = rx.getFrequency(); const auto pb = rx.getPassband();
@@ -184,7 +201,34 @@ public:
         }
         if (hoverX >= 0) { g.setColour (C::text); g.setFont (mono (10)); g.drawText (khzText (lo + hoverX / getWidth() * span) + " khz", juce::Rectangle<float> (std::min ((float) getWidth() - 90, hoverX + 6), (float) spec.getY() + 2, 86, 12), juce::Justification::centredLeft); }
         g.setColour (C::muted); g.setFont (mono (9));
-        g.drawText (juce::String (rx.waterfallStatus()), getLocalBounds().removeFromBottom (28).removeFromTop (12).reduced (4, 0), juce::Justification::centredRight);
+        g.drawText (rx.waterfallShowsMatch() ? "match mode scans " + khzText (lo) + " - " + khzText (lo + span) + " khz with this waterfall: the whole range, each part as last seen; 1-4 the voices"
+                                             : juce::String (rx.waterfallStatus()), getLocalBounds().removeFromBottom (28).removeFromTop (12).reduced (4, 0), juce::Justification::centredRight);
+        // the link, over the waterfall, whenever it is not simply playing: connecting (and for how long), no audio
+        // yet, moving on from a receiver that does not work (and why), nothing left to try
+        if (rx.isEnabled())
+        {
+            const auto lr = rx.linkReport();
+            if (lr.phase != radio::Radio::LinkReport::Playing || lr.problem || lr.moved.isNotEmpty())
+            {
+                juce::StringArray lines;
+                if (lr.moved.isNotEmpty()) lines.add (lr.moved);
+                lines.add (lr.text);
+                const auto f = mono (11);
+                float w = 0; for (auto& t : lines) w = std::max (w, textWidth (f, t));
+                auto box = juce::Rectangle<float> ((float) wf.getX() + 8, (float) wf.getY() + 8, std::min ((float) getWidth() - 16, w + 20), 10.0f + 16.0f * lines.size() + 5.0f);
+                g.setColour (juce::Colours::black.withAlpha (0.88f)); g.fillRect (box);
+                g.setColour (juce::Colours::white.withAlpha (lr.problem ? 0.9f : 0.4f)); g.drawRect (box, 1.0f);
+                g.setFont (f);
+                auto tr = box.reduced (10, 5);
+                for (int i = 0; i < lines.size(); ++i) { g.setColour (i == lines.size() - 1 ? juce::Colours::white : C::text2); g.drawText (lines[i], tr.removeFromTop (16), juce::Justification::centredLeft, true); }
+                // how far into the wait before another receiver is tried
+                if (lr.phase == radio::Radio::LinkReport::Connecting || lr.phase == radio::Radio::LinkReport::NoAudio)
+                {
+                    const float t = juce::jlimit (0.0f, 1.0f, lr.seconds * 1000.0f / (float) radio::Radio::kGiveUpMs);
+                    g.setColour (juce::Colours::white); g.fillRect (box.getX(), box.getBottom() - 2, box.getWidth() * t, 2.0f);
+                }
+            }
+        }
     }
     void mouseMove (const juce::MouseEvent& e) override { hoverX = e.position.x; repaint(); }
     void mouseExit (const juce::MouseEvent&) override { hoverX = -1; repaint(); }
@@ -212,7 +256,7 @@ public:
         rx.setWaterfallZoom (v.zoom + (w.deltaY > 0 ? 1 : -1)); rx.setWaterfallCentre (kHz);
     }
 private:
-    Processor& proc; juce::Image img; int64_t lastRow = 0; float hoverX = -1; int edge = -1;
+    Processor& proc; juce::Image img; int64_t lastRow = 0; float hoverX = -1; int edge = -1; uint32_t epoch = 0;
 };
 
 //==============================================================================
@@ -528,7 +572,10 @@ public:
             for (int i : stationIdx)
             {
                 const auto& s = (*st)[(size_t) i];
-                v.push_back ({ juce::String::fromUTF8 (s.name.c_str()), juce::String::fromUTF8 (s.location.c_str()) + "   " + juce::String (s.users) + "/" + juce::String (s.usersMax) + " listening   "
+                const auto why = proc.radioRx().receiverFailure (s.url);
+                v.push_back ({ juce::String::fromUTF8 (s.name.c_str()) + (why.isNotEmpty() ? "   (did not work)" : juce::String()),
+                               (why.isNotEmpty() ? "did not work this session: " + why + "   ·   " : juce::String())
+                               + juce::String::fromUTF8 (s.location.c_str()) + "   " + juce::String (s.users) + "/" + juce::String (s.usersMax) + " listening   "
                                + juce::String::fromUTF8 (s.antenna.c_str()), juce::String (s.url) == cur || proc.radioRx().isFavourite (s.url) });
             }
             return v;
@@ -564,6 +611,7 @@ public:
         addM (std::make_unique<ParamBar> (P ("rdlevel"), "radio level"));
         addM (std::make_unique<ParamBar> (P ("rddry"), "radio, dry (to the output)"));
         addM (std::make_unique<ChoiceRow> (P ("swvoices"), "voices"));
+        addM (std::make_unique<ChoiceRow> (P ("swdemod"), "radios use"));
         addM (std::make_unique<ParamBar> (P ("swtarget"), "target: input  -  network"));
         addM (std::make_unique<ParamBar> (P ("swfollow"), "follow speed"));
         addM (std::make_unique<ParamBar> (P ("swjump"), "jump threshold"));
@@ -607,7 +655,7 @@ public:
         const auto info = rx.stationInfo();
         g.setFont (mono (10)); g.setColour (C::text2);
         g.drawText (juce::String ("receiver ") + states[juce::jlimit (0, 4, (int) rx.linkState())] + "   " + (info.valid ? info.name + "   " + info.location + "   " + juce::String (info.users) + "/" + juce::String (info.usersMax) + " listening" : rx.getReceiverUrl())
-                    + "   " + rx.statusText() + "   audio " + (proc.radioAudioSamples() > 0 ? "flowing" : "none") + "   buffer " + juce::String (juce::roundToInt (rx.latencyMs())) + " ms",
+                    + "   " + rx.linkReport().text + "   buffer " + juce::String (juce::roundToInt (rx.latencyMs())) + " ms",
                     juce::Rectangle<int> (tabRect (3).getRight() + 20, 0, getWidth() - tabRect (3).getRight() - 120 - 310, 22), juce::Justification::centredLeft, true);
         for (auto& p : panels) if (! p.r.isEmpty()) drawWindow (g, p.r, p.title, true);
         if (view == 0)
@@ -625,7 +673,20 @@ public:
                 { g.drawText (line, ir.removeFromTop (12), juce::Justification::centredLeft, true); }
             }
         }
-        if (view == 2) { g.setFont (mono (9.5f)); g.setColour (C::muted); g.drawText (rx.stationListStatus() + "   ·   websdr.org: " + rx.webSdrStatus(), statusLine, juce::Justification::centredLeft, true); }
+        if (view == 2)
+        {
+            g.setFont (mono (9.5f)); g.setColour (C::muted); g.drawText (rx.stationListStatus() + "   ·   websdr.org: " + rx.webSdrStatus(), statusLine, juce::Justification::centredLeft, true);
+            // the link, prominently: which receiver, what it is doing, what was given up on
+            if (rx.isEnabled())
+            {
+                const auto lr = rx.linkReport();
+                auto b = linkLine.toFloat();
+                g.setColour (juce::Colours::black); g.fillRect (b);
+                g.setColour (juce::Colours::white.withAlpha (lr.problem ? 0.9f : 0.3f)); g.drawRect (b, 1.0f);
+                g.setFont (mono (11)); g.setColour (juce::Colours::white);
+                g.drawText (lr.text + (lr.moved.isNotEmpty() ? "      " + lr.moved : juce::String()), b.reduced (8, 0), juce::Justification::centredLeft, true);
+            }
+        }
     }
     void resized() override
     {
@@ -683,6 +744,7 @@ public:
         else if (view == 2)
         {
             statusLine = r.removeFromBottom (14);
+            linkLine = r.removeFromTop (24); r.removeFromTop (6);
             auto webCol = r.removeFromRight (360); r.removeFromRight (10);
             auto a = pane (r, "kiwisdr receivers");
             search.setBounds (a.removeFromTop (26)); a.removeFromTop (4);
@@ -731,7 +793,9 @@ private:
         connect->setToggleState (proc.radioUserOn.load() || proc.radioWanted(), juce::dontSendNotification);
         notch->setToggleState (rx.getDspSettings().notch, juce::dontSendNotification); mute->setToggleState (rx.getDspSettings().mute, juce::dontSendNotification);
         rec->setButtonText (rx.isRecording() ? "stop " + juce::String (juce::roundToInt (rx.recordedSeconds())) + " s" : juce::String ("record"));
-        if (view == 2) { if (rx.stationListVersion() != seenList) { seenList = rx.stationListVersion(); stationList.refresh(); } if (rx.webSdrVersion() != seenWeb) { seenWeb = rx.webSdrVersion(); webList.refresh(); } }
+        if (view == 2) { if (rx.stationListVersion() != seenList || rx.failedReceiverCount() != seenFailed || rx.getReceiverUrl() != seenRx)
+                         { seenList = rx.stationListVersion(); seenFailed = rx.failedReceiverCount(); seenRx = rx.getReceiverUrl(); stationList.refresh(); }
+                         repaint (linkLine); if (rx.webSdrVersion() != seenWeb) { seenWeb = rx.webSdrVersion(); webList.refresh(); } }
         if (isShowing()) { repaint (0, 0, getWidth(), 24); if (view == 0) { waterfall.repaint(); smeter.repaint(); for (auto* c : std::initializer_list<juce::Component*> { gain.get(), sq.get(), nr.get(), nb.get(), vol.get(), agc.get(), modes.get(), vfos.get() }) c->repaint(); repaint (pbInfo); repaint (vfoInfo); }
                            if (view == 1) match.repaint(); if (view == 3 && ++solarTick % 15 == 0) solar.repaint(); }
     }
@@ -746,7 +810,7 @@ private:
               *notch = nullptr, *mute = nullptr, *rec = nullptr, *memAdd = nullptr, *memDel = nullptr, *memUp = nullptr, *logAdd = nullptr, *logCsv = nullptr,
               *stConnect = nullptr, *stFav = nullptr, *stRefresh = nullptr, *webOpen = nullptr, *webNear = nullptr, *rangeBtn = nullptr;
     TextList memList, logList, stationList, webList; std::vector<int> stationIdx;
-    std::vector<Pane> panels; std::vector<std::unique_ptr<juce::Component>> owned; juce::Rectangle<int> pbInfo, vfoInfo, infoBox, statusLine;
-    int view = 0, sortIndex = 2, filterIndex = 0, solarTick = 0; uint32_t seenList = 0, seenWeb = 0;
+    std::vector<Pane> panels; std::vector<std::unique_ptr<juce::Component>> owned; juce::Rectangle<int> pbInfo, vfoInfo, infoBox, statusLine, linkLine;
+    int view = 0, sortIndex = 2, filterIndex = 0, solarTick = 0; uint32_t seenList = 0, seenWeb = 0; int seenFailed = 0; juce::String seenRx;
 };
 } // namespace ns::ui

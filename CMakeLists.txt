@@ -126,6 +126,25 @@ target_compile_definitions(NeurograndeTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_P
     JucePlugin_Manufacturer="Neurosonde" JucePlugin_Desc="Neurogrande" JucePlugin_VersionCode=0x10200 JucePlugin_MaxNumInputChannels=2 JucePlugin_MaxNumOutputChannels=64)
 target_link_libraries(NeurograndeTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
 
+# AcceptanceTest / AcceptanceGrandeTest: black-box acceptance checks from the manuals and the request log (tests/AcceptanceTest.cpp)
+juce_add_console_app(AcceptanceTest PRODUCT_NAME "AcceptanceTest" NEEDS_CURL ${NS_NEEDS_CURL})
+target_sources(AcceptanceTest PRIVATE tests/AcceptanceTest.cpp Source/Plugin.cpp Source/Editor.cpp Source/weather/Minimp3.cpp)
+target_include_directories(AcceptanceTest PRIVATE Source)
+target_compile_definitions(AcceptanceTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="Neurosonde" JucePlugin_Build_Standalone=1
+    JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
+    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e736e64 JucePlugin_VersionString="1.2.0"
+    JucePlugin_Manufacturer="Neurosonde" JucePlugin_Desc="Neurosonde" JucePlugin_VersionCode=0x10200 JucePlugin_MaxNumInputChannels=2 JucePlugin_MaxNumOutputChannels=2)
+target_link_libraries(AcceptanceTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
+
+juce_add_console_app(AcceptanceGrandeTest PRODUCT_NAME "AcceptanceGrandeTest" NEEDS_CURL ${NS_NEEDS_CURL})
+target_sources(AcceptanceGrandeTest PRIVATE tests/AcceptanceTest.cpp Source/Plugin.cpp Source/Editor.cpp Source/weather/Minimp3.cpp)
+target_include_directories(AcceptanceGrandeTest PRIVATE Source)
+target_compile_definitions(AcceptanceGrandeTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 NS_SPATIAL=1 JucePlugin_Name="Neurogrande" JucePlugin_Build_Standalone=1
+    JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
+    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e737370 JucePlugin_VersionString="1.2.0"
+    JucePlugin_Manufacturer="Neurosonde" JucePlugin_Desc="Neurogrande" JucePlugin_VersionCode=0x10200 JucePlugin_MaxNumInputChannels=2 JucePlugin_MaxNumOutputChannels=64)
+target_link_libraries(AcceptanceGrandeTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
+
 # HostCheck: loads the installed VST3 like a DAW and validates them (tests/HostCheck.cpp)
 juce_add_console_app(HostCheck PRODUCT_NAME "HostCheck")
 target_sources(HostCheck PRIVATE tests/HostCheck.cpp)

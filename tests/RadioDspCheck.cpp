@@ -427,6 +427,17 @@ int main()
                lsb ? "mirrored (LSB)" : "USB", c.dialKHz, sideName (c.side), want, c.score, retunes);
     }
     {
+        // "both" (sidebands and AM, matched to 4.5 kHz): a sideband stretch of a band without carriers is still found
+        SpectralTuner t; makeTuner (t, 1, 0.7f, false);
+        TunerOptions o = t.options(); setRadiosUse (o, RadiosUse::Both); t.setOptions (o);
+        const int D = 4321;
+        std::vector<float> x; bandAudio (D, false, 2.0, x);
+        int retunes; runAudio (t, x, retunes);
+        const auto c = t.chosenCandidate();
+        const double want = 7000.0 + D * kCellHz / 1000.0;
+        CHECK (std::abs (c.dialKHz - want) < 0.0251 && c.side == Side::USB, "both: a USB stretch is still found as USB (%.3f kHz %s, wanted %.3f, score %.2f)", c.dialKHz, sideName (c.side), want, c.score);
+    }
+    {
         SpectralTuner t; makeTuner (t, 1, 0.5f, false);
         std::vector<float> x ((size_t) 48000 * 3); for (auto& v : x) v = 0.05f * gauss (rng);
         int retunes; runAudio (t, x, retunes);
@@ -502,6 +513,131 @@ int main()
         t.update (10);
         const auto td = t.targetDb();
         CHECK (std::abs (td[50] - cells[50]) < 0.01f, "setTargetMel with targetMix 1 becomes the target (%.1f dB at 1.26 kHz)", td[50]);
+    }
+    // ---- AM in match mode: a band of AM broadcasts (carriers on the 5 kHz raster, audio to 4.5 kHz) and SSB
+    // signals, synthesised as the receiver's IQ; the atlas built from 12 kS/s slices swept across it (as the
+    // waterfall does), the voice demodulated, shaped and analysed like Radio::render. A target with content above
+    // 3 kHz: AM finds the station that carries it and the resynthesis has that content; sidebands cannot.
+    {
+        struct Tone { double hz, m; };
+        struct Station { double kHz; bool am; int sideSign; std::vector<Tone> tones; };
+        std::vector<Station> st;
+        st.push_back ({ 7015.0, true, 0, { { 800, 0.25 }, { 3400, 0.25 }, { 4200, 0.25 } } });     // the one the target describes
+        st.push_back ({ 7040.0, true, 0, { { 400, 0.3 }, { 1200, 0.3 }, { 2000, 0.2 } } });
+        st.push_back ({ 7065.0, true, 0, { { 600, 0.3 }, { 2600, 0.3 } } });
+        std::mt19937 r2 (11);
+        for (double f0 : { 7025.0, 7080.0 })            // SSB voices: 40 random lines in 300-2700 Hz
+        {
+            Station s; s.kHz = f0; s.am = false; s.sideSign = f0 < 7050 ? +1 : -1;
+            for (int k = 0; k < 40; ++k) s.tones.push_back ({ 300 + 2400 * std::uniform_real_distribution<double> (0, 1) (r2), 0.02 + 0.03 * std::uniform_real_distribution<double> (0, 1) (r2) });
+            st.push_back (s);
+        }
+        // the IQ a receiver tuned to dialKHz gets, samples [i0, i0 + n) at 12 kS/s (only what is within +-6 kHz)
+        std::normal_distribution<float> g2;
+        auto slice = [&] (double dialKHz, size_t i0, int n, cf* out)
+        {
+            for (int i = 0; i < n; ++i) out[i] = 0.0005f * cf (g2 (r2), g2 (r2));
+            for (auto& s : st)
+            {
+                const double off = (s.kHz - dialKHz) * 1000.0;
+                if (std::abs (off) > 10500) continue;
+                for (int i = 0; i < n; ++i)
+                {
+                    const double t = (double) (i0 + (size_t) i) / FS;
+                    cf v;
+                    if (s.am)
+                    {
+                        double env = 1; for (auto& q : s.tones) env += q.m * std::cos (kTwoPi * q.hz * t + q.hz);
+                        v = (float) (0.1 * env) * cf ((float) std::cos (kTwoPi * off * t), (float) std::sin (kTwoPi * off * t));
+                    }
+                    else for (auto& q : s.tones) { const double ph = kTwoPi * (off + s.sideSign * q.hz) * t + q.hz; v += (float) (0.1 * q.m) * cf ((float) std::cos (ph), (float) std::sin (ph)); }
+                    // the receiver's own IQ filter (+-5.85 kHz): what lies beyond it is not there
+                    if (std::abs (off) + (s.am ? 4200.0 : 2700.0) > 5850.0 && std::abs (off) > 5850.0) v = {};
+                    out[i] += v;
+                }
+            }
+        };
+        auto runMatch = [&] (RadiosUse use, Candidate& chosen, double& above3k, int& retunes)
+        {
+            SpectralTuner t; TunerOptions o; o.voices = 1; o.followSpeed = 0.7f; setRadiosUse (o, use);
+            t.setOptions (o); t.setRange (7000.0, 7100.0);
+            // the atlas: 12 kS/s slices every 10 kHz, analysed like the live slice
+            for (double c = 7005.0; c <= 7095.0; c += 10.0)
+            {
+                IqSpectrum sp; std::vector<cf> iq (6000);
+                slice (c, 0, 6000, iq.data());
+                for (int i = 0; i < 6000; i += 120) { sp.push (iq.data() + i, 120, FS, c); sp.update(); }
+                const int from = (int) std::lround ((c - 7000.0) * 1000.0 / kCellHz) - IqSpectrum::kHalf;
+                t.setAtlasCells (from + 8, sp.dB().data() + 8, IqSpectrum::kCells - 16, 1);
+            }
+            t.eq[0].prepare (FS);
+            // the target: tones at 800, 3400 and 4200 Hz (and a little noise) at 48 kHz
+            std::vector<float> in (480), y (120); std::vector<cf> iq (120);
+            double ph[3] = { 0, 0, 0 }; const double fq[3] = { 800, 3400, 4200 };
+            Receiver rx; double dial = 7050.0; Side side = Side::USB;
+            auto tuneRx = [&]
+            {
+                Settings s = plain (side == Side::AM ? Mode::AM : side == Side::USB ? Mode::USB : Mode::LSB);
+                const float B = o.bandwidthHz;
+                s.pb = side == Side::AM ? Passband { -B, B } : side == Side::USB ? Passband { 50.0f, B } : Passband { -B, -50.0f };
+                s.agc = AgcMode::Fast; rx.set (s);
+            };
+            tuneRx(); rx.prepare (FS); tuneRx();
+            AudioSpectrum meter; std::vector<double> pw (kAudioCells, 0.0);
+            retunes = 0; size_t i0 = 0;
+            for (int blk = 0; blk < 400; ++blk)        // 4 s
+            {
+                for (auto& v : in) { v = 0.0f; for (int k = 0; k < 3; ++k) { v += 0.05f * (float) std::sin (ph[k]); ph[k] += kTwoPi * fq[k] / 48000.0; } v += 0.0005f * g2 (r2); }
+                t.input.push (in.data(), 480, 48000);
+                slice (dial, i0, 120, iq.data()); i0 += 120;
+                t.live[0].push (iq.data(), 120, FS, dial);
+                rx.process (iq.data(), y.data(), 120);
+                t.pre[0].push (y.data(), 120, FS);
+                t.eq[0].process (y.data(), 120);
+                t.radio.push (y.data(), 120, FS);
+                meter.push (y.data(), 120, FS);
+                if (meter.update() && blk >= 300) for (int k = 0; k < kAudioCells; ++k) pw[(size_t) k] += meter.power()[(size_t) k];
+                for (auto& d : t.update (10 * (blk + 1), 100))
+                    if (d.retune) { ++retunes; dial = d.target.dialKHz; side = d.target.side; tuneRx(); t.setCurrent (0, dial, side); }
+            }
+            chosen = t.chosenCandidate();
+            double hi = 0, all = 0; for (int k = 4; k < kAudioCells; ++k) { all += pw[(size_t) k]; if (k >= 120) hi += pw[(size_t) k]; }
+            above3k = all > 0 ? hi / all : 0;
+        };
+        Candidate cs, ca, cb; double hs, ha, hb; int rs, ra, rb;
+        runMatch (RadiosUse::Sidebands, cs, hs, rs);
+        runMatch (RadiosUse::AM, ca, ha, ra);
+        runMatch (RadiosUse::Both, cb, hb, rb);
+        std::printf ("    share of the resynthesis above 3 kHz: sidebands %.1f %% (%.3f kHz %s), AM %.1f %% (%.3f kHz %s), both %.1f %% (%.3f kHz %s)\n",
+                     hs * 100, cs.dialKHz, sideName (cs.side), ha * 100, ca.dialKHz, sideName (ca.side), hb * 100, cb.dialKHz, sideName (cb.side));
+        CHECK (ca.side == Side::AM && std::abs (ca.dialKHz - 7015.0) < 1e-6 && ha > 0.4 && ra <= 3,
+               "AM: the tuner finds the AM station whose audio has the target's content above 3 kHz (%.3f kHz, on the raster), %.0f %% of the resynthesis above 3 kHz, %d retunes", ca.dialKHz, ha * 100, ra);
+        CHECK (cs.side != Side::AM && hs < 0.05, "sidebands (as before): matched to 3 kHz, %.1f %% above 3 kHz", hs * 100);
+        CHECK (cb.side == Side::AM && hb > 0.4, "both: the voice takes AM here (%.0f %% above 3 kHz)", hb * 100);
+        // carriers: found on the atlas, put on the raster; nothing found on a band of SSB only
+        {
+            std::vector<float> flat ((size_t) 4000, -120.0f); for (int k = 0; k < 4000; ++k) flat[(size_t) k] += 3.0f * std::sin (0.37f * k);
+            std::vector<int> cc; findCarriers (flat.data(), 4000, 180, cc);
+            const float pk[3] = { -100.0f, -80.0f, -100.0f };       // a symmetric peak: the carrier at cell 1's centre (base + 37.5 Hz)
+            CHECK (cc.empty() && std::abs (carrierKHz (pk, 3, 1, 6069.9425) - 6070.0) < 1e-9 && std::abs (carrierKHz (pk, 3, 1, 1007.9925) - 1008.0) < 1e-9
+                       && std::abs (carrierKHz (pk, 3, 1, 6072.4625) - 6072.5) < 1e-9,
+                   "AM carriers: none in a band without them; refined peaks go onto the 5 kHz (SW) / 9 kHz (MW) raster when near it, else stay");
+        }
+    }
+    // an AM voice retuned inside its slice: the carrier 700 Hz off the slice's centre, shifted onto the dial, still
+    // passes its 4.2 kHz content (the +-4.5 kHz passband fits in the +-5.85 kHz slice)
+    {
+        auto s = plain (Mode::AM); s.pb = { -4500, 4500 };
+        Receiver rx = make (s);
+        std::vector<cf> iq ((size_t) FS * 2);
+        for (size_t i = 0; i < iq.size(); ++i)
+        {
+            const double t = i / FS, ph = kTwoPi * 700 * t;
+            iq[i] = (float) (0.2 * (1 + 0.4 * std::cos (kTwoPi * 4200 * t))) * cf ((float) std::cos (ph), (float) std::sin (ph));
+        }
+        rx.setShiftHz (700.0);
+        const auto y = run (rx, iq);
+        CHECK (toneFraction (y, 4200, FS, (size_t) FS) > 0.8, "AM voice tuned locally 700 Hz off the slice centre: its 4.2 kHz tone is %.0f %% of the audio", toneFraction (y, 4200, FS, (size_t) FS) * 100);
     }
     // a local retune (dial moves inside the slice) is heard at once and does not click
     {

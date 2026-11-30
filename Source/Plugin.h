@@ -110,22 +110,35 @@ public:
     juce::String morphA, morphB, currentPresetName;                               // the preset morph's two ends (names)
     void setMorphEnds (const juce::String& a, const juce::String& b);
 
-    // ---- snapshots and the timeline (kept in the session)
-    struct SoundSnapshot { juce::String name; Sound sound; };
+    // ---- snapshots and the timeline (kept in the session): a snapshot is every parameter (but the timeline's and the
+    // preset morph's own and the bus layout) and a loop of the input it heard; the timeline holds segments in seconds
+    struct SoundSnapshot
+    {
+        juce::String name; Sound sound; SnapAudioPtr audio;
+        SnapAudioPtr playable;   // (the loop at the playing sample rate)
+    };
     std::vector<SoundSnapshot> snapshots;
-    std::vector<Marker> markers;
-    int addSnapshot (const juce::String& name = {});           // the current knobs
-    void deleteSnapshot (int index);                           // and its markers
+    std::vector<Segment> segments;
+    static constexpr double kSnapLoopSeconds = 4.0, kRingSeconds = 8.0;
+    int addSnapshot (const juce::String& name = {});           // the current knobs and the last seconds of the input
+    void updateSnapshot (int index);                           // takes the knobs (and the input, unless it is silent) again
+    void deleteSnapshot (int index);                           // and its segments
     void recallSnapshot (int index);                           // knobs to the snapshot, gliding
     void renameSnapshot (int index, const juce::String& name);
-    void setMarkers (std::vector<Marker> m);
+    void setSegments (std::vector<Segment> s);
     void publishScenes();
     void rewindTimeline();
-    double timelineBeat() const { return tlBeat.load(); }
-    double timelineLengthBeats() const { return tlLength.load(); }
+    double timelineSeconds() const { return tlTime.load(); }
+    double timelineLength() const { return tlLength.load(); }
     bool timelinePlaying() const { return tlRunning.load(); }
+    /** the knobs follow the timeline while it plays (message thread; a timer calls it) */
+    void followTimeline();
     SceneEngine& sceneEngine() { return scenes; }
-    // songs: the snapshots + the timeline (markers, length, mode, sync, tempo) saved as a file and recalled whole
+    /** (tests) what the network heard in the last block: its input after the radio and the snapshot audio, and the peak */
+    const float* networkInputBlock() const { return netTap.data(); }
+    float networkInputPeak() const { return netPeak.load(); }
+    // songs: the snapshots (with their audio) + the timeline (segments, length, new-segment mode, clock, audio) saved as
+    // a file and recalled whole
     juce::File songFolder() const { return juce::File (juce::String (brain().folder())).getChildFile ("songs"); }
     juce::StringArray songList() const;
     bool saveSong (const juce::String& name);
@@ -134,6 +147,8 @@ public:
     juce::String currentSong;
     std::unique_ptr<juce::XmlElement> songToXml() const;
     void songFromXml (const juce::XmlElement&);
+    static juce::String audioToBase64 (const SnapAudio&);
+    static SnapAudioPtr audioFromBase64 (const juce::String&, double rate);
 
     // ---- the shortwave radio (an input, and the shortwave engine's source): one receiver per instance
     radio::Radio& radioRx() { return *radio; }
@@ -183,9 +198,10 @@ public:
     int paramIndex (const char* id) const { return paramIndex (std::string_view (id)); }
     int paramIndex (std::string_view id) const { auto it = pindex.find (id); return it == pindex.end() ? -1 : it->second; }   // no allocation
     Sound knobs() const;                                       // the knobs now
-    void applySound (const Sound&, double glideSeconds);       // knobs to a sound (message thread)
-    Sound soundFromXml (const juce::XmlElement&) const;        // by parameter id, real values; missing ids: defaults
-    std::unique_ptr<juce::XmlElement> soundToXml (const Sound&) const;
+    /** knobs to a sound (message thread): the preset parameters, or (`all`) every one a snapshot keeps */
+    void applySound (const Sound&, double glideSeconds, bool all = false);
+    Sound soundFromXml (const juce::XmlElement&, const Sound* base = nullptr) const;   // by id, real values; missing ids: base (or defaults)
+    std::unique_ptr<juce::XmlElement> soundToXml (const Sound&, bool all = false) const;
     std::vector<int> route;                  // constellation route (star indices)
     void setRoute (const std::vector<int>& r) { route = r; inst->setRoute (r); }
 
@@ -263,7 +279,12 @@ private:
     SceneEngine scenes;
     std::vector<juce::RangedAudioParameter*> plist; std::map<std::string, int, std::less<>> pindex; int nParams = 0;
     std::unique_ptr<std::atomic<float>[]> eff; std::vector<float> work;
-    std::atomic<double> tlBeat { 0 }, tlLength { 16 }; std::atomic<bool> tlRunning { false }, rewindReq { false }; double freeBeat = 0;
+    std::unique_ptr<std::atomic<float>[]> tlVals;   // what the scenes play (before the words), for the knobs to follow
+    std::atomic<double> tlTime { 0 }, tlLength { 30 }; std::atomic<bool> tlRunning { false }, rewindReq { false }; double freeTime = 0;
+    InputRing inRing; std::vector<float> loopL, loopR, netTap; std::atomic<float> netPeak { 0 };
+    std::vector<SnapAudioPtr> loopKeep;            // every loop the audio thread may still hold
+    double publishedRate = -1; float publishedLength = -1;
+    struct Follow : juce::Timer { Processor& p; explicit Follow (Processor& q) : p (q) {} void timerCallback() override { p.followTimeline(); } } follow { *this };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Processor)
 };
 } // namespace ns
