@@ -33,6 +33,7 @@ enum MasterState
     MS_WAIT_PEAK = 21, // longest wait for the second core in the last second (ms)
     MS_CB_PEAK = 22,   // longest audio callback in the last second (ms)
     MS_PRIO = 23,      // the worker thread's nice value (should be -19)
+    MS_REC_DROPS = 24, // recorder blocks lost because the file writer fell behind (should stay 0)
     MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_MOD_PEAKMS = 96, MS_COUNT = 112
 };
 

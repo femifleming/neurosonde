@@ -85,7 +85,7 @@ Engine::Engine()
     histL.assign(kHist, 0.0f);
     histR.assign(kHist, 0.0f);
     tapRing.init(44100 * 2);
-    recRing.init(44100 * 4);
+    recRing.init(44100 * 20); // 20 s: the writer can fall behind on a busy tablet without losing audio
     master.init();
     // processing order: sequencer + game first (they send notes), then instruments, then effects
     const int ord[] = { M_SEAFLAKE, M_KIT, M_GAME, M_SPREEK, M_PARTIALS, M_TANTRI, M_ONEIRO, M_OBLIQ, M_CASSETTER, M_OPENPROC,
@@ -351,13 +351,14 @@ bool Engine::recStart(const std::string& path)
     recRun.store(true);
     recording.store(true);
     recThread = std::thread([this, f]() {
+        threadAudioHelper(); // keep up with the audio even when every app is busy
         float buf[4096 * 2];
         short out[4096 * 2];
         int64_t total = 0;
         while (recRun.load() || recRing.fill() > 0)
         {
             const int n = recRing.read(buf, 4096);
-            if (n == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); continue; }
+            if (n == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); continue; }
             for (int i = 0; i < n * 2; ++i) out[i] = (short)std::lrint(clampf(buf[i], -1.0f, 1.0f) * 32767.0f);
             fwrite(out, sizeof(short), (size_t)n * 2, f);
             total += n;
@@ -687,7 +688,7 @@ void Engine::processBlock(float* L, float* R, int n)
     {
         float tmp[kMaxBlock * 2];
         for (int i = 0; i < n; ++i) { tmp[2 * i] = L[i]; tmp[2 * i + 1] = R[i]; }
-        recRing.write(tmp, n);
+        if (!recRing.write(tmp, n)) mst[MS_REC_DROPS].store(mst[MS_REC_DROPS].load() + 1);
         mst[MS_REC_SECONDS].store((float)recFrames.load() / 44100.0f);
     }
 
