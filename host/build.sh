@@ -9,6 +9,7 @@ $CXX -Ijni/core host/hosttest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(fi
 # rack routing checks (grainfield -> cassetter input recording, recorder never mutes the tap)
 $CXX -Ijni/core host/rackrec.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/rackrec
 $CXX -Ijni/core host/spiketest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/spiketest
+$CXX -Ijni/core host/firstblock.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/firstblock
 # Neurosonde's radio + weather (need the network): host/out/neuroradiotest [kiwi url], host/out/wxtest, host/out/radiotest <url>
 $CXX -Ijni/core -Ijni/mods host/neuroradiotest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/neuroradiotest
 $CXX -Ijni/core -Ijni/mods host/wxtest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/wxtest

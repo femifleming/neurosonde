@@ -45,7 +45,7 @@ std::vector<Row>& rows()
         // the grains (mint)
         { "grmix", "grain mix", 0, 1, 0.4f, LIN, "%" },
         { "grsize", "grain size", 10, 1000, 120, EXP, "ms" },
-        { "grdensity", "density", 0.5f, 24, 4.5f, EXP, "x" },
+        { "grdensity", "density", 0.5f, 24, 2.5f, EXP, "x" },
         { "grpan", "random pan", 0, 1, 0.45f, LIN, "%" },
         { "grrev", "reverse", 0, 1, 0, LIN, "%" },
         { "grshape", "shape", 0, 6, 0, INT, "" },
@@ -160,7 +160,7 @@ public:
         IX(heatin); IX(heatout); IX(rbvol); IX(rblen); IX(rbhit); IX(rbrain); IX(zaps);
 #undef IX
         ix.store0 = pidx("st0_own"); ix.ord0 = pidx("ord0"); ix.eq0 = pidx("eq0"); ix.ck0 = pidx("ck0");
-        sg.prepare(); ps.prepare(); gr.prepare(0x51ED); gr.chalk = &chalk; rv.prepare(); stut.prepare(); store.prepare();
+        sg.prepare(); ps.prepare(); ps.mono = true; gr.prepare(0x51ED); gr.chalk = &chalk; rv.prepare(); stut.prepare(); store.prepare();
         weather.prepare(); air.prepare(); sky.prepare(); snowheat.prepare(); burst.prepare();
         for (auto* r : { &sgMix, &psMix, &psFb, &grMix, &rvMix, &mFb }) r->setup(0.04);
         for (int c = 0; c < 2; ++c) { fbDC[c].setup(15.0); fbHP[c].highpass(70.0, 0.707); fbLP[c].setup(14000.0); }
@@ -234,13 +234,26 @@ public:
         // the shelf
         const bool bypass = p(ix.bypass) > 0.5f;
         bypassX += ((bypass ? 0.0f : 1.0f) - bypassX) * std::min(1.0f, n / (0.05f * (float)SR));
-        for (int i = 0; i < n; ++i)
+        if (bypassX >= 0.9999f)
+            for (int i = 0; i < n; ++i) chainSample(cL[i], cR[i], outL[i], outR[i]);
+        else
+            for (int i = 0; i < n; ++i)
+            {
+                const float dryl = cL[i], dryr = cR[i];
+                float l, r;
+                chainSample(cL[i], cR[i], l, r);
+                outL[i] = dryl + bypassX * (l - dryl);
+                outR[i] = dryr + bypassX * (r - dryr);
+            }
+        // safety, once a block: a NaN/inf never escapes and never poisons the loop
         {
-            const float dryl = cL[i], dryr = cR[i];
-            float l, r;
-            chainSample(cL[i], cR[i], l, r);
-            outL[i] = dryl + bypassX * (l - dryl);
-            outR[i] = dryr + bypassX * (r - dryr);
+            float acc = 0;
+            for (int i = 0; i < n; ++i) acc += outL[i] + outR[i];
+            if (!std::isfinite(acc))
+            {
+                std::memset(outL, 0, sizeof(float) * n); std::memset(outR, 0, sizeof(float) * n);
+                sg.reset(); ps.reset(); rv.reset(); fbState[0] = fbState[1] = 0;
+            }
         }
         // frozen balloons straight out, hiss and pops straight out
         for (int i = 0; i < n; ++i)
@@ -277,7 +290,7 @@ private:
     SpectralGate sg;
     PitchShifter ps;
     GrainShifter gr;
-    FDNReverb rv;
+    LiteVerb rv;     // a light 4-line FDN (integer taps) after a 500 Hz high-pass
     Stutter stut;
     StoreFX store;
     StoreFX::Set storeSet[StoreFX::kNum];
@@ -307,11 +320,13 @@ private:
         sgMix.snap(p(ix.sgmix)); psMix.snap(p(ix.psmix)); psFb.snap(p(ix.psfb)); grMix.snap(p(ix.grmix)); rvMix.snap(p(ix.rvmix)); mFb.snap(p(ix.fb));
     }
 
-    static void mixIn(float m, float& l, float& r, float wl, float wr)
+    struct MixG { float m = -1, dry = 1, wet = 0; };
+    MixG mg[4];
+    static void mixIn(MixG& g, float m, float& l, float& r, float wl, float wr)
     {
         if (m <= 0) return;
-        const float a = m * (float)kPiD * 0.5f, dry = std::cos(a), wet = std::sin(a);
-        l = dry * l + wet * wl; r = dry * r + wet * wr;
+        if (m != g.m) { g.m = m; g.dry = fcos(m * 0.25f); g.wet = fsin(m * 0.25f); } // equal power, quarter turn = pi/2
+        l = g.dry * l + g.wet * wl; r = g.dry * r + g.wet * wr;
     }
 
     void block(int n)
@@ -333,7 +348,8 @@ private:
         gr.setFadeTime(p(ix.grfade));
         gr.setOctave((int)p(ix.groct), p(ix.grrandoct) > 0.5f);
         gr.setFreeze(p(ix.grfreeze) > 0.5f);
-        rv.setDecay(p(ix.rvdecay));
+        // decay 0.3 .. 20 s onto the small FDN's size (its loop gain), and a little darker for long tails
+        rv.setDecay(p(ix.rvdecay), 0.35f);
         const Clock& ck = EngineApi::clock();
         stut.begin(ck.bpm, ck.beat);
         stut.on = p(ix.stut_on) > 0.5f; stut.amount = p(ix.stutter); stut.bnc = p(ix.bounce); stut.cutup = p(ix.cutup); stut.sway = p(ix.sway);
@@ -389,18 +405,18 @@ private:
                 case 0:
                     if (sgM <= 0 && sgMix.target <= 0 && !snowFreezesChain) { sgIdle = true; break; }
                     if (sgIdle) { sg.reset(); sgIdle = false; }
-                    sg.process(l, r, wl, wr); mixIn(sgM, l, r, wl, wr); break;
+                    sg.process(l, r, wl, wr); mixIn(mg[0], sgM, l, r, wl, wr); break;
                 case 1:
                     if (psM <= 0 && psMix.target <= 0) { psIdle = true; break; }
                     if (psIdle) { ps.reset(); psIdle = false; }
-                    ps.process(l, r, psF, wl, wr); mixIn(psM, l, r, wl, wr); break;
+                    ps.process(l, r, psF, wl, wr); mixIn(mg[1], psM, l, r, wl, wr); break;
                 case 2:
                     if (grM <= 0 && grMix.target <= 0) { grIdle = true; break; }
                     if (grIdle) { gr.reset(); grIdle = false; }
-                    gr.process(l, r, wl, wr); mixIn(grM, l, r, wl, wr); break;
+                    gr.process(l, r, wl, wr); mixIn(mg[2], grM, l, r, wl, wr); break;
                 case 3:
                     if (rvM <= 0 && rvMix.target <= 0) break;
-                    rv.process(l, r, wl, wr); mixIn(rvM, l, r, wl, wr); break;
+                    rv.process(l, r, wl, wr); mixIn(mg[3], rvM, l, r, wl, wr); break;
                 case 4: stut.tick(l, r); break;
                 default: store.tickOne(slot - 5, l, r); break;
             }
@@ -412,7 +428,6 @@ private:
             else if (dipStage == 2 && dip >= 1) { dip = 1; dipStage = 0; }
             l *= dip; r *= dip;
         }
-        if (!std::isfinite(l) || !std::isfinite(r)) { l = r = 0; sg.reset(); ps.reset(); rv.reset(); fbState[0] = fbState[1] = 0; }
         outl = l; outr = r;
         if (fbv <= 0 && mFb.target <= 0) { fbState[0] = fbState[1] = 0; return; } // no main feedback: nothing to feed back
         float f[2] = { l, r };
@@ -532,6 +547,12 @@ private:
     void pumpBlock(float* cL, float* cR, float* sL, float* sR, int n)
     {
         const float dt = n / (float)SR;
+        {
+            bool busy = pumping || ball.on || hissEnv > 1e-4f || pumpFill > 0;
+            for (auto& q : plucks) busy = busy || q.on;
+            for (auto& q : pops) busy = busy || q.active;
+            if (!busy) return; // the pumps rest
+        }
         if (pumping)
         {
             if (pumpHeld == 0) pumpPopAt = rng.range(5.0f, 12.0f);
@@ -848,6 +869,7 @@ private:
     void hitCheck(const float* L, const float* R, int n)
     {
         hitGap -= n / SR;
+        if (p(ix.rbhit) < 0.5f) return; // only listened for when the burst answers hits
         for (int i = 0; i < n; ++i)
         {
             const float a = std::max(std::fabs(L[i]), std::fabs(R[i]));

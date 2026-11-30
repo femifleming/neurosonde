@@ -194,8 +194,8 @@ public:
         hist.prepare((int)(0.3 * SR));
         for (int b = 0; b < 7; ++b) { const double f = 110.0 * std::pow(2.0, b); bands[b].bandpass(f, 2.0); ring[b].prepare((int)(SR / f * 2) + 8); ringLen[b] = (int)(SR / f); }
         auroraShift.prepare(0.06f);
-        auroraVerb.prepare(300.0f, 6000.0f, 1.6f);
-        auroraVerb.setDecay(9.0f);
+        auroraVerb.init();
+        auroraVerb.size = 0.97f; auroraVerb.damp = 0.3f;
         for (int k = 0; k < 4; ++k) curtain[k].prepare(r, 1.0f, 5.0f, 1.0f, 4.0f);
     }
     void startRainbow(float seconds) { rbLen = rbLeft = (int)(seconds * SR); }
@@ -297,7 +297,7 @@ private:
     float bandLvl[7] = {};
     int rbLen = 1, rbLeft = 0;
     PitchShifter auroraShift;
-    FDNReverb auroraVerb;
+    MiniVerb auroraVerb;
     RandomWalk curtain[4];
     float cg[4] = {}, aurora = 0;
     R64 r;
