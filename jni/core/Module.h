@@ -126,6 +126,18 @@ public:
     virtual SampleBuf* adoptSample(int slot, SampleBuf* s) { return s; } // return the buffer to free (old one, or s if refused)
     virtual int readArray(int which, float* out, int max) { return 0; }  // UI thread, read only
     virtual void reset() {}                                              // audio thread: silence everything (power off)
+    // NOT the audio thread: called by Engine::setPower(id, true) just before an app that was off starts. Touch the
+    // big buffers (voices, delay lines, tables) so page faults / swap-ins happen here, not in the first audio block.
+    virtual void warm() {}
+    // helper for warm(): read one float per 4 KB page of a buffer
+    static void touch(const void* p, size_t bytes)
+    {
+        const volatile char* c = (const volatile char*)p;
+        char sink = 0;
+        for (size_t i = 0; i < bytes; i += 4096) sink ^= c[i];
+        if (bytes) sink ^= c[bytes - 1];
+        (void)sink;
+    }
 
     // helpers -------------------------------------------------------------------------------
     float p(int i) const { return prm[i].load(std::memory_order_relaxed); }

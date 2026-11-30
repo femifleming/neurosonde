@@ -12,6 +12,10 @@ $CXX -Ijni/core host/spiketest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(f
 # first blocks after power-on / first note / first speech <= 2x the median: host/out/firstblocks <id> [speak cmd]
 $CXX -Ijni/core host/firstblocks.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/firstblocks
 $CXX -Ijni/core host/firstblock.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/firstblock
+# first blocks after power-on / first note <= 2x median; the same performance as spiketest timed in thread CPU time
+# (robust on a loaded machine); the engine's own floor. host/out/firstblock [id..], host/out/costbench <id> [norand] [p=v]
+$CXX -Ijni/core host/costbench.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/costbench
+$CXX -Ijni/core host/basebench.cpp jni/core/Engine.cpp jni/core/Registry.cpp -o host/out/basebench
 # Neurosonde's radio + weather (need the network): host/out/neuroradiotest [kiwi url], host/out/wxtest, host/out/radiotest <url>
 $CXX -Ijni/core -Ijni/mods host/neuroradiotest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/neuroradiotest
 $CXX -Ijni/core -Ijni/mods host/wxtest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/wxtest

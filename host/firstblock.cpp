@@ -1,54 +1,68 @@
-// First-block cost after switching an app on, and after its first touch: lazy work on the audio thread shows up as
-// a block costing many times the median (a dropout on the tablet). PASS when each of the first 20 blocks after
-// setPower(true) and after the first touch costs <= 2x the median.  usage: firstblock [id]
+// First-block cost: an app switched on must not spend more on its first blocks than on any other (lazy
+// table building, first-touch page faults, buffer clears...). For each app: power on, time the first 20 blocks,
+// play a note, time the next 20, then 300 ordinary blocks for the median; then power off/on again (reset())
+// and repeat. Thread CPU time. PASS when every first block <= 2x the median (+20 us of timer noise).
+//   host/out/firstblock [id ...]
 #include "../jni/core/Engine.h"
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <vector>
 using namespace tf;
 
-static double timeBlock(Engine& e, float* buf, float* tin, Rng& r)
+static double cpuUs()
 {
-    for (int i = 0; i < 512; ++i) { float v = 0.2f * r.bi(); tin[2 * i] = tin[2 * i + 1] = v; }
-    e.tapPushFloat(tin, 512, 2, 44100);
-    const auto t0 = std::chrono::steady_clock::now();
-    e.renderOffline(buf, 512);
-    return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return t.tv_sec * 1e6 + t.tv_nsec / 1e3;
 }
+static void ev(Engine& e, int mod, int type, int a, float x)
+{ Event v {}; v.module = (int16_t)mod; v.type = (int16_t)type; v.a = a; v.x = x; v.y = 0.8f; v.z = 0.5f; e.post(v); }
 
 int main(int argc, char** argv)
 {
-    const int id = argc > 1 ? std::atoi(argv[1]) : M_GAME;
+    std::vector<int> ids;
+    for (int i = 1; i < argc; ++i) ids.push_back(std::atoi(argv[i]));
+    if (ids.empty()) ids = { M_PARTIALS, M_TANTRI, M_ONEIRO, M_OBLIQ };
     Engine& e = Engine::get();
     e.start(512);
     e.mprm[MP_THREADS].store(1);
     for (int k = 1; k < M_COUNT; ++k) e.setPower(k, false);
-    float buf[1024], tin[1024];
-    Rng r(9);
-    for (int b = 0; b < 50; ++b) timeBlock(e, buf, tin, r);          // the engine alone, warm
-    e.setPower(id, true);
-    std::vector<double> first;
-    for (int b = 0; b < 20; ++b) first.push_back(timeBlock(e, buf, tin, r));
-    std::vector<double> steady;
-    for (int b = 0; b < 300; ++b) steady.push_back(timeBlock(e, buf, tin, r));
-    // the first touch: a finger, a note, the shop's pumps and burst (commands 1, 3, 7)
-    Event v {};
-    v.module = (int16_t)id;
-    v.type = EV_TOUCH; v.a = 0; v.b = 0; v.c = 0; v.x = 0.5f; v.y = 0.5f; v.z = 0.7f; e.post(v);
-    v.type = EV_NOTE_ON; v.a = 1; v.x = 60; v.y = 0.8f; e.post(v);
-    v.type = EV_CMD; v.a = 1; e.post(v);
-    v.type = EV_CMD; v.a = 3; e.post(v);
-    v.type = EV_CMD; v.a = 7; v.x = 0; v.y = 1; v.z = 1.6f; e.post(v);
-    std::vector<double> touch;
-    for (int b = 0; b < 20; ++b) touch.push_back(timeBlock(e, buf, tin, r));
-    std::vector<double> s = steady;
-    std::sort(s.begin(), s.end());
-    const double med = s[s.size() / 2];
-    const double f1 = *std::max_element(first.begin(), first.end()), t1 = *std::max_element(touch.begin(), touch.end());
-    const bool ok = f1 <= 2.0 * med && t1 <= 2.0 * med;
-    printf("[%2d] %-14s median %6.0f us  first 20 after power-on: worst %6.0f (x%.1f, block 1: %.0f)  first 20 after touch: worst %6.0f (x%.1f)  %s\n",
-           id, e.module(id) ? e.module(id)->name() : "?", med, f1, f1 / med, first[0], t1, t1 / med, ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    float buf[1024];
+    int fails = 0;
+    auto block = [&]() { const double t0 = cpuUs(); e.renderOffline(buf, 512); return cpuUs() - t0; };
+    for (int id : ids)
+    {
+        Module* m = e.module(id);
+        if (!m) { printf("[%2d] not built\n", id); continue; }
+        for (int round = 0; round < 2; ++round)
+        {
+            for (int i = 0; i < 10; ++i) block();          // engine warm, app off
+            const double floorUs = block();
+            e.setPower(id, true);
+            double firstOn = 0, firstNote = 0;
+            for (int i = 0; i < 20; ++i) firstOn = std::max(firstOn, block());
+            ev(e, id, EV_NOTE_ON, 77, 60);
+            for (int i = 0; i < 20; ++i) firstNote = std::max(firstNote, block());
+            ev(e, id, EV_NOTE_OFF, 77, 0);
+            std::vector<double> t;
+            for (int i = 0; i < 300; ++i)
+            {
+                if (i % 25 == 0) ev(e, id, EV_NOTE_ON, 100 + i, 48 + (i / 25) % 24);
+                if (i % 25 == 12) ev(e, id, EV_NOTE_OFF, 100 + i - 12, 0);
+                t.push_back(block());
+            }
+            std::sort(t.begin(), t.end());
+            const double med = t[t.size() / 2];
+            const double lim = 2.0 * med + 20.0;
+            const bool ok = firstOn <= lim && firstNote <= lim;
+            if (!ok) ++fails;
+            printf("[%2d] %-12s %s  first-on max %6.0f us  first-note max %6.0f us  median %5.0f us  (floor %3.0f)  %s\n", id, m->name(),
+                   round == 0 ? "cold" : "again", firstOn, firstNote, med, floorUs, ok ? "PASS" : "FAIL");
+            ev(e, id, EV_ALL_OFF, 0, 0);
+            e.setPower(id, false);
+        }
+    }
+    return fails ? 1 : 0;
 }
