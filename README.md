@@ -98,7 +98,9 @@ instrument rendered into space, placed by networks that learn the stereo image a
   | **swarm** (1.1) | 48 partials as boids in log-frequency (Reynolds; Blackwell): drawn up the envelope's slope, kept apart, aligned | turbulence |
 
   Layers combine by **stack**, **morph** (by hand, network, stars or lfo), **merge** (spectral log-magnitude
-  interpolation) or **imprint** (one layer's envelope on another). Then stargate (stereo field) and nebula (FDN
+  interpolation of every live layer; the morph moves the focus along them, and each frame keeps the layers' energy) or
+  **imprint** (one layer's spectral envelope on another's detail; with two layers the morph turns it round: 0 puts the
+  first layer's envelope on the second, 1 the second's on the first). Both come back at the layers' own level. Then stargate (stereo field) and nebula (FDN
   reverb).
 - **gain staging** (1.1): every layer is level-matched to the loudness the network decodes (over about 300 ms, only
   while there is sound to match, never boosting near-silence; −24 to +18 dB; *match engine levels*, on by default), so

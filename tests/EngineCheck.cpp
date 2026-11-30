@@ -163,6 +163,117 @@ int main()
         pk = 0; for (auto& v : bufs) for (float s2 : v) pk = std::max (pk, std::abs (s2));
         CHECK (pk <= 1.0f && big.latency() > 100, "64 channels at 96 kHz, linked: peak %.4f, look-ahead %d samples", pk, big.latency());
     }
+    // ---- merge and imprint: unity level, a real blend at every morph, the envelope really carried
+    {
+        const float sr = 48000; const int hop = 480; Corpus cc; cc.prepare (sr);
+        auto render = [&] (int comb, float morph, int only, int mA, int mB)
+        {
+            auto s = std::make_unique<Synth>(); s->prepare (sr, hop, &cc); s->matchLevels = true; s->layers = {};
+            if (only != 1) s->layers[0] = { mA, true, 1.0f, 0.0f, 0.5f };
+            if (only != 0) s->layers[1] = { mB, true, 1.0f, 0.0f, 0.5f };
+            std::vector<float> L (hop), R (hop), out;
+            for (int h = 0; h < (int) (3 * sr / hop); ++h)
+            {
+                s->setControl (makeControl (220.0f * (1 + (h / 50) % 3 * 0.25f), false, -18, h));
+                std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                s->render (L.data(), R.data(), hop, (Combine) comb, morph);
+                if (h > 50) out.insert (out.end(), L.begin(), L.end());
+            }
+            return out;
+        };
+        auto db = [] (const std::vector<float>& x) { double e = 0; for (float v : x) e += v * v; return 10 * std::log10 (e / x.size() + 1e-20); };
+        // log spectrum (fine) and its envelope (smoothed over a third of an octave), 100 Hz .. 8 kHz
+        auto logSpec = [&] (const std::vector<float>& x, bool envelope)
+        {
+            RealFFT f; const int N = 4096; f.init (N); std::vector<float> fr (N); std::vector<std::complex<float>> X (N / 2 + 1); std::vector<double> m (N / 2 + 1, 0.0);
+            for (size_t at = 0; at + N <= x.size(); at += N / 2) { for (int i = 0; i < N; ++i) fr[(size_t) i] = x[at + (size_t) i] * (0.5f - 0.5f * std::cos (kTwoPi * i / N)); f.forward (fr.data(), X.data()); for (int k = 0; k <= N / 2; ++k) m[(size_t) k] += std::norm (X[(size_t) k]); }
+            std::vector<double> out;
+            for (int k = 9; k < 683; ++k)
+            {
+                double v = m[(size_t) k];
+                if (envelope) { const int w = std::max (25, k / 6); double a2 = 0; for (int j = k - w; j <= k + w; ++j) a2 += m[(size_t) j]; v = a2 / (2 * w + 1); }
+                out.push_back (std::log (v + 1e-12));
+            }
+            return out;
+        };
+        auto r = [] (const std::vector<double>& a, const std::vector<double>& b2)
+        { double ma = 0, mb = 0; for (size_t i = 0; i < a.size(); ++i) { ma += a[i]; mb += b2[i]; } ma /= a.size(); mb /= a.size();
+          double xy = 0, xx = 0, yy = 0; for (size_t i = 0; i < a.size(); ++i) { xy += (a[i] - ma) * (b2[i] - mb); xx += (a[i] - ma) * (a[i] - ma); yy += (b2[i] - mb) * (b2[i] - mb); } return xy / std::sqrt (xx * yy + 1e-30); };
+        const int mA = (int) Mode::Harmonic, mB = (int) Mode::Strings;
+        const auto A = render (0, 0, 0, mA, mB), B = render (0, 0, 1, mA, mB);
+        const auto one = render (2, 0, 0, mA, mB);   // merge with one layer: the layer, at its level
+        CHECK (std::abs (db (one) - db (A)) < 0.7, "merge, one layer: comes back at its own level (%.1f dB against %.1f)", db (one), db (A));
+        const auto fA = logSpec (A, false), fB = logSpec (B, false);
+        const auto m0 = render (2, 0, -1, mA, mB), m5 = render (2, 0.5f, -1, mA, mB), m1 = render (2, 1, -1, mA, mB);
+        const auto f0 = logSpec (m0, false), f5 = logSpec (m5, false), f1 = logSpec (m1, false);
+        CHECK (r (f0, fA) > r (f0, fB) && r (f1, fB) > r (f1, fA) && r (f5, fA) > 0.55 && r (f5, fB) > 0.55 && r (f0, fB) > r (fA, fB) + 0.08,
+               "merge blends at every morph: at 0 like the first (r %.2f / %.2f), at 0.5 both (%.2f / %.2f), at 1 like the second (%.2f / %.2f)",
+               r (f0, fA), r (f0, fB), r (f5, fA), r (f5, fB), r (f1, fA), r (f1, fB));
+        CHECK (std::abs (db (m5) - 0.5 * (db (A) + db (B))) < 3, "merge keeps the level: %.1f dB between layers at %.1f and %.1f", db (m5), db (A), db (B));
+        const auto eA = logSpec (A, true), eB = logSpec (B, true);
+        const auto i0 = render (3, 0, -1, mA, mB), i1 = render (3, 1, -1, mA, mB);
+        const auto ei0 = logSpec (i0, true), ei1 = logSpec (i1, true), fi0 = logSpec (i0, false), fi1 = logSpec (i1, false);
+        auto dist = [] (const std::vector<double>& a, const std::vector<double>& b2)   // mean |dB| apart, levels aligned
+        { double ma = 0, mb = 0; for (size_t i = 0; i < a.size(); ++i) { ma += a[i]; mb += b2[i]; } ma /= a.size(); mb /= a.size();
+          double d = 0; for (size_t i = 0; i < a.size(); ++i) d += std::abs ((a[i] - ma) - (b2[i] - mb)); return 4.343 * d / a.size(); };
+        CHECK (dist (ei0, eA) < 0.6 * dist (ei0, eB) && r (fi0, fB) > r (fi0, fA), "imprint at 0: the first layer's envelope (%.1f dB from it, %.1f from the other's) on the second's detail (r %.2f vs %.2f)", dist (ei0, eA), dist (ei0, eB), r (fi0, fB), r (fi0, fA));
+        CHECK (dist (ei1, eB) < 0.6 * dist (ei1, eA) && r (fi1, fA) > r (fi1, fB), "imprint at 1: the reverse: the second's envelope (%.1f dB from it, %.1f from the other's) on the first's detail (r %.2f vs %.2f)", dist (ei1, eB), dist (ei1, eA), r (fi1, fA), r (fi1, fB));
+        CHECK (std::abs (db (i0) - db (B)) < 3 && std::abs (db (i1) - db (A)) < 3, "imprint keeps the level (%.1f / %.1f dB)", db (i0), db (i1));
+    }
+    // ---- every engine through every combine mode: with the harmonic engine both ways round, and the newer engines
+    // with each other: finite, at the layers' level, no clicks the layers do not have, peaks bounded
+    {
+        const float sr2 = 48000; const int hop2 = 480;
+        std::vector<float> swsrc ((size_t) (10 * sr2));
+        { uint32_t rr = 7; for (size_t i = 0; i < swsrc.size(); ++i) { rr = rr * 1664525u + 1013904223u; swsrc[i] = 0.2f * (float) std::sin (2 * M_PI * 700 * i / sr2) * (0.6f + 0.4f * (float) std::sin (i * 1e-4)) + 0.02f * ((rr >> 9) / 4194304.0f - 1); } }
+        struct Out { std::vector<float> y; bool finite = true; float peak = 0; };
+        auto render = [&] (int comb, float morph, int only, int mA, int mB)
+        {
+            auto s = std::make_unique<Synth>(); s->prepare (sr2, hop2, &corpus); s->matchLevels = true; s->layers = {};
+            if (only != 1) s->layers[0] = { mA, true, 1.0f, 0.0f, 0.5f };
+            if (only != 0) s->layers[1] = { mB, true, 1.0f, 0.0f, 0.5f };
+            Out o; std::vector<float> L (hop2), R (hop2); long pos = 0;
+            for (int h = 0; h < (int) (2 * sr2 / hop2); ++h)
+            {
+                s->setControl (makeControl (220.0f * (1 + (h / 50) % 3 * 0.25f), (h / 75) % 2 == 1, -18, h));
+                s->shortwave.setSource (swsrc.data() + (pos % (long) (swsrc.size() - hop2)), nullptr, hop2); pos += hop2;
+                std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                s->render (L.data(), R.data(), hop2, (Combine) comb, morph);
+                for (int i = 0; i < hop2; ++i) { if (! std::isfinite (L[(size_t) i]) || ! std::isfinite (R[(size_t) i])) o.finite = false; o.peak = std::max (o.peak, std::abs (L[(size_t) i])); }
+                if (h > 40) o.y.insert (o.y.end(), L.begin(), L.end());
+            }
+            return o;
+        };
+        auto lev = [] (const std::vector<float>& x) { double e = 0; for (float v : x) e += v * v; return 10 * std::log10 (e / std::max<size_t> (1, x.size()) + 1e-20); };
+        auto clicks = [] (const std::vector<float>& x)
+        {
+            const size_t N = x.size(); std::vector<float> d (N, 0.0f); for (size_t i = 2; i < N; ++i) d[i] = std::abs (x[i] - 2 * x[i - 1] + x[i - 2]);
+            const int W = 480; double acc = 0; for (size_t i = 0; i < N && i < (size_t) (2 * W); ++i) acc += d[i] * d[i];
+            int c = 0; int64_t last = -100000;
+            for (size_t i = W; i + W < N; ++i) { const double local = std::sqrt (acc / (2 * W)) + 1e-5; if (d[i] > 12 * local && d[i] > 0.02f && (int64_t) i - last > 480) { ++c; last = (int64_t) i; } acc += d[i + W] * d[i + W] - d[i - W] * d[i - W]; if (acc < 0) acc = 0; }
+            return c;
+        };
+        int pairs = 0, renders = 0; std::string bad;
+        auto pairTest = [&] (int mA, int mB)
+        {
+            const auto A = render (0, 0, 0, mA, mB), B = render (0, 0, 1, mA, mB);
+            const int cA = clicks (A.y), cB = clicks (B.y); ++pairs;
+            for (int c = 0; c < 4; ++c) for (float m : { 0.0f, 0.5f, 1.0f })
+            {
+                if (c == 0 && m != 0.0f) continue;
+                const auto y = render (c, m, -1, mA, mB); ++renders;
+                const double l = lev (y.y); const int cl = clicks (y.y); const bool im = c == 3;
+                const double lo = std::min (lev (A.y), lev (B.y)), hi = std::max (lev (A.y), lev (B.y));
+                const bool ok = y.finite && y.peak <= (im ? 4.0f : 2.0f) * std::max (A.peak, B.peak) + 0.05f
+                                && l > lo - (im ? 15 : 9) && l < hi + (c == 0 ? 7 : 4) && cl <= std::max (cA, cB) * 2 + 3;
+                if (! ok) { char buf[200]; std::snprintf (buf, sizeof buf, "  %s %s+%s %.1f (%.1f dB, peak %.2f, %d clicks)", combineName (c), modeName (mA), modeName (mB), m, l, y.peak, cl); bad += buf; }
+            }
+        };
+        for (int m = 0; m < (int) Mode::Count; ++m) { pairTest (0, m); if (m != 0) pairTest (m, 0); }
+        const int nw[] = { (int) Mode::Modal, (int) Mode::Membrane, (int) Mode::FM, (int) Mode::Bowed, (int) Mode::Scanned, (int) Mode::Pulsar, (int) Mode::Swarm, (int) Mode::Shortwave, (int) Mode::EarTones, (int) Mode::Grains };
+        for (int i = 0; i < 10; ++i) pairTest (nw[i], nw[(i + 3) % 10]);
+        CHECK (bad.empty(), "every engine through stack, morph, merge and imprint: %d pairs, %d renders: finite, level, no new clicks%s", pairs, renders, bad.c_str());
+    }
     // ---- the shortwave engine plays its outside source, once per segment however many layers read it
     {
         const float sr = 48000; const int n = 480;

@@ -29,6 +29,7 @@ public:
     void notesChangedExternally() { if (notesEd) notesEd->setText (proc.notes, false); }
     /** render the window into a PNG (tests / docs) */
     static bool snapshot (Processor&, int page, const juce::File& png, int radioView = -1, int w = 0, int h = 0);
+    static float shotScale();
 
 private:
     void timerCallback() override;

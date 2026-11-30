@@ -128,7 +128,12 @@ public:
             return k;
         });
         for (int i = got; i < n; ++i) out[i] = 0.0f;
-        if (got < n) { playing = false; ++underrunCount; sinceUnderrun = 0; }
+        if (got < n)
+        {   // ran dry: fade out what there is (3 ms) rather than stop on a sample; it fades in again when it resumes
+            const int f = std::min (got, (int) (0.003 * hostRate));
+            for (int i = 0; i < f; ++i) out[got - f + i] *= 1.0f - (float) (i + 1) / (float) f;
+            playing = false; ++underrunCount; sinceUnderrun = 0;
+        }
         for (int i = 0; i < got && fade < 1.0f; ++i) { out[i] *= fade; fade = std::min (1.0f, fade + (float) (1.0 / (0.01 * hostRate))); }
         sinceUnderrun += n / hostRate;
         passbandLevel = rx.passbandDbm(); squelchIsOpen = rx.squelchOpen(); syncOffset = rx.syncOffsetHz(); syncLock = rx.syncLocked();
@@ -169,10 +174,12 @@ private:
     void adaptTarget()
     {
         const bool low = lowLatency.load();
-        if (low != lowPrev) { lowPrev = low; target = low ? 0.12 : 0.3; trimPending = low; }
-        if (! low) return;
-        if (underrunCount.load() != seenUnderruns) { seenUnderruns = underrunCount.load(); target = std::min (0.4, target * 1.25); }
-        else if (sinceUnderrun > 20.0) { sinceUnderrun = 0; target = std::max (0.06, target * 0.9); }
+        if (low != lowPrev) { lowPrev = low; target = low ? 0.15 : 0.3; trimPending = low; }
+        // a dropout teaches the buffer: it grows by half (the internet stalled longer than it held), and eases back only
+        // after a long quiet spell. Listening keeps at least 0.3 s; match mode, which wants retunes heard soon, 0.1 s.
+        const double floorS = low ? 0.1 : 0.3, ceilS = low ? 0.6 : 1.2, quietS = low ? 30.0 : 60.0;
+        if (underrunCount.load() != seenUnderruns) { seenUnderruns = underrunCount.load(); target = std::min (ceilS, std::max (floorS, target) * 1.5); }
+        else if (sinceUnderrun > quietS) { sinceUnderrun = 0; target = std::max (floorS, target * 0.9); }
     }
 
     mutable std::mutex tuneLock;

@@ -219,3 +219,12 @@ Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how lon
 
 65. "then update everything and push" / "and build the new one on my computer, then work on video manual and builds for other things etc" / "open it on this mac when you are done and remove old versions"
     → Rebuilt and installed on this Mac (old copies removed) and opened; every test run again; pushed; the video manual and the Windows / Linux / Mac builds after.
+
+66. "i dont think merge and imprint work, can you check that those are working correctly?" / "make sure stack morph merge and imprint work with all new modes, and that there are no bugs or issues."
+    → Found and fixed: both spectral modes were 6 dB too loud; merge at the ends of the morph was a single layer (it now blends every live layer, the morph moving the focus, at the layers' energy); imprint with two layers ignored the morph (it now turns round: 0 the first's envelope on the second, 1 the reverse); imprint blew up where the carrier was quiet (spikes, crackle) and fell silent with one layer. Every engine through all four modes is now a test (47 pairs, 470 renders).
+
+67. "remake the video tutorial, when you zoom in on things its super pizerlated ... it needs to be high res." / "delete the old one when done."
+    → The screenshots are drawn at three times the pixels and the video cuts its close-ups from them: every zoom is sharp.
+
+68. "test all features while your at is, epoctacualy radio stuff, cutting out, connections, etc."
+    → A live soak test (listening, station changes, a retune storm, match mode with four receivers, the weather radio). It found the radio cutting out when the internet stalled longer than its 0.3 s buffer: the buffer now grows after a dropout and fades out instead of cutting.

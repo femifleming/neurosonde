@@ -10,6 +10,151 @@ int main (int argc, char** argv)
     juce::File shots, radioLive;
     for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--shots" && i + 1 < argc) shots = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
     for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--radio-live" && i + 1 < argc) radioLive = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
+    juce::File radioSoak;
+    for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--radio-soak" && i + 1 < argc) radioSoak = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
+    if (radioSoak != juce::File())
+    {
+        // a long live run, paced in real time like a host: listening, station changes, a retune storm, match mode with four
+        // receivers, the weather radio; counting what a listener would hear go wrong (gaps, clicks, underruns, drops)
+        radioSoak.createDirectory();
+        int fails3 = 0;
+        auto check3 = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  ok   " : "  FAIL ") << what << "\n" << std::flush; if (! ok) ++fails3; };
+        ns::Processor P; P.setPlayConfigDetails (2, 2, 48000, 512); P.prepareToPlay (48000, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; double ph = 0;
+        double next = juce::Time::getMillisecondCounterHiRes(); int64_t blk = 0;
+        struct Stat { int64_t blocks = 0, live = 0, gaps = 0, clicks = 0; double connectedS = 0; std::vector<float> tail; };
+        auto measure = [&] (Stat& st, const float* r)
+        {
+            // gaps: 32+ samples of exact silence inside audio; clicks: second-difference spikes 12x their neighbourhood
+            st.tail.insert (st.tail.end(), r, r + 512);
+            if (st.tail.size() > 512 * 6) st.tail.erase (st.tail.begin(), st.tail.begin() + 512);
+        };
+        auto analyse = [] (const std::vector<float>& x, int64_t& gaps, int64_t& clicks)
+        {
+            size_t run0 = 0; bool heard = false;
+            for (size_t i = 0; i < x.size(); ++i) { if (x[i] == 0.0f) { if (heard && ++run0 == 32) ++gaps; } else { run0 = 0; heard = true; } }
+            const size_t N = x.size(); if (N < 3000) return; std::vector<float> d (N, 0.0f); for (size_t i = 2; i < N; ++i) d[i] = std::abs (x[i] - 2 * x[i - 1] + x[i - 2]);
+            const int W = 480; double acc = 0; for (size_t i = 0; i < (size_t) (2 * W); ++i) acc += d[i] * d[i];
+            int64_t last = -100000;
+            for (size_t i = W; i + W < N; ++i) { const double local = std::sqrt (acc / (2 * W)) + 1e-5; if (d[i] > 12 * local && d[i] > 0.02f && (int64_t) i - last > 480) { ++clicks; last = (int64_t) i; } acc += d[i + W] * d[i + W] - d[i - W] * d[i - W]; if (acc < 0) acc = 0; }
+        };
+        std::vector<float> rec;
+        auto run = [&] (double seconds, const std::function<void (int64_t)>& each = {})
+        {
+            const int nb = (int) (seconds * 48000 / 512);
+            for (int k = 0; k < nb; ++k)
+            {
+                for (int i = 0; i < 512; ++i) { ph += 2 * M_PI * 220.0 * (1 + ((blk / 60) % 4) * 0.25) / 48000; const float x = 0.2f * (float) std::sin (ph); b.setSample (0, i, x); b.setSample (1, i, x); }
+                P.processBlock (b, m); ++blk;
+                if (each) each (k);
+                next += 512.0 / 48.0;
+                const double wait = next - juce::Time::getMillisecondCounterHiRes();
+                if (wait > 1) juce::MessageManager::getInstance()->runDispatchLoopUntil ((int) wait);
+                else if (wait < -200) next = juce::Time::getMillisecondCounterHiRes();   // (never let a slow moment snowball)
+            }
+        };
+        auto record = [&] (double seconds, const std::function<void (int64_t)>& each = {}) -> std::vector<float>
+        {
+            std::vector<float> r;
+            run (seconds, [&] (int64_t k) { const float* x = P.radioLastBlock(); r.insert (r.end(), x, x + 512); if (each) each (k); });
+            return r;
+        };
+        auto& rx = P.radioRx();
+        P.radioUserOn.store (true); rx.refreshStationList();
+        P.apvts.getParameter ("rdin")->setValueNotifyingHost (P.apvts.getParameter ("rdin")->convertTo0to1 (1.0f));
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        for (int k = 0; k < 90 && rx.linkState() != ns::radio::LinkState::Connected; ++k) run (1.0);
+        std::cout << "connected to " << rx.stationInfo().name << " after " << juce::String ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000, 1) << " s\n";
+        run (5.0);
+        // 1. listening, 60 s
+        {
+            const auto u0 = rx.underruns(); int disconnects = 0; auto prev = rx.linkState();
+            const auto r = record (60.0, [&] (int64_t) { const auto s2 = rx.linkState(); if (s2 != prev && prev == ns::radio::LinkState::Connected) ++disconnects; prev = s2; });
+            int64_t gaps = 0, clicks = 0; analyse (r, gaps, clicks);
+            int64_t silentBlocks = 0; for (size_t i = 0; i + 512 <= r.size(); i += 512) { bool z = true; for (size_t j = i; j < i + 512 && z; ++j) z = r[j] == 0.0f; silentBlocks += z; }
+            check3 (disconnects == 0 && gaps == 0 && rx.underruns() - u0 <= 1 && silentBlocks < 10,
+                    "listening 60 s on " + rx.stationInfo().name + ": " + juce::String (disconnects) + " disconnects, " + juce::String ((juce::int64) gaps) + " gaps, "
+                    + juce::String ((juce::int64) (rx.underruns() - u0)) + " underruns, " + juce::String ((juce::int64) silentBlocks) + " silent blocks, " + juce::String ((juce::int64) clicks) + " clicks (the band's own included)");
+            rec = r;
+        }
+        // 2. station changes: the next three receivers (sorted by distance); time until audio flows again
+        {
+            auto st = rx.stations(); juce::String times; int ok = 0, tried = 0;
+            for (int i = 1; st && i < (int) st->size() && tried < 3; ++i)
+            {
+                ++tried; const auto before = rx.stationInfo().name; rx.connectToStation (i);
+                const auto ts = juce::Time::getMillisecondCounterHiRes(); double heardAfter = -1; bool left = false;
+                run (25.0, [&] (int64_t)
+                {
+                    if (rx.linkState() != ns::radio::LinkState::Connected || rx.stationInfo().name != before) left = true;   // (the old connection is gone)
+                    if (heardAfter < 0 && left && rx.linkState() == ns::radio::LinkState::Connected && P.radioAudioSamples() > 0) heardAfter = (juce::Time::getMillisecondCounterHiRes() - ts) / 1000;
+                });
+                times << (times.isEmpty() ? "" : ", ") << (heardAfter < 0 ? juce::String ("none") : juce::String (heardAfter, 1) + " s");
+                if (heardAfter >= 0) ++ok;
+            }
+            // (a public receiver may be full or down: the plug-in moves on; at least two of three should play)
+            check3 (ok >= 2, "station changes: audio again after " + times + " (" + juce::String (ok) + " of " + juce::String (tried) + ")");
+        }
+        // 3. a retune storm: a new frequency every half second for 20 s (across the 41 m and 31 m bands)
+        {
+            int64_t gaps = 0, clicks = 0; int retunes = 0; const auto u0 = rx.underruns();
+            for (int k = 0; k < 90 && rx.linkState() != ns::radio::LinkState::Connected; ++k) run (1.0);
+            const auto r = record (20.0, [&] (int64_t k) { if (k % 47 == 0) { rx.setFrequency ((retunes % 2 ? 9400.0 : 7200.0) + (retunes * 37) % 300); ++retunes; } });
+            analyse (r, gaps, clicks);
+            check3 (rx.linkState() == ns::radio::LinkState::Connected && gaps <= 2 && rx.underruns() - u0 <= 2,
+                    "retune storm: " + juce::String (retunes) + " retunes in 20 s: still connected, " + juce::String ((juce::int64) gaps) + " gaps, " + juce::String ((juce::int64) (rx.underruns() - u0)) + " underruns, " + juce::String ((juce::int64) clicks) + " clicks");
+        }
+        // 4. match mode, four receivers, 60 s
+        {
+            P.apvts.getParameter ("l1mode")->setValueNotifyingHost (P.apvts.getParameter ("l1mode")->convertTo0to1 ((float) ns::Mode::Shortwave));
+            P.apvts.getParameter ("l1on")->setValueNotifyingHost (1.0f);
+            P.apvts.getParameter ("swvoices")->setValueNotifyingHost (P.apvts.getParameter ("swvoices")->convertTo0to1 (3.0f));
+            for (int i = 0; i < (int) ns::radio::bandPresets().size(); ++i) if (juce::String (ns::radio::bandPresets()[(size_t) i].name) == "49 m") rx.setMatchRangeToBand (i);
+            run (30.0);
+            const auto e0 = rx.voiceEvents();
+            int afterRetune = 0, lastServerBlock = -100000, lastU = e0.underruns, lastS = e0.server;
+            const auto r = record (60.0, [&] (int64_t k)
+            {
+                const auto e = rx.voiceEvents();
+                if (e.server != lastS) { lastS = e.server; lastServerBlock = (int) k; }
+                if (e.underruns != lastU) { if (k - lastServerBlock < 190) afterRetune += e.underruns - lastU; lastU = e.underruns; }
+            });
+            const auto e1 = rx.voiceEvents();
+            std::cout << "         (match: " << afterRetune << " of " << (e1.underruns - e0.underruns) << " underruns within 2 s of a server retune)\n";
+            int64_t gaps = 0, clicks = 0; analyse (r, gaps, clicks);
+            check3 (rx.isMatchMode() && gaps <= 2 && clicks <= 3 && e1.underruns - e0.underruns <= 4,
+                    "match mode, 4 receivers, 60 s: " + juce::String ((juce::int64) gaps) + " gaps, " + juce::String ((juce::int64) clicks) + " clicks, underruns " + juce::String (e1.underruns - e0.underruns)
+                    + ", skips " + juce::String (e1.trims - e0.trims) + ", retunes " + juce::String (e1.local - e0.local) + " local / " + juce::String (e1.server - e0.server) + " server");
+            rx.setMatchMode (false); P.apvts.getParameter ("l1mode")->setValueNotifyingHost (0.0f);
+        }
+        P.radioUserOn.store (false);
+        // 5. NOAA Weather Radio, 60 s
+        {
+            P.weatherPageOpen.store (true);
+            P.apvts.getParameter ("rdin")->setValueNotifyingHost (P.apvts.getParameter ("rdin")->convertTo0to1 (2.0f));
+            run (10.0);
+            if (auto* wr = P.weatherRadio())
+            {
+                const auto near = wr->nearest (P.weatherLocation().lat, P.weatherLocation().lon, 5);
+                for (auto& st2 : near) if (st2.kind == ns::weather::NwrStation::Kind::Stream) { P.nwrUrl = juce::String (st2.url); P.nwrUserOn.store (true); wr->connect (st2); break; }
+                run (15.0);
+                const auto s0 = wr->status();
+                const auto r = record (60.0);
+                const auto s1 = wr->status();
+                int64_t gaps = 0, clicks = 0; analyse (r, gaps, clicks);
+                int64_t silentBlocks = 0; for (size_t i = 0; i + 512 <= r.size(); i += 512) { bool z = true; for (size_t j = i; j < i + 512 && z; ++j) z = r[j] == 0.0f; silentBlocks += z; }
+                check3 (s1.state == ns::weather::RadioState::Playing && s1.underruns - s0.underruns <= 1 && s1.reconnects == s0.reconnects && silentBlocks < 10,
+                        "weather radio 60 s (" + juce::String (s1.stationLabel.empty() ? P.nwrUrl.toStdString() : s1.stationLabel) + "): playing, underruns " + juce::String ((juce::int64) (s1.underruns - s0.underruns)) + ", reconnects "
+                        + juce::String ((juce::int64) (s1.reconnects - s0.reconnects)) + ", " + juce::String ((juce::int64) gaps) + " gaps, " + juce::String ((juce::int64) silentBlocks) + " silent blocks, buffer "
+                        + juce::String (s1.bufferSeconds, 2) + " s");
+            }
+            else check3 (false, "weather radio: not created");
+        }
+        juce::WavAudioFormat wav; auto os = radioSoak.getChildFile ("listening.wav").createOutputStream();
+        if (os) { os->setPosition (0); if (auto w = std::unique_ptr<juce::AudioFormatWriter> (wav.createWriterFor (os.get(), 48000, 1, 24, {}, 0))) { os.release(); const float* ch[1] = { rec.data() }; w->writeFromFloatArrays (ch, 1, (int) rec.size()); } }
+        std::cout << (fails3 ? juce::String (fails3) + " FAILED" : juce::String ("all passed")) << "\n";
+        return fails3 ? 1 : 0;
+    }
     juce::File matchClicks;
     for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--match-clicks" && i + 1 < argc) matchClicks = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
     if (matchClicks != juce::File())
@@ -721,7 +866,7 @@ int main (int argc, char** argv)
             for (auto* c : ed.getChildren())
                 if (auto* tl = dynamic_cast<ns::ui::TextList*> (c)) { tl->refresh(); if (tl->count() > 0 && tl->emptyText.startsWith ("no spatial")) tl->select (0); }
             juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
-            const auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+            const auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, ns::Editor::shotScale());
             const auto f = shots.getChildFile (name + ".png"); f.deleteFile();
             juce::FileOutputStream os (f);
             check (os.openedOk() && juce::PNGImageFormat().writeImageToStream (img, os), "screenshot " + f.getFileName());

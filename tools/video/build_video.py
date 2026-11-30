@@ -420,7 +420,9 @@ def frame(c, ci, chapters, starts, dur, t0, env, base, mini_cache, t):
     im = base.copy()
     d = ImageDraw.Draw(im)
     src = shot(name)
-    view = src.resize((VW, VH), Image.LANCZOS, box=(v[0], v[1], v[0] + v[2], v[1] + v[3]))
+    # screenshots may be drawn at several times 1280 x 800 (NS_SHOT_SCALE): the view is cut from the big image
+    sx, sy = src.width / SW, src.height / SH
+    view = src.resize((VW, VH), Image.LANCZOS, box=(v[0] * sx, v[1] * sy, (v[0] + v[2]) * sx, (v[1] + v[3]) * sy))
     seg = c["segs"][k]
     marks = seg.get("marks", [])
     a = ease((into - (MOVE if (k > 0 and c["segs"][k - 1]["shot"] == name) else MOVE * 1.4) + 0.2) / 0.45)
@@ -790,7 +792,7 @@ def overlay():
         for k, s in enumerate(c["segs"]):
             if "shot" not in s:          # the demonstration has no screenshots
                 continue
-            im = shot(s["shot"]).copy()
+            im = shot(s["shot"]).resize((SW, SH), Image.LANCZOS)
             d = ImageDraw.Draw(im)
             if s.get("focus"):
                 x, y, w, h = s["focus"]

@@ -1483,6 +1483,13 @@ void Editor::toggleFullScreen()
         w->setFullScreen (! w->isFullScreen());
 }
 
+float Editor::shotScale()
+{
+    // NS_SHOT_SCALE=3: screenshots drawn at three times the pixels (the video manual zooms in; the editor draws vectors)
+    const auto s = juce::SystemStats::getEnvironmentVariable ("NS_SHOT_SCALE", "1").getFloatValue();
+    return s >= 1.0f && s <= 8.0f ? s : 1.0f;
+}
+
 bool Editor::snapshot (Processor& p, int pg, const juce::File& png, int radioView, int w, int h)
 {
     Editor ed (p);
@@ -1490,7 +1497,7 @@ bool Editor::snapshot (Processor& p, int pg, const juce::File& png, int radioVie
     ed.setPage (pg);
     if (radioView >= 0) if (auto* rv = dynamic_cast<ui::RadioView*> (ed.radioView)) rv->setView (radioView);
     ed.map->refreshNow();
-    auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+    auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, shotScale());
     // (every control inside the window, at any size)
     for (auto* c : ed.getChildren())
         if (c->isVisible() && ! ed.getLocalBounds().expanded (2).contains (ed.getLocalArea (c, c->getLocalBounds())))

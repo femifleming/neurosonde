@@ -1235,6 +1235,7 @@ inline const char* modeLineage (int m)
 struct SpectralCombiner
 {
     static constexpr int N = 1024, H = 256, L = 4;
+    static constexpr float kInvScale = 1.0f;   // RealFFT's inverse scaling (checked: a single layer comes back at unity)
     RealFFT fft; std::vector<float> win, frame, ola, out; std::array<std::vector<float>, L> in; std::array<std::vector<std::complex<float>>, L> X;
     std::vector<std::complex<float>> Y; std::vector<float> envA, envB; int fill = 0, outPos = 0; float norm = 1;
     void prepare()
@@ -1243,8 +1244,33 @@ struct SpectralCombiner
         double ws = 0; for (float w : win) ws += w * w; norm = (float) (H / ws);
         frame.assign (N, 0); ola.assign (N, 0); out.assign (H, 0); for (auto& v : in) v.assign (N, 0); for (auto& v : X) v.assign (N / 2 + 1, {});
         Y.assign (N / 2 + 1, {}); envA.assign (N / 2 + 1, 0); envB = envA; m.assign (N / 2 + 1, 0); fill = 0; outPos = 0;
+        etS.fill (0); eoS.fill (0);
     }
     std::vector<float> m;
+    std::vector<std::complex<float>> Z; std::array<double, 8> etS {}, eoS {};
+    /** Y += w * (carrier's spectrum, shaped to the envelope layer's envelope). The gain per bin is bounded (a carrier
+        that is nearly silent somewhere must not be blown up into spikes), and the frame takes the envelope layer's
+        energy, so the imprint plays at the level of the sound whose envelope it wears. */
+    void imprintInto (const std::vector<std::complex<float>>& carrier, const std::vector<float>& envC, const std::vector<float>& envE,
+                      const std::vector<std::complex<float>>& envelopeLayer, float w, int slot)
+    {
+        const int n = (int) carrier.size(); Z.resize ((size_t) n);
+        double meanC = 0; for (int k = 0; k < n; ++k) meanC += envC[(size_t) k]; meanC /= n;
+        const float floorC = (float) (0.05 * meanC) + 1e-9f;
+        double eo = 0, et = 0;
+        for (int k = 0; k < n; ++k)
+        {
+            const float g = std::min (8.0f, envE[(size_t) k] / std::max (envC[(size_t) k], floorC));
+            Z[(size_t) k] = carrier[(size_t) k] * g;
+            eo += std::norm (Z[(size_t) k]); et += std::norm (envelopeLayer[(size_t) k]);
+        }
+        // matched over ~80 ms, not per frame: a pulse or a click in the carrier keeps its size against its surroundings
+        // (per frame, every frame that holds a pulse would be pushed up to the envelope layer's energy)
+        auto& sT = etS[(size_t) slot]; auto& sO = eoS[(size_t) slot];
+        if (sO <= 0) { sT = et; sO = eo; } else { sT += 0.064 * (et - sT); sO += 0.064 * (eo - sO); }
+        const float gn = sO > 1e-20 ? (float) std::min (3.0, std::sqrt (sT / sO)) : 0.0f;
+        for (int k = 0; k < n; ++k) Y[(size_t) k] += w * gn * Z[(size_t) k];
+    }
     void smoothEnv (const std::vector<std::complex<float>>& S, std::vector<float>& env)
     {
         // envelope: moving average of the magnitude over ±8 bins
@@ -1259,7 +1285,9 @@ struct SpectralCombiner
         }
     }
     /** push one sample per layer; returns the combined sample (latency N). weights: per-layer, sum to 1.
-        mode 0 = merge (weighted log-magnitude, phase of the strongest), 1 = imprint (layer 0's envelope on the others) */
+        mode 0 = merge (weighted log-magnitude, phase of the strongest; each frame keeps the layers' weighted energy),
+        1 = imprint (layer 0's envelope on the others), 2 = two-way imprint of layers 0 and 1: w[0] puts 0's envelope on 1,
+        w[1] puts 1's envelope on 0 */
     float process (const float* x, const float* w, int mode)
     {
         for (int l = 0; l < L; ++l) in[(size_t) l][(size_t) (N - H + fill)] = x[l];
@@ -1270,7 +1298,7 @@ struct SpectralCombiner
             fill = 0;
             for (int l = 0; l < L; ++l)
             {
-                if (w[l] <= 0 && ! (mode == 1 && l == 0)) continue;
+                if (w[l] <= 0 && ! (mode == 1 && l == 0) && ! (mode == 2 && l < 2)) continue;
                 for (int i = 0; i < N; ++i) frame[(size_t) i] = in[(size_t) l][(size_t) i] * win[(size_t) i];
                 fft.forward (frame.data(), X[(size_t) l].data());
             }
@@ -1288,6 +1316,18 @@ struct SpectralCombiner
                     }
                     Y[(size_t) k] = (float) std::exp (lm) * ph;
                 }
+                // a geometric mean sinks where the spectra do not overlap: keep the layers' weighted energy
+                double et = 0, eo = 0;
+                for (int l = 0; l < L; ++l) if (w[l] > 0) { double e = 0; for (int k = 0; k <= N / 2; ++k) e += std::norm (X[(size_t) l][(size_t) k]); et += w[l] * e; }
+                for (int k = 0; k <= N / 2; ++k) eo += std::norm (Y[(size_t) k]);
+                if (eo > 1e-20) { const float g = (float) std::min (8.0, std::sqrt (et / eo)); for (auto& y : Y) y *= g; }
+            }
+            else if (mode == 2)
+            {
+                smoothEnv (X[0], envA); smoothEnv (X[1], envB);
+                std::fill (Y.begin(), Y.end(), std::complex<float> (0, 0));
+                if (w[0] > 0) imprintInto (X[1], envB, envA, X[0], w[0], 0);   // the first's envelope on the second
+                if (w[1] > 0) imprintInto (X[0], envA, envB, X[1], w[1], 1);   // the second's on the first
             }
             else
             {
@@ -1297,11 +1337,11 @@ struct SpectralCombiner
                 {
                     if (w[l] <= 0) continue;
                     smoothEnv (X[(size_t) l], envB);
-                    for (int k = 0; k <= N / 2; ++k) Y[(size_t) k] += w[l] * X[(size_t) l][(size_t) k] * (envA[(size_t) k] / (envB[(size_t) k] + 1e-6f));
+                    imprintInto (X[(size_t) l], envB, envA, X[0], w[l], 2 + l);
                 }
             }
             fft.inverse (Y.data(), frame.data());
-            for (int i = 0; i < N; ++i) ola[(size_t) i] += frame[(size_t) i] * win[(size_t) i] * norm * 2.0f;
+            for (int i = 0; i < N; ++i) ola[(size_t) i] += frame[(size_t) i] * win[(size_t) i] * norm * kInvScale;
             for (int i = 0; i < H; ++i) out[(size_t) i] = ola[(size_t) i];
             std::move (ola.begin() + H, ola.end(), ola.begin()); std::fill (ola.end() - H, ola.end(), 0.0f);
             for (auto& v : in) std::move (v.begin() + H, v.end(), v.begin());
@@ -1420,17 +1460,32 @@ struct Synth
                 if (first >= 0) { xl[0] = bufL[(size_t) first][(size_t) i] * layers[(size_t) first].level; xr[0] = bufR[(size_t) first][(size_t) i] * layers[(size_t) first].level; }
                 for (int l = 0; l < kLayers && k < 4; ++l)
                     if (l != first && layerLive (l)) { xl[k] = bufL[(size_t) l][(size_t) i] * layers[(size_t) l].level; xr[k] = bufR[(size_t) l][(size_t) i] * layers[(size_t) l].level; ww[k] = w[l]; ++k; }
-                outL[i] += specL.process (xl, ww, 1); outR[i] += specR.process (xr, ww, 1);
+                if (m == 0)
+                {   // one live layer (or the same engine twice): nothing to imprint on: it plays as it is (same latency)
+                    const float w1[4] = { 1, 0, 0, 0 };
+                    outL[i] += specL.process (xl, w1, 0); outR[i] += specR.process (xr, w1, 0);
+                }
+                else if (m == 1)
+                {   // two layers: the morph swaps which one gives the envelope (0: the first's on the second, 1: the reverse)
+                    const float a = std::cos (std::clamp (morph, 0.0f, 1.0f) * 1.5707963f), b = std::sin (std::clamp (morph, 0.0f, 1.0f) * 1.5707963f);
+                    const float w2[4] = { a, b, 0, 0 };
+                    outL[i] += specL.process (xl, w2, 2); outR[i] += specR.process (xr, w2, 2);
+                }
+                else { outL[i] += specL.process (xl, ww, 1); outR[i] += specR.process (xr, ww, 1); }
             }
         }
         else if (mode == Combine::Merge)
         {
+            // every live layer takes part; the morph moves the focus along them (at either end the far layer still
+            // has a fifth of the say, so a merge is always a merge)
+            float ww[4] {}; { int live[kLayers]; int nl = 0; for (int l = 0; l < kLayers; ++l) if (layerLive (l)) live[nl++] = l;
+              float s = 0; const float pos = std::clamp (morph, 0.0f, 1.0f) * (float) std::max (0, nl - 1);
+              for (int j = 0; j < nl; ++j) { const float d = (float) j - pos; ww[live[j]] = std::exp (-d * d / 0.72f); s += ww[live[j]]; }
+              for (int l = 0; l < kLayers; ++l) ww[l] = s > 0 ? ww[l] / s : 0; }
             for (int i = 0; i < n; ++i)
             {
                 float xl[4], xr[4];
                 for (int l = 0; l < kLayers; ++l) { xl[l] = bufL[(size_t) l][(size_t) i] * layers[(size_t) l].level; xr[l] = bufR[(size_t) l][(size_t) i] * layers[(size_t) l].level; }
-                float ww[4]; float s = 0; for (int l = 0; l < kLayers; ++l) s += w[l] * w[l];
-                for (int l = 0; l < kLayers; ++l) ww[l] = s > 0 ? w[l] * w[l] / s : 0;     // power weights sum to 1
                 outL[i] += specL.process (xl, ww, 0); outR[i] += specR.process (xr, ww, 0);
             }
         }
