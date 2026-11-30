@@ -24,7 +24,13 @@ struct Biquad {
 
 class Vocoder {
 public:
-    void prepare (float sampleRate) { sr = sampleRate; configure (16, 1.f, 0.5f, true); hp.highpass (4500.f, 0.7f, sr); }
+    void prepare (float sampleRate)
+    {
+        sr = sampleRate;
+        // Tafel: room for the most bands up front, so changing the band count never allocates on the audio thread
+        mod.reserve (48); car.reserve (48); env.reserve (24); gain.reserve (24);
+        configure (16, 1.f, 0.5f, true); hp.highpass (4500.f, 0.7f, sr);
+    }
     void configure (int nBands, float shift, float tilt, bool force = false)
     {
         nBands = std::clamp (nBands, 4, 24);
