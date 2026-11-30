@@ -715,7 +715,7 @@ struct SlState
     int nb = 4;
     std::vector<float> fbuf;
     int cur = 0, frames = 480;
-    int64_t lastUs = 0;
+    int64_t lastUs = 0, sentUs = 0;
 };
 
 static int64_t nowUs() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -724,11 +724,14 @@ static void bqCallback(SLAndroidSimpleBufferQueueItf bq, void* ctx)
 {
     SlState* s = (SlState*)ctx;
     Engine& e = Engine::get();
-    // a dropout = the previous callback came so late that both queued buffers had played out
+    // a dropout = the stream fell behind real time by more than everything we had queued. Android asks for
+    // buffers in bursts, so single gaps say nothing; compare the audio delivered so far with the clock.
     const int64_t t = nowUs();
     const int64_t bufUs = (int64_t)s->frames * 1000000 / 44100;
-    if (s->lastUs > 0 && t - s->lastUs > bufUs * s->nb + bufUs / 4) e.mst[MS_XRUNS].store(e.mst[MS_XRUNS].load() + 1);
-    s->lastUs = t;
+    if (s->lastUs == 0) { s->lastUs = t; s->sentUs = 0; }
+    const int64_t lag = (t - s->lastUs) - s->sentUs; // how far the clock is ahead of the audio we produced
+    if (lag > bufUs * (s->nb + 1)) { e.mst[MS_XRUNS].store(e.mst[MS_XRUNS].load() + 1); s->lastUs = t; s->sentUs = 0; }
+    s->sentUs += bufUs;
     e.render(s->fbuf.data(), s->frames);
     short* o = s->buf[s->cur].data();
     for (int i = 0; i < s->frames * 2; ++i) o[i] = (short)std::lrint(clampf(s->fbuf[i], -1.0f, 1.0f) * 32767.0f);
