@@ -713,6 +713,33 @@ int main (int argc, char** argv)
             const auto f = shots.getChildFile ("page" + juce::String (pg) + ".png");
             check (ns::Editor::snapshot (*proc, pg, f), "screenshot " + f.getFileName());
         }
+        // (for the video manual) the editor as it runs: its timer has drawn the dots under the controls (where they
+        // really play) and the lists are filled; 'full' is the app's header (standalone), 'wide' a 1920 x 1080 window
+        auto live = [&] (ns::Processor& P, int pg, const juce::String& name, int w, int h)
+        {
+            ns::Editor ed (P); ed.setSize (w, h); ed.setPage (pg);
+            for (auto* c : ed.getChildren())
+                if (auto* tl = dynamic_cast<ns::ui::TextList*> (c)) { tl->refresh(); if (tl->count() > 0 && tl->emptyText.startsWith ("no spatial")) tl->select (0); }
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+            const auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, 1.0f);
+            const auto f = shots.getChildFile (name + ".png"); f.deleteFile();
+            juce::FileOutputStream os (f);
+            check (os.openedOk() && juce::PNGImageFormat().writeImageToStream (img, os), "screenshot " + f.getFileName());
+        };
+        live (*proc, 2, "live-page2", 1280, 800);
+        if (NS_SPATIAL) live (*proc, 5, "live-page5", 1280, 800);
+        {
+            juce::MemoryBlock st; proc->getStateInformation (st);
+            juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
+            auto app = std::make_unique<ns::Processor>();
+            juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+            app->setPlayConfigDetails (2, 2, 48000, 512); app->prepareToPlay (48000, 512);
+            app->setStateInformation (st.getData(), (int) st.getSize());
+            juce::AudioBuffer<float> sb (2, 512);
+            for (int k = 0; k < 48000 * 3 / 512; ++k) { for (int i = 0; i < 512; ++i) { const float x = 0.2f * std::sin ((float) (k * 512 + i) * 0.03f); sb.setSample (0, i, x); sb.setSample (1, i, x * 0.6f); } app->processBlock (sb, midi); }
+            live (*app, 0, "app-full", 1280, 800);
+            live (*app, 2, "app-wide", 1920, 1080);
+        }
     }
     std::cout << (fails ? juce::String (fails) + " FAILED" : juce::String ("all passed")) << "\n";
     p2.reset(); proc.reset();

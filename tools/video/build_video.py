@@ -443,7 +443,9 @@ def frame(c, ci, chapters, starts, dur, t0, env, base, mini_cache, t):
              "page8": ("8", "timeline"), "page9": ("9", "radio"), "page10": ("10", "weather"),
              "radio-receiver": ("9", "radio · receiver (live)"), "radio-match": ("9", "radio · match (live)"),
              "radio-stations": ("9", "radio · stations (live)"), "space-weather": ("9", "radio · space weather (live)"),
-             "weather": ("10", "weather (live)")}
+             "weather": ("10", "weather (live)"), "live-page2": ("2", "synthesis (as it runs: the dots)"),
+             "app-full": ("0", "constellation (the app)"), "app-wide": ("2", "synthesis (the app at 1920 x 1080)"),
+             "space/live-page5": ("5", "space (as it runs)"), "space/live-page2": ("2", "synthesis")}
     num, page = pages.get(name, ("", name))
     d.text((VX, VY - 34), "page %s  %s%s" % (num, page, "   (neurogrande)" if name.startswith("space") else ""),
            font=F_MONO_S, fill=TEXT2)
@@ -786,6 +788,8 @@ def overlay():
     os.makedirs(out, exist_ok=True)
     for ci, c in enumerate(CHAPTERS):
         for k, s in enumerate(c["segs"]):
+            if "shot" not in s:          # the demonstration has no screenshots
+                continue
             im = shot(s["shot"]).copy()
             d = ImageDraw.Draw(im)
             if s.get("focus"):

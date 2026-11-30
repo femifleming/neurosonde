@@ -984,6 +984,7 @@ void Editor::setPage (int p)
     space->showWorld = page == 0; space->dim = page == 0 ? 0.0f : 0.5f;
     if (page == 1) { net->refresh(); memories->refresh(); }
     if (page == 3) journalList->refresh();
+    if (spaceList) spaceList->refresh();   // (saved spatial snapshots: from the session, or another editor)
     if (page == kTime) refreshScenes();
     resized(); repaint();
 }
@@ -1173,11 +1174,14 @@ void Editor::resized()
         auto transport = a.removeFromBottom (92);
         v[i++]->setBounds (a.withTrimmedBottom (8));                    // the lane
         auto t1 = transport.removeFromTop (26); transport.removeFromTop (6);
-        v[i++]->setBounds (t1.removeFromLeft (110)); t1.removeFromLeft (10);
-        v[i++]->setBounds (t1.removeFromLeft (290)); t1.removeFromLeft (10);
-        v[i++]->setBounds (t1.removeFromLeft (200)); t1.removeFromLeft (10);
-        v[i++]->setBounds (t1.removeFromLeft (80)); t1.removeFromLeft (8);
-        v[i++]->setBounds (t1.removeFromLeft (80));
+        {   // timeline on | morph / cut | host / own clock | play | rewind: the first three share what play and rewind leave
+            const int btn = 72, flex = std::max (90, t1.getWidth() - 2 * btn - 38);
+            v[i++]->setBounds (t1.removeFromLeft (flex * 110 / 600)); t1.removeFromLeft (10);
+            v[i++]->setBounds (t1.removeFromLeft (flex * 290 / 600)); t1.removeFromLeft (10);
+            v[i++]->setBounds (t1.removeFromLeft (flex * 200 / 600)); t1.removeFromLeft (10);
+            v[i++]->setBounds (t1.removeFromLeft (btn)); t1.removeFromLeft (8);
+            v[i++]->setBounds (t1.removeFromLeft (btn));
+        }
         const int hw = (transport.getWidth() - 20) / 2;
         v[i++]->setBounds (transport.removeFromLeft (hw).withHeight (38)); transport.removeFromLeft (20);
         v[i++]->setBounds (transport.withHeight (38));
