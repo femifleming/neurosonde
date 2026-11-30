@@ -171,14 +171,15 @@ struct GVoice {
     Svf r1, r2, lpv, raspLp;
     Rng rng;
     float sr = 48000, env = 0, gate = 0, freq = 262, phase = 0, raspPh = 0;
-    void prepare(float s) { sr = s; r1.reset(); r2.reset(); lpv.reset(); env = 0; raspLp.set(40, 0.7f, s); }
+    float lastCentre = -1, lastQ = -1;
+    void prepare(float s) { sr = s; r1.reset(); r2.reset(); lpv.reset(); env = 0; raspLp.set(40, 0.7f, s); lpv.set(900, 0.8f, s); lastCentre = lastQ = -1; }
     float tick(float soft, float rasp, float voicing, float harm, float relCoef) {
         float target = gate;
         env += (target > env ? 0.02f : relCoef) * (target - env);
         if (env < 1e-5f && gate == 0) return 0;
         float centre = std::clamp(freq * harm * (1.0f - 0.35f * soft), 300.0f, 9000.0f);
         float q = 7.0f - 5.0f * soft;
-        r1.set(centre, q, sr); r2.set(centre * 1.62f, q * 0.8f, sr);
+        if (centre != lastCentre || q != lastQ) { r1.set(centre, q, sr); r2.set(centre * 1.62f, q * 0.8f, sr); lastCentre = centre; lastQ = q; }   // Tafel: only on change
         float n = rng.bi();
         // uvular scrape: slow random amplitude flutter (~30 Hz)
         float fl = raspLp.lp(rng.bi() * 6.0f);
@@ -187,7 +188,6 @@ struct GVoice {
         // voicing (soft g): pulse at note pitch, low-passed
         float dt = freq / sr; phase += dt; if (phase >= 1) phase -= 1;
         float pulse = (phase < 0.12f ? 1.0f : -0.14f);
-        lpv.set(900, 0.8f, sr);
         float voiced = lpv.lp(pulse) * voicing * soft;
         return (fric * (1.2f - 0.5f * soft) + voiced * 0.6f) * env;
     }

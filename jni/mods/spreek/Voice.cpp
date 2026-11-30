@@ -16,6 +16,11 @@ inline float lerp (float a, float b, float t) { return a + (b - a) * t; }
 void Voice::prepare (double sampleRate)
 {
     sr = sampleRate; T = (float) (1.0 / sr);
+    // Tafel: the render slews depend only on the rate: made once here, not on every render call
+    kSlewAV = 1.f - std::exp (-1.f / (0.003f * (float) sr));
+    kSlewF0 = 1.f - std::exp (-1.f / (0.018f * (float) sr));
+    kEnvUp = 1.f - std::exp (-1.f / (0.004f * (float) sr));
+    kEnvDn = 1.f - std::exp (-1.f / (0.025f * (float) sr));
     for (auto& x : r) x.reset();
     np.reset(); nz.reset(); n1.reset(); n2.reset();
     running = false; env = 0;
@@ -217,10 +222,7 @@ void Voice::controlFrame (const VoiceParams& vp, int frameLen)
 void Voice::render (float* out, int n, const VoiceParams& vp, VoiceEvents* ev)
 {
     pendingEv = ev;
-    const float slewAV = 1.f - std::exp (-1.f / (0.003f * (float) sr));
-    const float slewF0 = 1.f - std::exp (-1.f / (0.018f * (float) sr));
-    const float envUp = 1.f - std::exp (-1.f / (0.004f * (float) sr));
-    const float envDn = 1.f - std::exp (-1.f / (0.025f * (float) sr));
+    const float slewAV = kSlewAV, slewF0 = kSlewF0, envUp = kEnvUp, envDn = kEnvDn;
     float sumSq = 0;
     for (int i0 = 0; i0 < n; i0 += kFrame)
     {
