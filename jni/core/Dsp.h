@@ -169,6 +169,9 @@ struct FFT
     int n = 0, logn = 0;
     std::vector<float> cs, sn;
     std::vector<int> rev;
+    // each stage's twiddles side by side (the stage of half-size h uses [h-1, 2h-1)): the same values as cs/sn at
+    // stride n/size, read contiguously; the inverse's are pre-negated (exact), so run() has no branch inside
+    std::vector<float> twr, twi, twiInv;
     void init(int N)
     {
         n = N;
@@ -184,31 +187,96 @@ struct FFT
             for (int b = 0; b < logn; ++b) r |= ((i >> b) & 1) << (logn - 1 - b);
             rev[i] = r;
         }
+        twr.assign(std::max(1, N - 1), 0.0f); twi.assign(twr.size(), 0.0f); twiInv.assign(twr.size(), 0.0f);
+        work.assign(2 * (size_t)N, 0.0f);
+        for (int size = 2; size <= N; size <<= 1)
+        {
+            const int half = size >> 1, step = N / size;
+            for (int k = 0; k < half; ++k) { twr[half - 1 + k] = cs[k * step]; twi[half - 1 + k] = sn[k * step]; twiInv[half - 1 + k] = -sn[k * step]; }
+        }
     }
+    // the butterflies run on split real / imaginary arrays (contiguous: 4 at a time on NEON); the same operations on
+    // every element as on interleaved data, so the same results. Scratch: an FFT is used by one thread at a time.
+    mutable std::vector<float> work;
     // inverse: conj twiddles, no scaling (caller divides by n)
     void run(float* d, bool inverse) const
     {
-        for (int i = 0; i < n; ++i)
+        if ((int)work.size() < 2 * n) work.assign(2 * (size_t)n, 0.0f); // (init() sizes it: never on the audio thread)
+        float* re = work.data();
+        float* im = re + n;
+        for (int i = 0; i < n; ++i) { const int r = rev[i]; re[i] = d[2 * r]; im[i] = d[2 * r + 1]; } // bit reversal
+        const float* TI = inverse ? twiInv.data() : twi.data();
+        // the first two stages unrolled (their loops would be 1 and 2 long), twiddles as in the table
+        auto bf = [](float& yr, float& yi, float& xr, float& xi, float wr, float wi) {
+            const float tr = xr * wr - xi * wi, ti = xr * wi + xi * wr;
+            const float ar = yr, ai = yi;
+            xr = ar - tr; xi = ai - ti; yr = ar + tr; yi = ai + ti;
+        };
+        if (n >= 2)
         {
-            const int r = rev[i];
-            if (r > i) { std::swap(d[2 * i], d[2 * r]); std::swap(d[2 * i + 1], d[2 * r + 1]); }
+            const float wr = twr[0], wi = TI[0];
+            for (int st = 0; st < n; st += 2) bf(re[st], im[st], re[st + 1], im[st + 1], wr, wi);
         }
-        for (int size = 2; size <= n; size <<= 1)
+        if (n >= 4)
         {
-            const int half = size >> 1, step = n / size;
-            for (int st = 0; st < n; st += size)
+            const float wr0 = twr[1], wi0 = TI[1], wr1 = twr[2], wi1 = TI[2];
+            for (int st = 0; st < n; st += 4)
             {
-                for (int k = 0; k < half; ++k)
+                bf(re[st], im[st], re[st + 2], im[st + 2], wr0, wi0);
+                bf(re[st + 1], im[st + 1], re[st + 3], im[st + 3], wr1, wi1);
+            }
+        }
+        // then the stages two at a time (half h, then 2h, in one pass over each group of 4h): every element gets the
+        // same two butterflies with the same twiddles as stage by stage, loaded and stored once instead of twice
+        int size = 8;
+        for (; size * 2 <= n; size <<= 2)
+        {
+            const int h = size >> 1;
+            const float* __restrict WA = twr.data() + h - 1;
+            const float* __restrict VA = TI + h - 1;
+            const float* __restrict WB = twr.data() + 2 * h - 1;
+            const float* __restrict VB = TI + 2 * h - 1;
+            for (int st = 0; st < n; st += 4 * h)
+            {
+                float* __restrict r0 = re + st; float* __restrict i0 = im + st;
+                float* __restrict r1 = r0 + h;  float* __restrict i1 = i0 + h;
+                float* __restrict r2 = r0 + 2 * h; float* __restrict i2 = i0 + 2 * h;
+                float* __restrict r3 = r0 + 3 * h; float* __restrict i3 = i0 + 3 * h;
+                for (int k = 0; k < h; ++k)
                 {
-                    const float wr = cs[k * step], wi = inverse ? -sn[k * step] : sn[k * step];
-                    float* a = d + 2 * (st + k);
-                    float* b = d + 2 * (st + k + half);
-                    const float tr = b[0] * wr - b[1] * wi, ti = b[0] * wi + b[1] * wr;
-                    b[0] = a[0] - tr; b[1] = a[1] - ti;
-                    a[0] += tr; a[1] += ti;
+                    float a0r = r0[k], a0i = i0[k], a1r = r1[k], a1i = i1[k], a2r = r2[k], a2i = i2[k], a3r = r3[k], a3i = i3[k];
+                    const float wa = WA[k], va = VA[k];
+                    { const float tr = a1r * wa - a1i * va, ti = a1r * va + a1i * wa; const float yr = a0r, yi = a0i; a1r = yr - tr; a1i = yi - ti; a0r = yr + tr; a0i = yi + ti; }
+                    { const float tr = a3r * wa - a3i * va, ti = a3r * va + a3i * wa; const float yr = a2r, yi = a2i; a3r = yr - tr; a3i = yi - ti; a2r = yr + tr; a2i = yi + ti; }
+                    const float wb0 = WB[k], vb0 = VB[k], wb1 = WB[k + h], vb1 = VB[k + h];
+                    { const float tr = a2r * wb0 - a2i * vb0, ti = a2r * vb0 + a2i * wb0; const float yr = a0r, yi = a0i; r2[k] = yr - tr; i2[k] = yi - ti; r0[k] = yr + tr; i0[k] = yi + ti; }
+                    { const float tr = a3r * wb1 - a3i * vb1, ti = a3r * vb1 + a3i * wb1; const float yr = a1r, yi = a1i; r3[k] = yr - tr; i3[k] = yi - ti; r1[k] = yr + tr; i1[k] = yi + ti; }
                 }
             }
         }
+        for (; size <= n; size <<= 1)
+        {
+            const int half = size >> 1;
+            const float* __restrict WR = twr.data() + half - 1;
+            const float* __restrict WI = TI + half - 1;
+            for (int st = 0; st < n; st += size)
+            {
+                float* __restrict ar = re + st;
+                float* __restrict ai = im + st;
+                float* __restrict br = re + st + half;
+                float* __restrict bi = im + st + half;
+                for (int k = 0; k < half; ++k)
+                {
+                    const float wr = WR[k], wi = WI[k];
+                    const float xr = br[k], xi = bi[k];
+                    const float tr = xr * wr - xi * wi, ti = xr * wi + xi * wr;
+                    const float yr = ar[k], yi = ai[k];
+                    br[k] = yr - tr; bi[k] = yi - ti;
+                    ar[k] = yr + tr; ai[k] = yi + ti;
+                }
+            }
+        }
+        for (int i = 0; i < n; ++i) { d[2 * i] = re[i]; d[2 * i + 1] = im[i]; }
     }
 };
 

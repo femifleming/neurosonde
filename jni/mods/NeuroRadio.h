@@ -61,6 +61,8 @@ public:
     void pushMatchInput (const float* mono, int n) { if (auto* r = radioRt.load()) if (matchRt.load (std::memory_order_relaxed)) r->pushInput (mono, n, 44100.0); }
     void targetMel (const float* melDb, int nMel) { if (auto* r = radioRt.load()) if (matchRt.load (std::memory_order_relaxed)) r->setTargetMel (melDb, nMel, 44100.0); }
     bool matchActive() const { return matchRt.load (std::memory_order_relaxed); }
+    /** the receiver or the weather radio is running (its audio must be drained even when nothing listens yet) */
+    bool streaming() const { return enabledRt.load (std::memory_order_relaxed) || nwrUserOn.load (std::memory_order_relaxed); }
     float weatherValue (int source) const { return source >= 0 && source < ns::weather::kNumModSources ? wxValue[source].load (std::memory_order_relaxed) : 0.0f; }
     int slotSource (int k) const { return wxSrc[k].load (std::memory_order_relaxed); }
     int slotTarget (int k) const { return wxTgt[k].load (std::memory_order_relaxed); }

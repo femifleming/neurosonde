@@ -13,4 +13,14 @@ $CXX -Ijni/core host/spiketest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(f
 $CXX -Ijni/core -Ijni/mods host/neuroradiotest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/neuroradiotest
 $CXX -Ijni/core -Ijni/mods host/wxtest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/wxtest
 $CXX host/radiotest.cpp jni/mods/NsNet.cpp -o host/out/radiotest
+# CPU work: costs that hold on a busy machine (instructions), and the faster code checked against the old
+#   host/out/costprobe <id> [name=value]   median / first blocks / page faults     host/abtest.sh <id> <file.cpp>  A/B
+$CXX -Ijni/core host/costprobe.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/costprobe
+$CXX -Ijni/core host/ffttest.cpp -o host/out/ffttest          # FFT bit-identical to the old one
+$CXX -Ijni/core host/limtest.cpp -o host/out/limtest          # look-ahead limiter bit-identical
+$CXX -Ijni/core -Ijni/mods host/convsplit.cpp -o host/out/convsplit   # neural reverb: linear, time-invariant
+$CXX -Ijni/core -Ijni/mods host/convbench.cpp -o host/out/convbench
+$CXX -Ijni/core -Ijni/mods host/harmtest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp" ! -name Neuro.cpp) -o host/out/harmtest
+# loudness under load shedding: host/out/qlevel <id> [--secs=N] [name=value]  (q 1 / 0.75 / 0.5 within +-1.5 dB)
+$CXX -Ijni/core host/qlevel.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/qlevel
 echo built

@@ -57,6 +57,13 @@ struct SineTable
         const int i = (int)x;
         return t[i] + (t[i + 1] - t[i]) * (x - i);
     }
+    /** the same lookup for a 32-bit fixed-point phase (one turn = 2^32: it wraps by itself, no floor) */
+    inline float at(uint32_t ph) const
+    {
+        static_assert(N == 4096, "12 index bits");
+        const uint32_t i = ph >> 20;
+        return t[i] + (t[i + 1] - t[i]) * ((float)(ph & 0xFFFFFu) * (1.0f / 1048576.0f));
+    }
 };
 
 /** a whole decoded frame: what a node holds and what the engines play */
@@ -143,7 +150,7 @@ struct Eng
 // ---- harmonic: DDSP, harmonics at the decoded distribution + filtered noise bands (Engel et al.)
 struct HarmonicEng : Eng
 {
-    double ph[kHarm] = {}; float amp[kHarm] = {}, tgt[kHarm] = {}, f0 = 220, f0t = 220;
+    uint32_t ph[kHarm] = {}; float amp[kHarm] = {}, tgt[kHarm] = {}, f0 = 220, f0t = 220;
     SVF bands[kNoise]; float bg[kNoise] = {}, bgT[kNoise] = {}; Rand rnd;
     HarmonicEng() { for (int b = 0; b < kNoise; ++b) { const float lo = noiseBandEdge(b), hi = noiseBandEdge(b + 1), c = std::sqrt(lo * hi); bands[b].set(c, c / (hi - lo) * 1.2f); } }
     void setControl(const Control& c, float ch) override
@@ -158,23 +165,107 @@ struct HarmonicEng : Eng
     }
     void render(float* L, float* R, int n) override
     {
+        // the same sound as one sample at a time over every harmonic, arranged for speed: the glide once per sample,
+        // then one harmonic (one noise band) at a time over the block, phases in 32-bit fixed point
         const auto& S = SineTable::get();
         const float sm = 1 - std::exp(-1.0f / (0.01f * SR));
         const int nh = count(kHarm);
+        float out[kMaxBlock], wn[kMaxBlock];
+        uint32_t winc[kMaxBlock], incSum = 0;
         for (int i = 0; i < n; ++i)
         {
             f0 += (f0t - f0) * sm;
-            float s = 0; const double w = f0 / SR;
-            for (int k = 0; k < nh; ++k)
-            {
-                amp[k] += (tgt[k] - amp[k]) * sm;
-                ph[k] += w * (k + 1); if (ph[k] >= 1) ph[k] -= std::floor(ph[k]);
-                if (amp[k] > 1e-6f) s += amp[k] * S(ph[k]);
-            }
-            const float wn = rnd.bi(); float nz = 0;
-            for (int b = 0; b < kNoise; ++b) { bg[b] += (bgT[b] - bg[b]) * sm; if (bg[b] > 1e-6f) nz += bg[b] * bands[b].bp(wn); }
-            L[i] += s + nz; R[i] += s + nz;
+            double w = (double)f0 / SR; w -= std::floor(w);
+            winc[i] = (uint32_t)std::min(4294967295.0, w * 4294967296.0 + 0.5); // nearest: no slow drift
+            incSum += winc[i];
+            wn[i] = rnd.bi();
+            out[i] = 0;
         }
+        const float keep = std::pow(1 - sm, (float)n);
+        // the sounding harmonics (silent ones just move their phase on), four at a time: four independent chains
+        int act[kHarm], na = 0;
+        for (int k = 0; k < nh; ++k)
+        {
+            const float tg = tgt[k], a = amp[k];
+            if (a <= 1e-6f && tg <= 1e-6f) { ph[k] += (uint32_t)(k + 1) * incSum; amp[k] = tg + (a - tg) * keep; continue; }
+            act[na++] = k;
+        }
+        int j = 0;
+        for (; j + 4 <= na; j += 4)
+        {
+            const int k0 = act[j], k1 = act[j + 1], k2 = act[j + 2], k3 = act[j + 3];
+            const uint32_t m0 = k0 + 1, m1 = k1 + 1, m2 = k2 + 1, m3 = k3 + 1;
+            const float t0 = tgt[k0], t1 = tgt[k1], t2 = tgt[k2], t3 = tgt[k3];
+            uint32_t p0 = ph[k0], p1 = ph[k1], p2 = ph[k2], p3 = ph[k3];
+            float a0 = amp[k0], a1 = amp[k1], a2 = amp[k2], a3 = amp[k3];
+            for (int i = 0; i < n; ++i)
+            {
+                const uint32_t w = winc[i];
+                a0 += (t0 - a0) * sm; a1 += (t1 - a1) * sm; a2 += (t2 - a2) * sm; a3 += (t3 - a3) * sm;
+                p0 += m0 * w; p1 += m1 * w; p2 += m2 * w; p3 += m3 * w;
+                float acc = out[i];
+                if (a0 > 1e-6f) acc += a0 * S.at(p0);
+                if (a1 > 1e-6f) acc += a1 * S.at(p1);
+                if (a2 > 1e-6f) acc += a2 * S.at(p2);
+                if (a3 > 1e-6f) acc += a3 * S.at(p3);
+                out[i] = acc;
+            }
+            ph[k0] = p0; ph[k1] = p1; ph[k2] = p2; ph[k3] = p3;
+            amp[k0] = a0; amp[k1] = a1; amp[k2] = a2; amp[k3] = a3;
+        }
+        for (; j < na; ++j)
+        {
+            const int k = act[j];
+            const uint32_t mul = (uint32_t)(k + 1);
+            const float tg = tgt[k];
+            float a = amp[k];
+            uint32_t p = ph[k];
+            for (int i = 0; i < n; ++i)
+            {
+                a += (tg - a) * sm;
+                p += mul * winc[i];
+                if (a > 1e-6f) out[i] += a * S.at(p);
+            }
+            ph[k] = p; amp[k] = a;
+        }
+        // the noise bands, likewise four at a time
+        int ab[kNoise], nb = 0;
+        for (int b = 0; b < kNoise; ++b)
+        {
+            const float g = bg[b], gt = bgT[b];
+            if (g <= 1e-6f && gt <= 1e-6f) { bg[b] = gt + (g - gt) * keep; continue; }
+            ab[nb++] = b;
+        }
+        j = 0;
+        for (; j + 4 <= nb; j += 4)
+        {
+            const int b0 = ab[j], b1 = ab[j + 1], b2 = ab[j + 2], b3 = ab[j + 3];
+            SVF f0 = bands[b0], f1 = bands[b1], f2 = bands[b2], f3 = bands[b3];
+            float g0 = bg[b0], g1 = bg[b1], g2 = bg[b2], g3 = bg[b3];
+            const float u0 = bgT[b0], u1 = bgT[b1], u2 = bgT[b2], u3 = bgT[b3];
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = wn[i];
+                g0 += (u0 - g0) * sm; g1 += (u1 - g1) * sm; g2 += (u2 - g2) * sm; g3 += (u3 - g3) * sm;
+                float acc = out[i];
+                if (g0 > 1e-6f) acc += g0 * f0.bp(x);
+                if (g1 > 1e-6f) acc += g1 * f1.bp(x);
+                if (g2 > 1e-6f) acc += g2 * f2.bp(x);
+                if (g3 > 1e-6f) acc += g3 * f3.bp(x);
+                out[i] = acc;
+            }
+            bands[b0] = f0; bands[b1] = f1; bands[b2] = f2; bands[b3] = f3;
+            bg[b0] = g0; bg[b1] = g1; bg[b2] = g2; bg[b3] = g3;
+        }
+        for (; j < nb; ++j)
+        {
+            const int b = ab[j];
+            float g = bg[b]; const float gt = bgT[b];
+            SVF f = bands[b];
+            for (int i = 0; i < n; ++i) { g += (gt - g) * sm; if (g > 1e-6f) out[i] += g * f.bp(wn[i]); }
+            bands[b] = f; bg[b] = g;
+        }
+        for (int i = 0; i < n; ++i) { L[i] += out[i]; R[i] += out[i]; }
     }
 };
 
@@ -629,6 +720,7 @@ public:
     {
         eng[0] = &harm; eng[1] = &modal; eng[2] = &fm; eng[3] = &pulsar; eng[4] = &swarm; eng[5] = &scanned; eng[6] = &bowed; eng[7] = &shortwave;
         NeuroRadio::get().start();
+        SineTable::get(); // built here, not in the first audio block (4097 sin() calls: a dropout on the tablet)
         seed();
         scenesLoad();
         for (auto& o : wOff) o.store(0);
@@ -947,7 +1039,6 @@ public:
         const float size = p(P_NCSIZE);
         if (p(P_NCFREEZE) > 0.5f && lastIrSize > 0) return;
         if (std::chrono::duration<double>(now - lastIr).count() < 1.0 && std::fabs(size - lastIrSize) < 0.05f) return;
-        lastIr = now; lastIrSize = size;
         Frame f;
         decodeAt(px, py, f);
         Control c;
@@ -955,8 +1046,9 @@ public:
         for (int i = 0; i < kMel; ++i) { c.mel[i] = f.mel[i]; mx = std::max(mx, f.mel[i]); }
         static float env[NeuroConv::K];
         for (int k = 0; k < NeuroConv::K; ++k) env[k] = std::max(-60.0f, envAt(c, std::max(30.0f, k * SR / NeuroConv::N)) - mx);
-        const int parts = clampi((int)(size * 1.5f * 44100.0f / NeuroConv::B), 6, NeuroConv::P);
-        nconv.write(env, size, clampf(f.voicing, 0, 1), parts);
+        const int parts = clampi((int)(size * 1.5f * 44100.0f / NeuroConv::B), 3, NeuroConv::P);
+        if (!nconv.write(env, size, clampf(f.voicing, 0, 1), parts)) return; // the last one is still being taken up
+        lastIr = now; lastIrSize = size;
         setState(53, (float)parts * NeuroConv::B / 44100.0f);
     }
 
@@ -1397,6 +1489,16 @@ public:
         hub.swTarget.store(p(P_SWTARGET), std::memory_order_relaxed);
         hub.swFollow.store(p(P_SWFOLLOW), std::memory_order_relaxed);
         hub.swJump.store(p(P_SWJUMP), std::memory_order_relaxed);
+        // nothing of the radio runs unless something uses it (listen to, heard dry, the shortwave engine)
+        const bool radioUsed = rsrc > 0 || p(P_RDDRY) > 0.0005f || swLayer || hub.streaming();
+        if (!radioUsed)
+        {
+            shortwave.setSource(nullptr, nullptr, 0);
+            rdPeak *= 0.95f;
+            setState(200, rdPeak);
+            setState(201, 0.0f);
+        }
+        else
         {
             int got = 0;
             if (rsrc == 2 || rsrc == 4) got = hub.renderWeatherRadio(rdL, rdR, n);
@@ -1458,11 +1560,15 @@ public:
                 double e = 0; for (int i = 0; i < m; ++i) e += 0.5f * (xl[i] * xl[i] + xr[i] * xr[i]);
                 const float rms = (float)std::sqrt(e / m);
                 const float k = 1.0f - std::exp(-(float)m / (0.3f * SR));
-                layerRms[l] += (rms - layerRms[l]) * k;
+                // like an AGC: the level is taken quickly when it rises (10 ms) and let go slowly (300 ms), the gain
+                // comes down quickly (30 ms) and goes up slowly. (Rising slowly from silence, the level read low at
+                // every start and the gain overshot: the first sound was ~4 dB too loud, up to the ceiling.)
+                const float kUp = 1.0f - std::exp(-(float)m / (0.01f * SR)), kDown = 1.0f - std::exp(-(float)m / (0.03f * SR));
+                layerRms[l] += (rms - layerRms[l]) * (rms > layerRms[l] ? kUp : k);
                 if (match && layerRms[l] > 1e-4f && targetLoud > dbToGain(-60))
                 {
                     const float want = clampf(targetLoud * 0.7f / layerRms[l], dbToGain(-24), dbToGain(18));
-                    layerGain[l] += (want - layerGain[l]) * k;
+                    layerGain[l] += (want - layerGain[l]) * (want < layerGain[l] ? kDown : k);
                 }
                 else if (!match) layerGain[l] += (1.0f - layerGain[l]) * k;
             }
@@ -1480,9 +1586,11 @@ public:
             done += m;
             hopCount -= m;
         }
+        // the synthesis' energy (what the shed effects are measured against)
+        { double ed = 0; for (int i = 0; i < n; ++i) ed += (double)a[0][i] * a[0][i] + (double)a[1][i] * a[1][i]; eDry += ((float)(ed / n) - eDry) * 0.15f; }
         // the neural reverb on the mid of the synthesis (fades out under CPU pressure below 0.8)
         ncAmt += ((qual < 0.8f ? 0.0f : 1.0f) - ncAmt) * 0.05f;
-        const float ncMix = pe(P_NCONV) * ncAmt;
+        const float ncFull = pe(P_NCONV), ncMix = ncFull * ncAmt;
         if (ncMix > 0.0005f || ncTail > 0)
         {
             ncTail = ncMix > 0.0005f ? 44100 * 3 : ncTail - n;
@@ -1496,9 +1604,18 @@ public:
         verb.size = pe(P_SIZE);
         verb.damp = 0.35f;
         verbAmt += ((qual < 0.7f ? 0.0f : 1.0f) - verbAmt) * 0.05f;
-        const float rv = pe(P_REVERB) * verbAmt;
+        const float rvFull = pe(P_REVERB), rv = rvFull * verbAmt;
         const bool runVerb = rv > 0.0005f;
         float g = dbToGain(p(P_GAIN));
+        // shedding keeps the loudness: how much the neural reverb + the nebula add to the synthesis (energy after them
+        // / before them) is learnt while both run in full; while they rest the difference is made up, so quality 0.5
+        // sounds as loud as 1 (measured on the real signal: the nebula hears the neural reverb, so they don't simply add)
+        {
+            const bool full = ncAmt > 0.9f && verbAmt > 0.9f;
+            const float want = !full && rNow > 1e-6f && rFull > 0 ? clampf(std::sqrt(rFull / rNow), 1.0f, 4.0f) : 1.0f;
+            shedComp += (want - shedComp) * 0.05f;
+            g *= shedComp;
+        }
         if (p(P_AUTOGAIN) > 0.5f && inRms > 1e-3f && outLevel > 1e-4f)
             autoG += (clampf(inRms / outLevel, dbToGain(-24), dbToGain(24)) - autoG) * 0.002f;
         else autoG += (1.0f - autoG) * 0.002f;
@@ -1506,12 +1623,14 @@ public:
         const float mix = p(P_MIX);
         const bool soft = p(P_SOFT) > 0.5f;
         float pk = 0;
+        double ev = 0;
         for (int i = 0; i < n; ++i)
         {
             const float mid = 0.5f * (a[0][i] + a[1][i]), side = 0.5f * (a[0][i] - a[1][i]) * wd;
             float l = mid + side, r = mid - side;
             float vl = 0, vr = 0;
             if (runVerb) verb.process(l * rv, r * rv, vl, vr);
+            ev += (double)(l + vl) * (l + vl) + (double)(r + vr) * (r + vr);
             wakeG += ((woke ? 1.0f : 0.0f) - wakeG) * 0.0004f;
             l = (l + vl) * g * wakeG; r = (r + vr) * g * wakeG;
             pk = std::max(pk, std::max(std::fabs(l), std::fabs(r)));
@@ -1520,6 +1639,13 @@ public:
             outR[i] = inR[i] * (1 - mix) + r * mix;
         }
         outLevel += (pk - outLevel) * 0.1f;
+        // (a ratio of smoothed energies: blocks of reverb tail over a silent synthesis don't swing it)
+        eOut += ((float)(ev / n) - eOut) * 0.15f;
+        if (eDry > 1e-8f)
+        {
+            rNow = eOut / eDry;
+            if (ncAmt > 0.9f && verbAmt > 0.9f) rFull += (rNow - rFull) * 0.05f;
+        }
         if (dryG > 0.0005f)
             for (int i = 0; i < n; ++i) { outL[i] += rdL[i] * dryG; outR[i] += rdR[i] * dryG; }
         lim.ceiling = p(P_CEILING);
@@ -1591,6 +1717,7 @@ private:
     float routeX[16] = {}, routeY[16] = {};
     int nRoute = 0, routeIdx = 0;
     float qual = 1, verbAmt = 1, ncAmt = 1;
+    float eDry = 0, eOut = 0, rNow = 0, rFull = 0, shedComp = 1; // energy after / before the effects, for the make-up when they are shed
     int ncTail = 0;
     float targetLoud = 0.1f, layerRms[2] = {}, layerGain[2] = { 1, 1 }, gaNow = 1, gbNow = 0, outLevel = 0, inRms = 0, autoG = 1;
     MiniVerb verb;

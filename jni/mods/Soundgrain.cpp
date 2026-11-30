@@ -475,26 +475,94 @@ public:
         const float* L; const float* R; int size; double start, span; bool ring;
         sourceView(L, R, size, start, span, ring);
         int liveGrains = 0;
+        // grains go through in groups of four: each one's reads, then the four one-poles side by side (independent
+        // chains the CPU can overlap), then each one's outputs in grain order: the same sums as grain by grain
+        int gq[4], mq[4], nq = 0;
+        auto flush = [&]() {
+            if (nq == 0) return;
+            float z[4], a[4];
+            for (int j = 0; j < nq; ++j) { z[j] = grains[gq[j]].z; a[j] = grains[gq[j]].a; }
+            int mn = 0;
+            if (nq == 4)
+            {
+                mn = std::min(std::min(mq[0], mq[1]), std::min(mq[2], mq[3]));
+                float z0 = z[0], z1 = z[1], z2 = z[2], z3 = z[3];
+                const float a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3];
+                for (int i = 0; i < mn; ++i)
+                {
+                    z0 += a0 * (gSb[0][i] * gEb[0][i] - z0); gZb[0][i] = z0;
+                    z1 += a1 * (gSb[1][i] * gEb[1][i] - z1); gZb[1][i] = z1;
+                    z2 += a2 * (gSb[2][i] * gEb[2][i] - z2); gZb[2][i] = z2;
+                    z3 += a3 * (gSb[3][i] * gEb[3][i] - z3); gZb[3][i] = z3;
+                }
+                z[0] = z0; z[1] = z1; z[2] = z2; z[3] = z3;
+            }
+            for (int j = 0; j < nq; ++j)
+            {
+                float zz = z[j]; const float aa = a[j];
+                for (int i = mn; i < mq[j]; ++i) { zz += aa * (gSb[j][i] * gEb[j][i] - zz); gZb[j][i] = zz; }
+                z[j] = zz;
+            }
+            for (int j = 0; j < nq; ++j)
+            {
+                Grain& g = grains[gq[j]];
+                g.z = z[j];
+                const float gl = g.gl, gr = g.gr;
+                const float* zb = gZb[j];
+                for (int i = 0; i < mq[j]; ++i) { outL[i] += zb[i] * gl; outR[i] += zb[i] * gr; }
+                if (mq[j] < n) g.on = false; // as before: a grain that ends exactly with the block keeps its slot
+            }
+            nq = 0;
+        };
         for (int gi = 0; gi < kMaxGrains; ++gi)
         {
             Grain& g = grains[gi];
             if (!g.on) continue;
             ++liveGrains;
             const float envStep = 1023.0f / g.len;
-            for (int i = 0; i < n; ++i)
+            // the same reads as readAt() for both sides, the index found once: in the ring, a running offset (a whole
+            // number of rings, so pos - shift is exact) replaces the two modulos per read
+            const int m = std::min(n, g.len - g.age);
+            double shift = ring && size > 0 ? (double)size * std::floor(g.pos / size) : 0.0;
+            float* sb = gSb[nq];
+            float* eb = gEb[nq];
+            for (int i = 0; i < m; ++i)
             {
-                if (g.age >= g.len) { g.on = false; break; }
                 const float ep = g.age * envStep;
                 const int ei = (int)ep;
                 const float env = hann[ei] + (hann[ei + 1] - hann[ei]) * (ep - ei);
-                const float s = 0.5f * (readAt(L, size, ring, g.pos) + readAt(R, size, ring, g.pos));
-                g.z += g.a * (s * env - g.z);
-                outL[i] += g.z * g.gl;
-                outR[i] += g.z * g.gr;
+                float s = 0;
+                if (ring)
+                {
+                    double q = g.pos - shift;
+                    while (q >= size) { shift += size; q = g.pos - shift; }
+                    while (q < 0) { shift -= size; q = g.pos - shift; }
+                    const long i0 = (long)q, i1 = i0 + 1 == size ? 0 : i0 + 1;
+                    const float f = (float)(q - (double)i0);
+                    const float sl = L[i0] + (L[i1] - L[i0]) * f;   // (separate statements: rounded as readAt's were)
+                    const float sr = R[i0] + (R[i1] - R[i0]) * f;
+                    s = 0.5f * (sl + sr);
+                }
+                else
+                {
+                    const double ip = std::floor(g.pos);
+                    const long i0 = (long)ip;
+                    if (i0 >= 0 && i0 + 1 < size)
+                    {
+                        const float f = (float)(g.pos - ip);
+                        const float sl = L[i0] + (L[i0 + 1] - L[i0]) * f;
+                        const float sr = R[i0] + (R[i0 + 1] - R[i0]) * f;
+                        s = 0.5f * (sl + sr);
+                    }
+                }
+                sb[i] = s; eb[i] = env;
                 g.pos += g.inc;
                 ++g.age;
             }
+            gq[nq] = gi; mq[nq] = m;
+            if (++nq == 4) flush();
         }
+        flush();
         int k = 0;
         for (int gi = 0; gi < kMaxGrains && k < 64; ++gi)
             if (grains[gi].on) { setState(100 + k * 3, grains[gi].sx); setState(101 + k * 3, grains[gi].sy); setState(102 + k * 3, (float)grains[gi].traj); ++k; }
@@ -560,6 +628,7 @@ public:
 private:
     Traj trajs[kTraj];
     Grain grains[kMaxGrains];
+    float gSb[4][kMaxBlock] = {}, gEb[4][kMaxBlock] = {}, gZb[4][kMaxBlock] = {}; // (zeroed: touched before the audio thread) a group of four grains' reads / envelopes / one-pole
     SampleBuf* sample = nullptr;
     Svf lp[2];
     float lastCut = -1, qual = 1;

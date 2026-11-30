@@ -20,7 +20,7 @@ struct QuellLite
     int ringPos = 0, since = 0, accPos = 0;
     float spec[2][N + 2], frame[N], L[B], P[2][B], env[B], tmp[B], tmp2[B], red[B], gain[B];
     int envHalf[B], smHalf[B];
-    float tA[B], tR[B];
+    float tA[B], tR[B], cA[B], cR[B]; // per-bin attack / release times and their per-hop coefficients
     double prefix[B + 1];
     float depth = 5, detail = 5, attack = 5, release = 5, mix = 1, maxCut = 18;
     float lastD = -1, lastA = -1, lastR = -1;
@@ -50,6 +50,9 @@ struct QuellLite
             const float ff = clampf(f, 30.0f, 20000.0f);
             tA[k] = 0.0006f * std::pow(2.0f, attack * 0.75f) * std::pow(1000.0f / ff, 0.35f);
             tR[k] = 0.006f * std::pow(2.0f, release * 0.72f) * std::pow(1000.0f / ff, 0.3f);
+            const float hopSec = (float)H / 44100.0f;
+            cA[k] = 1.0f - std::exp(-hopSec / tA[k]);
+            cR[k] = 1.0f - std::exp(-hopSec / tR[k]);
         }
     }
 
@@ -92,15 +95,13 @@ struct QuellLite
         }
         smooth(tmp, tmp2, smHalf);
         smooth(tmp2, tmp, smHalf);
-        const float hopSec = (float)H / 44100.0f;
         float mx = 0;
         for (int k = 0; k < B; ++k)
         {
-            const float t = tmp[k] > red[k] ? tA[k] : tR[k];
-            red[k] += (tmp[k] - red[k]) * (1.0f - std::exp(-hopSec / t));
+            red[k] += (tmp[k] - red[k]) * (tmp[k] > red[k] ? cA[k] : cR[k]);
             const float rr = std::min(maxCut, red[k]);
             if (rr > mx && k > 2) mx = rr;
-            gain[k] = 1.0f - mix + mix * dbToGain(-rr);
+            gain[k] = 1.0f - mix + mix * (rr == 0.0f ? 1.0f : dbToGain(-rr)); // dbToGain(0) is 1
         }
         meter = mx;
         for (int b = 0; b < 16; ++b)
@@ -170,22 +171,29 @@ struct Glue // RMS bus compressor, gentle
 
 struct Limiter // 64-sample look-ahead peak limiter, ceiling in dB
 {
-    static constexpr int LA = 64;
-    float dl[2][LA] = {}, g = 1, hold[LA] = {};
+    static constexpr int LA = 64, QN = LA + 1;
+    float dl[2][LA] = {}, g = 1;
     int pos = 0;
     float ceiling = -0.5f, grDb = 0;
+    // the minimum gain needed over the last LA samples, as a monotonic queue: the same value the old per-sample scan
+    // of all LA needs gave (the window starts as LA zeros, as that scan's hold[] did), at O(1) a sample
+    float qv[QN] = { 0.0f };
+    int64_t qi[QN] = { -1 }, t = 0;
+    int qh = 0, qn = 1;
     void process(float* l, float* r, int n)
     {
         const float c = dbToGain(ceiling);
         const float rel = 1.0f - std::exp(-1.0f / (0.08f * 44100.0f));
-        float worst = 0;
+        float gmin = 1.0f;
         for (int i = 0; i < n; ++i)
         {
             const float pk = std::max(std::fabs(l[i]), std::fabs(r[i]));
             const float need = pk > c ? c / pk : 1.0f;
-            hold[pos] = need;
-            float mn = 1.0f;
-            for (int k = 0; k < LA; ++k) mn = std::min(mn, hold[k]);
+            while (qn > 0 && qv[(qh + qn - 1) % QN] >= need) --qn;
+            qv[(qh + qn) % QN] = need; qi[(qh + qn) % QN] = t; ++qn;
+            while (qi[qh] <= t - LA) { qh = (qh + 1) % QN; --qn; }
+            ++t;
+            const float mn = std::min(1.0f, qv[qh]);
             if (mn < g) g += (mn - g) * 0.25f; // fast ramp down within the look-ahead
             else g += (mn - g) * rel;
             const float ol = dl[0][pos], orr = dl[1][pos];
@@ -194,9 +202,9 @@ struct Limiter // 64-sample look-ahead peak limiter, ceiling in dB
             float yl = ol * g, yr = orr * g;
             yl = clampf(yl, -c, c); yr = clampf(yr, -c, c); // safety: never above the ceiling
             l[i] = yl; r[i] = yr;
-            worst = std::max(worst, -gainToDb(g));
+            gmin = std::min(gmin, g);
         }
-        grDb = worst;
+        grDb = std::max(0.0f, -gainToDb(gmin)); // = the most reduction this block (gainToDb is monotonic)
     }
 };
 
