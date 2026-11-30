@@ -11,6 +11,7 @@ $CXX -Ijni/core host/rackrec.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(fin
 $CXX -Ijni/core host/spiketest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/spiketest
 # first blocks after power-on / first note / first speech <= 2x the median: host/out/firstblocks <id> [speak cmd]
 $CXX -Ijni/core host/firstblocks.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/firstblocks
+$CXX -Ijni/core host/firstblock.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/firstblock
 # Neurosonde's radio + weather (need the network): host/out/neuroradiotest [kiwi url], host/out/wxtest, host/out/radiotest <url>
 $CXX -Ijni/core -Ijni/mods host/neuroradiotest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/neuroradiotest
 $CXX -Ijni/core -Ijni/mods host/wxtest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/wxtest
