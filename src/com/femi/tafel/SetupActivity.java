@@ -20,7 +20,7 @@ public class SetupActivity extends BaseActivity {
     @Override public void build(Grid g) {
         int cur = TafelApp.prefs.getInt("buffer", 960), idx = 2;
         for (int i = 0; i < BUFS.length; i++) if (BUFS[i] == cur) idx = i;
-        Seg buf = new Seg(this, "audio buffer (restart to apply) · smaller = quicker, bigger = safer",
+        Seg buf = new Seg(this, "audio buffer · smaller = quicker (restart)",
                 new String[] { "11 ms", "16 ms", "22 ms", "33 ms", "44 ms" }, new Seg.Pick() {
             public void pick(int i) { TafelApp.prefs.edit().putInt("buffer", BUFS[i]).apply(); toast("restart Tafel (Setup → Restart) to apply"); }
         });
@@ -29,7 +29,7 @@ public class SetupActivity extends BaseActivity {
         final int[] NB = { 2, 3, 4, 5, 6 };
         int nbCur = TafelApp.prefs.getInt("buffers", 4), nbi = 2;
         for (int i = 0; i < NB.length; i++) if (NB[i] == nbCur) nbi = i;
-        Seg nb = new Seg(this, "safety (queued buffers, restart to apply) · more = no clicks under load, a bit more delay",
+        Seg nb = new Seg(this, "safety · more = fewer clicks (restart)",
                 new String[] { "2", "3", "4", "5", "6" }, new Seg.Pick() {
             public void pick(int i) { TafelApp.prefs.edit().putInt("buffers", NB[i]).apply(); toast("restart tafel to apply"); }
         });

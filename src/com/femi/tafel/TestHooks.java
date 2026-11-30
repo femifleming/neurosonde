@@ -57,6 +57,8 @@ public final class TestHooks {
         if (i.getBooleanExtra("resetmaster", false)) {
             // touch storms move master controls (volume, glue, the overload guard...): put them back
             for (Param p : Param.all(Native.MASTER)) p.reset();
+            // touch storms also tap Setup: put the audio settings back to their defaults
+            TafelApp.prefs.edit().putInt("buffer", 960).putInt("buffers", 4).apply();
             Session.save();
             Log.i(T, "resetmaster guard=" + Native.getParam(Native.MASTER, Native.MP_GUARD));
         }
