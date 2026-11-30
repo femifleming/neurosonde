@@ -116,6 +116,8 @@ bool Engine::initModules()
 void Engine::setPower(int id, bool v)
 {
     if (id < 0 || id >= kMaxModules || !mods[id]) return;
+    // switching on: fault the app's memory in on this (UI) thread first, so the first audio block is ordinary
+    if (v && !on[id].load()) mods[id]->warm();
     on[id].store(v);
 }
 

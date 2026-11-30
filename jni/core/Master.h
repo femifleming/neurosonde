@@ -145,7 +145,7 @@ struct QuellLite
 
 struct Glue // RMS bus compressor, gentle
 {
-    float env = 0, gr = 1, amount = 0.3f;
+    float env = 0, gr = 1, amount = 0.3f, target = 1;
     float grDb = 0;
     void process(float* l, float* r, int n)
     {
@@ -157,12 +157,16 @@ struct Glue // RMS bus compressor, gentle
         {
             const float x = 0.5f * (l[i] * l[i] + r[i] * r[i]);
             env += (x - env) * (x > env ? aA : aR);
-            const float db = 10.0f * std::log10(env + 1e-12f);
-            const float over = db - thrDb;
-            const float target = over > 0 ? dbToGain(-over * (1.0f - 1.0f / ratio)) : 1.0f;
+            // the gain curve (log10 + pow) every 16 samples; the 2 ms-ish smoothing hides the steps
+            if ((i & 15) == 0)
+            {
+                const float db = 10.0f * std::log10(env + 1e-12f);
+                const float over = db - thrDb;
+                target = over > 0 ? dbToGain(-over * (1.0f - 1.0f / ratio)) : 1.0f;
+                worst = std::max(worst, -gainToDb(gr));
+            }
             gr += (target - gr) * 0.002f;
             l[i] *= gr * makeup; r[i] *= gr * makeup;
-            worst = std::max(worst, -gainToDb(gr));
         }
         grDb = worst;
     }
@@ -171,21 +175,28 @@ struct Glue // RMS bus compressor, gentle
 struct Limiter // 64-sample look-ahead peak limiter, ceiling in dB
 {
     static constexpr int LA = 64;
-    float dl[2][LA] = {}, g = 1, hold[LA] = {};
+    float dl[2][LA] = {}, g = 1, hold[LA], mn = 1; // mn: the minimum of hold[]
     int pos = 0;
+    Limiter() { for (float& h : hold) h = 1.0f; }  // (all zeros made the first 64 samples duck to silence)
     float ceiling = -0.5f, grDb = 0;
     void process(float* l, float* r, int n)
     {
         const float c = dbToGain(ceiling);
         const float rel = 1.0f - std::exp(-1.0f / (0.08f * 44100.0f));
-        float worst = 0;
+        float worst = 0, lowest = 1.0f;
         for (int i = 0; i < n; ++i)
         {
             const float pk = std::max(std::fabs(l[i]), std::fabs(r[i]));
             const float need = pk > c ? c / pk : 1.0f;
+            // running minimum of the look-ahead window: rescan only when the minimum leaves the window
+            const float old = hold[pos];
             hold[pos] = need;
-            float mn = 1.0f;
-            for (int k = 0; k < LA; ++k) mn = std::min(mn, hold[k]);
+            if (need <= mn) mn = need;
+            else if (old <= mn)
+            {
+                mn = 1.0f;
+                for (int k = 0; k < LA; ++k) mn = std::min(mn, hold[k]);
+            }
             if (mn < g) g += (mn - g) * 0.25f; // fast ramp down within the look-ahead
             else g += (mn - g) * rel;
             const float ol = dl[0][pos], orr = dl[1][pos];
@@ -194,8 +205,9 @@ struct Limiter // 64-sample look-ahead peak limiter, ceiling in dB
             float yl = ol * g, yr = orr * g;
             yl = clampf(yl, -c, c); yr = clampf(yr, -c, c); // safety: never above the ceiling
             l[i] = yl; r[i] = yr;
-            worst = std::max(worst, -gainToDb(g));
+            lowest = std::min(lowest, g);
         }
+        worst = -gainToDb(lowest);
         grDb = worst;
     }
 };

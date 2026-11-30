@@ -10,6 +10,17 @@
 
 namespace tantri
 {
+// Tafel: read one byte per 4 KB page (warm() before an app starts, so page faults don't land in the audio thread)
+inline void touchBytes (const void* p, size_t bytes)
+{
+    const volatile char* c = (const volatile char*) p;
+    char sink = 0;
+    for (size_t k = 0; k < bytes; k += 4096) sink ^= c[k];
+    if (bytes) sink ^= c[bytes - 1];
+    (void) sink;
+}
+template <class V> inline void touchVec (const V& v) { if (! v.empty()) touchBytes (v.data(), v.size() * sizeof (v[0])); }
+
 // Tafel: contact points per jawari barrier the strings may use (the overload guard lowers it; 1000 = all)
 inline int& jawariLimit() { static int v = 1000; return v; }
 
@@ -58,6 +69,11 @@ struct ModalBody
     struct Mode { float f, q, g; };
     std::vector<Biquad> bank;
     std::vector<float> gains;
+    // Tafel: the modes run four at a time as the lanes of one vector biquad (transposed DF2); same response
+    typedef float v4 __attribute__((vector_size (16)));
+    static constexpr int kMaxGroups = 8;   // up to 32 modes
+    v4 vb0[kMaxGroups], vb1[kMaxGroups], vb2[kMaxGroups], va1[kMaxGroups], va2[kMaxGroups], vz1[kMaxGroups], vz2[kMaxGroups], vg[kMaxGroups];
+    int groups = 0;
     void prepare (double fs, const std::vector<Mode>& modes, float qScale = 1.0f)
     {
         bank.assign (modes.size(), {});
@@ -67,14 +83,30 @@ struct ModalBody
             bank[i].bandpass (fs, modes[i].f, modes[i].q * qScale);
             gains.push_back (modes[i].g);
         }
+        groups = std::min (kMaxGroups, int ((modes.size() + 3) / 4));
+        for (int gi = 0; gi < kMaxGroups; ++gi)
+            for (int l = 0; l < 4; ++l)
+            {
+                const size_t i = size_t (gi * 4 + l);
+                const bool on = i < bank.size();
+                vb0[gi][l] = on ? bank[i].b0 : 0; vb1[gi][l] = on ? bank[i].b1 : 0; vb2[gi][l] = on ? bank[i].b2 : 0;
+                va1[gi][l] = on ? bank[i].a1 : 0; va2[gi][l] = on ? bank[i].a2 : 0;
+                vz1[gi][l] = 0; vz2[gi][l] = 0; vg[gi][l] = on ? gains[i] : 0;
+            }
     }
     float tick (float x)
     {
-        float y = 0;
-        for (size_t i = 0; i < bank.size(); ++i) y += gains[i] * bank[i].tick (x);
-        return y;
+        v4 acc = { 0, 0, 0, 0 };
+        for (int gi = 0; gi < groups; ++gi)
+        {
+            const v4 y = vb0[gi] * x + vz1[gi];
+            vz1[gi] = vb1[gi] * x - va1[gi] * y + vz2[gi];
+            vz2[gi] = vb2[gi] * x - va2[gi] * y;
+            acc += vg[gi] * y;
+        }
+        return acc[0] + acc[1] + acc[2] + acc[3];
     }
-    void reset() { for (auto& b : bank) b.reset(); }
+    void reset() { for (auto& b : bank) b.reset(); for (int gi = 0; gi < kMaxGroups; ++gi) { vz1[gi] = (v4) { 0, 0, 0, 0 }; vz2[gi] = (v4) { 0, 0, 0, 0 }; } }
 };
 
 // 4-point Lagrange read from a circular buffer: value delayed by d samples (d >= 1)
@@ -153,8 +185,13 @@ public:
     void setJawari (double perUnit) { jawDepth = float (perUnit); }
     void setFreq (double f)   // target pitch; applied by ramping the nut delay
     {
+        // Tafel: the loss filter's phase delay is complex arithmetic: only redo it when the pitch or loss moves
+        // (the sitar calls this for every voice every 16 samples)
+        if (f == lastSetF && a == lastSetA && M == lastSetM) return;
+        lastSetF = f; lastSetA = a; lastSetM = M;
         Vtarget = std::clamp (fs / f - 2.0 * M - lossDelay (f), 1.5, double (nsize - 8));
     }
+    double lastSetF = -1; float lastSetA = -1; int lastSetM = -1;
     void snapFreq() { V = Vtarget; }
 
     // start an excitation: a raised-cosine displacement pulse of `widthSamples`, injected at
@@ -269,6 +306,9 @@ private:
     }
     double fs = 48000;
     std::vector<float> R, L, nut;
+public:
+    void touchMem() const { touchVec (R); touchVec (L); touchVec (nut); }
+private:
     int size = 0, mask = 0, nsize = 0, nmask = 0, w = 0, nw = 0;
     int M = 64, K = 0;
     double V = 4, Vtarget = 4, curF0 = 100;
@@ -304,10 +344,19 @@ public:
         D = std::clamp (fs / f - ld, 2.0, double (size - 8));
         double mag = (1 - a) / std::sqrt (1 - 2 * a * std::cos (wv) + a * a);
         g = float (std::min (0.99995, std::pow (10.0, -3.0 / (t60 * f)) / mag));
+        // Tafel: the delay is fixed between tunings: the Lagrange taps once here, not every sample
+        const double d = D - 1.0;
+        di = int (d);
+        const float t = float (d - di) + 1.0f;
+        h[0] = -(t - 1) * (t - 2) * (t - 3) / 6.0f;
+        h[1] = t * (t - 2) * (t - 3) / 2.0f;
+        h[2] = -t * (t - 1) * (t - 3) / 2.0f;
+        h[3] = t * (t - 1) * (t - 2) / 6.0f;
     }
     inline float tick (float in)
     {
-        float d = lagrangeRead (buf.data(), mask, w, D - 1.0);
+        const float* b = buf.data();
+        const float d = h[0] * b[(w - di + 1) & mask] + h[1] * b[(w - di) & mask] + h[2] * b[(w - di - 1) & mask] + h[3] * b[(w - di - 2) & mask];
         lp = (1 - a) * d + a * lp;
         float y = in + g * lp;
         buf[(++w) & mask] = y;
@@ -317,8 +366,11 @@ public:
 private:
     double fs = 48000, D = 100;
     std::vector<float> buf;
-    int size = 0, mask = 0, w = 0;
-    float a = 0.3f, g = 0.999f, lp = 0;
+public:
+    void touchMem() const { touchVec (buf); }
+private:
+    int size = 0, mask = 0, w = 0, di = 99;
+    float a = 0.3f, g = 0.999f, lp = 0, h[4] = { 0, 1, 0, 0 };
 };
 
 // 8-line feedback delay network with Householder mixing and per-line damping
@@ -388,6 +440,9 @@ private:
     double fs = 48000;
     std::array<std::vector<float>, 8> lines;
     std::vector<float> pre;
+public:
+    void touchMem() const { for (auto& l : lines) touchVec (l); touchVec (pre); }
+private:
     int len[8] {}, wp[8] {}, pw = 0;
     float gain[8] {}, lpz[8] {}, damp = 0.4f;
 };
@@ -411,19 +466,41 @@ public:
         ceiling = std::pow (10.0f, ceilingDb / 20.0f);
         atk = 1.0f - std::exp (-5.0f / float (look));
         rel = 1.0f - float (std::exp (-1.0 / (fs * releaseMs * 0.001)));
-        g = 1.0f; w = 0; minGain = 1.0f;
+        g = 1.0f; w = 0; minGain = 1.0f; lastOver = -1000000; dqLive = false;
     }
     int latency() const { return look; }
     inline void process (float& l, float& r)
     {
         float a = std::max (std::fabs (l), std::fabs (r));
         dl[0][(size_t) (w & mask)] = l; dl[1][(size_t) (w & mask)] = r; pk[(size_t) (w & mask)] = a;
-        // sliding max over the last look+1 samples (monotonic deque of indices)
-        while (dqTail != dqHead && pk[(size_t) (dqIdx[(size_t) ((dqTail - 1) & mask)] & mask)] <= a) --dqTail;
-        dqIdx[(size_t) (dqTail & mask)] = w; ++dqTail;
-        while (dqIdx[(size_t) (dqHead & mask)] <= w - look - 1) ++dqHead;
-        float peak = pk[(size_t) (dqIdx[(size_t) (dqHead & mask)] & mask)];
-        float target = peak > ceiling ? ceiling / peak : 1.0f;
+        // Tafel: while nothing in the window is over the ceiling the target is simply 1: skip the deque. When a
+        // loud sample arrives, rebuild the deque from the window and run it until the window is clear again.
+        if (a > ceiling) lastOver = w;
+        float target = 1.0f;
+        if (w - lastOver <= look)
+        {
+            if (! dqLive)
+            {
+                dqHead = dqTail = 0;
+                for (int k = w - look; k <= w; ++k)
+                {
+                    const float v = pk[(size_t) (k & mask)];
+                    while (dqTail != dqHead && pk[(size_t) (dqIdx[(size_t) ((dqTail - 1) & mask)] & mask)] <= v) --dqTail;
+                    dqIdx[(size_t) (dqTail & mask)] = k; ++dqTail;
+                }
+                dqLive = true;
+            }
+            else
+            {
+                // sliding max over the last look+1 samples (monotonic deque of indices)
+                while (dqTail != dqHead && pk[(size_t) (dqIdx[(size_t) ((dqTail - 1) & mask)] & mask)] <= a) --dqTail;
+                dqIdx[(size_t) (dqTail & mask)] = w; ++dqTail;
+            }
+            while (dqIdx[(size_t) (dqHead & mask)] <= w - look - 1) ++dqHead;
+            float peak = pk[(size_t) (dqIdx[(size_t) (dqHead & mask)] & mask)];
+            target = peak > ceiling ? ceiling / peak : 1.0f;
+        }
+        else dqLive = false;
         g += (target - g) * (target < g ? atk : rel);
         int rd = (w - look) & mask;
         ++w;
@@ -434,8 +511,12 @@ public:
         minGain = std::min (minGain, g);
     }
     float takeMinGain() { float m = minGain; minGain = 1.0f; return m; }
+    int lastOver = -1000000; bool dqLive = false;
 private:
     std::vector<float> dl[2], pk;
+public:
+    void touchMem() const { touchVec (dl[0]); touchVec (dl[1]); touchVec (pk); touchVec (dqIdx); }
+private:
     std::vector<int64_t> dqIdx;
     int64_t w = 0, dqHead = 0, dqTail = 0;
     int look = 72, size = 128, mask = 127;

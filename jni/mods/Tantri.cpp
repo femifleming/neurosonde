@@ -45,7 +45,7 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "s_release", 0.1f, 20, 1.5f, EXP, "s", "damp" },
     { "s_room", 0, 1, 0.25f, LIN, "%", "sitar room" },
     { "s_level", 0, 1.5f, 0.8f, LIN, "", "sitar level" },
-    { "s_voices", 2, 12, 5, INT, "", "sitar voices" },
+    { "s_voices", 2, 12, 3, INT, "", "sitar voices" }, // was 5: a sitar mostly plays one line; presets can ask for more
     { "s_quality", 0.2f, 1, 0.5f, LIN, "%", "jawari detail" },
     { "t_dayan", 0, 4, 0, INT, "", "dayan tuned to" },
     { "t_bayan", 60, 160, 98, LIN, "hz", "bayan pitch" },
@@ -310,6 +310,16 @@ public:
         setState(60, (float)matra);
         setState(61, (float)t.n);
         setState(62, inFill ? 1.0f : 0.0f);
+    }
+
+    // switched on: fault the strings, reverb and limiter in here (UI thread), not in the first audio block
+    void warm() override
+    {
+        sitar.touchMem();
+        tanpura.touchMem();
+        reverb.touchMem();
+        limiter.touchMem();
+        touch(&tabla, sizeof(tabla));
     }
 
     void process(const float*, const float*, float* outL, float* outR, int n) override
