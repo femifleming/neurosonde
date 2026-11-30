@@ -183,7 +183,7 @@ public:
         float chikOut = chs * prm.chikari * 1.6f;
         // taraf driven by the bridge (all strings share it)
         float drive = (bridge + chs * 0.5f) * 0.012f + extDrive;
-        float tl = 0, tr = 0, tsum = 0;
+        float tl = 0, tr = 0, tsum = 0, gsum = 0;
         for (int i = 0; i < kTaraf; ++i)
         {
             // Tafel overload guard: strings beyond tarafActive fade out (~50 ms) and then sleep
@@ -193,9 +193,14 @@ public:
             float y = taraf[i].tick (drive) * tarafG[i];
             tarafEnv[i] = tarafEnv[i] * 0.9995f + 0.0005f * std::fabs (y) * 40.0f;
             tsum += y;
+            gsum += tarafG[i];
             if (i & 1) tr += y; else tl += y;
         }
         tarafFeedback = tsum;
+        // Tafel: when the overload guard thins the taraf (13 -> 4 strings), the ones left ring louder so the
+        // sympathetic shimmer keeps its level (sqrt: the strings ring roughly incoherently)
+        const float tcomp = gsum > 0.5f ? std::sqrt (float (kTaraf) / gsum) : 1.0f;
+        tl *= tcomp; tr *= tcomp;
         float tg = prm.taraf * prm.taraf * 1.6f;
         float force = bridge + chikOut * 0.5f + tsum * tg * 0.3f;
         float b = bodyLP.tick (body.tick (force)) * 0.9f;

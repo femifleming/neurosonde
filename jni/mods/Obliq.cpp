@@ -40,6 +40,7 @@ enum
     PIN0 = 126, NPINS = 20, NPARAMS = PIN0 + NPINS * 3
 };
 constexpr int MAXV = 16, CB = 64, NSRC = 20, NDST = 37, OMAXP = 64;
+constexpr float kMakeup = 2.0f;   // output make-up gain (a default note peaks ~0.35, like the other instruments)
 
 static ParamSpec gSpecs[NPARAMS];
 static char gPinNames[NPINS * 3][8], gPinLabels[NPINS * 3][16];
@@ -53,7 +54,7 @@ static void buildSpecs()
     if (built) return;
     built = true;
     auto S = [](int i, const char* n, const char* l, float mn, float mx, float d, int c, const char* u) { gSpecs[i] = { n, mn, mx, d, c, u, l }; };
-    S(VOLUME, "volume", "output", 0, 12, 3, LIN, "");
+    S(VOLUME, "volume", "output", 0, 12, 6.6f, LIN, ""); // was 3: the init patch (1 unison, no bed) needs the extra level; presets keep theirs
     S(VCO, "VCO", "pitch", -24, 24, 0, LIN, "st");
     S(OCTAVE, "octave", "octave", -2, 2, 0, INT, "");
     S(WAVEFORM, "waveform", "wave", 1, 4, 3, INT, "");
@@ -869,7 +870,11 @@ private:
         v.hasField = P(FVOICE) > 0.0005f && (int)p(SCENE) == 9 && smp;
         if (!was)
         {
-            for (int i = 0; i < 7; ++i) { v.uph[i] = v.rng.uni(); v.uDrA[i] = v.uDrB[i] = 0; v.uDrPh[i] = v.rng.uni(); }
+            // as the SynthDefs: Saw / Pulse start at phase 0, LFTri / SinOsc at Rand(); the polygon at 0. (Random
+            // phases between the saw and the polygon made one note's level swing several dB from the next.)
+            const int wave = clampi((int)p(WAVEFORM), 1, 4);
+            for (int i = 0; i < 7; ++i) { v.uph[i] = (wave == 2 || wave == 3) ? 0.0f : v.rng.uni(); v.uDrA[i] = v.uDrB[i] = 0; v.uDrPh[i] = v.rng.uni(); }
+            v.pph = v.pop = v.ppr = 0; v.subPh = 0; v.fmC = v.fmM = 0;
             for (int c = 0; c < 5; ++c) for (int q = 0; q < OMAXP; ++q) { v.oPhA[c][q] = v.rng.uni() * kTwoPi; v.oPhB[c][q] = v.rng.uni() * kTwoPi; v.oAmpA[c][q] = v.oAmpB[c][q] = 0; }
             for (float& x : v.oNorm) x = 0;
             v.amp0 = 0;
@@ -1694,7 +1699,8 @@ private:
     // ------------------------------------------------------------ master: chorus > ping-pong delay > reverb > limiter
     void master(float* outL, float* outR, int m, int off)
     {
-        const float chA = P(CHORUS), dmix = P(DLYMIX), fb = P(DLYFB), rv = P(REVERB) * 1.7f, sp = P(SPACE), vol = P(VOLUME) / 3.0f;
+        // make-up: with one unison copy and no nature bed by default a note sat ~10 dB under the other instruments
+        const float chA = P(CHORUS), dmix = P(DLYMIX), fb = P(DLYFB), rv = P(REVERB) * 1.7f, sp = P(SPACE), vol = P(VOLUME) / 3.0f * kMakeup;
         const float dts = dlyTimeS * kSR;
         const float dlc = 1.0f - std::exp(-kTwoPi * 4200.0f / kSR);
         const float rlc = 1.0f - std::exp(-kTwoPi * (3500.0f + sp * 9000.0f) / kSR);
