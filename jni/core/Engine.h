@@ -119,6 +119,7 @@ public:
     std::atomic<float> follow { 0 }, followOnset { 0 };
     std::atomic<float> quality { 1.0f };  // overload guard scale, modules may read EngineApi::quality()
     std::atomic<int> focusMod { -1 };    // the app on screen (never stopped by the guard)
+    std::atomic<int> settle { 0 };       // callbacks left in which the guard ignores start-up load
 
     Clock clock;
     // tap history: last 30 s of the Tap bus (after tap gain), for grab/capture by modules and the UI

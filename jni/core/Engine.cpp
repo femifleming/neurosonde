@@ -117,6 +117,7 @@ bool Engine::initModules()
 void Engine::setPower(int id, bool v)
 {
     if (id < 0 || id >= kMaxModules || !mods[id]) return;
+    if (v && !on[id].load()) settle.store(46 * 4); // an app starting: give the guard ~4 s before it judges the load
     on[id].store(v);
 }
 
@@ -455,6 +456,7 @@ void Engine::guard(float load)
 {
     const int perSec = 46;
     if (load > loadPeak) loadPeak = load;
+    if (settle.load() > 0) { settle.store(settle.load() - 1); overCount = 0; hardCount = 0; }
     bool second = false;
     if (++peakWin >= perSec)
     {
@@ -487,7 +489,8 @@ void Engine::guard(float load)
         const int xr = (int)mst[MS_XRUNS].load();
         const int dx = xr - lastXruns;
         lastXruns = xr;
-        if (dx > 0)
+        if (settle.load() > 0) { /* apps just started: their first blocks are expensive; don't count it */ }
+        else if (dx > 0)
         {
             if (q > 0.5f)
             {
@@ -507,7 +510,7 @@ void Engine::guard(float load)
     quality.store(q);
     mst[MS_QUALITY].store(q);
     // hard limit: over budget for 3 s even at reduced quality -> stop the hungriest app not on screen
-    if (cpuAvg > 0.85f && q <= 0.5f) ++hardCount; else hardCount = std::max(0, hardCount - 2);
+    if (cpuAvg > 0.85f && q <= 0.5f && settle.load() == 0) ++hardCount; else hardCount = std::max(0, hardCount - 2);
     if (hardCount > perSec * 3)
     {
         hardCount = 0;
