@@ -22,8 +22,8 @@ product() {   # folder target file-name
     cp -R "$A/VST3/$file.vst3" "$P/"
     case "$OS" in
         macOS)
-            cp -R "$A/AU/$file.component" "$A/Standalone/$file.app" "$P/"
-            for f in "$P"/*.app "$P"/*.component "$P"/*.vst3; do [ -e "$f" ] && codesign --force --deep -s - "$f"; done ;;
+            cp -R "$A/Standalone/$file.app" "$P/"
+            for f in "$P"/*.app "$P"/*.vst3; do [ -e "$f" ] && codesign --force --deep -s - "$f"; done ;;
         Windows)
             cp "$A/Standalone/$file.exe" "$P/" ;;
         Linux)

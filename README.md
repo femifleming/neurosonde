@@ -1,6 +1,6 @@
 # neurosonde
 
-An **audio effect** for macOS (AU, VST3, app), Windows (VST3, app) and Linux (VST3, LV2, app): it goes on an audio
+An **audio effect** for macOS (VST3, app), Windows (VST3, app) and Linux (VST3, LV2, app): it goes on an audio
 track, learns from the audio that passes through it (live, or from files), and resynthesises generative sound from
 what it has learned. No MIDI: audio in, audio out. Plus **neurogrande** (formerly *neurosonde space*), the same
 instrument rendered into space, placed by networks that learn the stereo image and the room of what it hears.
@@ -390,7 +390,7 @@ sharing the same brain.
   the input's goniometer and correlation, and the spatial network's prediction (± σ) against what it measures.
 
 ## validation
-- `HostCheck` loads the **installed** VST3 and AU binaries like a DAW and runs, per plug-in: identity (effect, no
+- `HostCheck` loads the **installed** VST3 binaries like a DAW and runs, per plug-in: identity (effect, no
   MIDI), bus layouts, 6 sample rates x 6 block sizes (1 to 4096) x 7 signals (silence, music, DC, full-scale square,
   impulses, denormal-level, noise), random block sizes, random and ramped automation of every parameter, parameter
   text round trips, state round trip into a fresh instance, corrupt state, prepare / release / reset cycles, bypass,
@@ -413,7 +413,7 @@ sharing the same brain.
   moon against the NWS, every API response parsed, a local MP3 stream end to end), the room and wander checks in
   `SpatialCheck` / `CoreCheck`, and the scenes, journal, words and convolution checks in `NeuroTest`. `NeuroTest
   --radio-live dir` runs the radio, match mode, the solar feed, the weather and the weather radio live.
-- auval for both AUs; ASan fuzz (`NS_FUZZ=1`); the component checks below; every check runs on macOS, Windows and
+- ASan fuzz (`NS_FUZZ=1`); the component checks below; every check runs on macOS, Windows and
   Linux in CI on every push.
 - pluginval (Tracktion) can be run on the installed bundles as well:
   `pluginval --strictness-level 10 --validate ~/Library/Audio/Plug-Ins/VST3/Neurosonde.vst3`
@@ -426,8 +426,7 @@ Download from the [releases page](https://github.com/femifleming/neurosonde/rele
       brew install --cask femifleming/tap/neurosonde
 
   The builds are signed ad hoc, not notarised; the cask clears the download quarantine. By hand: copy the
-  `.component` files to `~/Library/Audio/Plug-Ins/Components`, the `.vst3` to `~/Library/Audio/Plug-Ins/VST3` and the
-  apps to `/Applications`.
+  `.vst3` to `~/Library/Audio/Plug-Ins/VST3` and the apps to `/Applications`.
 - **Windows** 10 or later (x64): `Neurosonde-Windows.zip`; copy the `.vst3` folders to
   `C:\Program Files\Common Files\VST3`, run the `.exe` apps from anywhere.
 - **Linux** (x64, glibc 2.35 or later): `Neurosonde-Linux.tar.gz`; copy the `.vst3` folders to `~/.vst3` and the

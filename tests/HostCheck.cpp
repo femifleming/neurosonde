@@ -1,4 +1,4 @@
-// HostCheck: load the INSTALLED Neurosonde plug-ins (VST3 and AU, from ~/Library/Audio/Plug-Ins) the way a DAW does,
+// HostCheck: load the INSTALLED Neurosonde plug-ins (VST3, from ~/Library/Audio/Plug-Ins) the way a DAW does,
 // and put them through a battery modelled on pluginval's strictest level, plus more:
 //   identity (an audio effect: not an instrument, no MIDI in), bus layouts, sample rates x block sizes (incl. odd and
 //   1-sample blocks, variable sizes), silence / DC / full-scale / impulses / denormal-level input, every parameter
@@ -352,7 +352,7 @@ int main (int argc, char** argv)
                     found.push_back (*d);
         }
     }
-    check (found.size() >= (only.isEmpty() ? 4u : 2u), "found the installed plug-ins: " + juce::String ((int) found.size()));
+    check (found.size() >= 2u, "found the installed plug-ins (VST3: Neurosonde, Neurogrande): " + juce::String ((int) found.size()));
     for (auto& d : found) runSuite (fm, d, soak);
     std::cout << "\n" << checks << " checks, " << (fails ? juce::String (fails) + " FAILED" : juce::String ("all passed")) << std::endl;
     testDir ("neurosonde_hostcheck_brain");

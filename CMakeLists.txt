@@ -27,11 +27,11 @@ juce_add_binary_data(NeurosondeData SOURCES
 
 set(NS_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
 
-# per platform: the Mac uses Accelerate (vDSP FFT, cblas) and builds an Audio Unit; Windows and Linux use the
+# per platform: the Mac uses Accelerate (vDSP FFT, cblas); VST3 and the app everywhere (no Audio Unit); Windows and Linux use the
 # portable FFT and matrix product (held to Accelerate's results by tests/FFTCheck.cpp and tests/GemmCheck.cpp);
 # Linux also builds LV2.
 if(APPLE)
-    set(NS_FORMATS AU VST3 Standalone)
+    set(NS_FORMATS VST3 Standalone)
     set(NS_PLATFORM_LIBS "-framework Accelerate")
 elseif(WIN32)
     set(NS_FORMATS VST3 Standalone)
@@ -126,11 +126,11 @@ target_compile_definitions(NeurograndeTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_P
     JucePlugin_Manufacturer="Neurosonde" JucePlugin_Desc="Neurogrande" JucePlugin_VersionCode=0x10200 JucePlugin_MaxNumInputChannels=2 JucePlugin_MaxNumOutputChannels=64)
 target_link_libraries(NeurograndeTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
 
-# HostCheck: loads the installed VST3 / AU like a DAW and validates them (tests/HostCheck.cpp)
+# HostCheck: loads the installed VST3 like a DAW and validates them (tests/HostCheck.cpp)
 juce_add_console_app(HostCheck PRODUCT_NAME "HostCheck")
 target_sources(HostCheck PRIVATE tests/HostCheck.cpp)
 if(APPLE)
-    set(NS_HOST_AU 1)
+    set(NS_HOST_AU 0)
 else()
     set(NS_HOST_AU 0)
 endif()
