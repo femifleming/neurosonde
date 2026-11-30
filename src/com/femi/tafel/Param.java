@@ -123,7 +123,7 @@ public final class Param {
             new Param(M, Native.MP_TAP_AUTO, "tapauto", "Auto-mute dry", 0, 1, 1, BOOL, ""),
             new Param(M, Native.MP_THREADS, "threads", "Audio cores", 1, 2, 2, INT, ""),
             new Param(M, Native.MP_GUARD, "guard", "Overload guard", 0, 1, 1, BOOL, ""),
-            new Param(M, Native.MP_QCAP, "qcap", "Quality", 0.5f, 1, 0.75f, LIN, ""),
+            new Param(M, Native.MP_QCAP, "qcap", "Quality", 0.5f, 1, 1f, LIN, ""),
         };
     }
 }

@@ -62,7 +62,7 @@ static const float kMasterDefaults[MP_COUNT] = {
     1.0f,   // tap auto monitor
     2.0f,   // audio threads (1 or 2 cores)
     1.0f,   // overload guard on
-    0.75f,  // quality cap: 0.75 balanced (lighter apps, more at once), 1 full
+    1.0f,   // quality cap: 1 full (default; the guard still lowers quality under load), 0.75 balanced, 0.5 light
 };
 
 Engine::Engine()
