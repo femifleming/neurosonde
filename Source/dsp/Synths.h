@@ -1590,10 +1590,14 @@ struct Synth
             const int md = std::clamp (layers[(size_t) l].mode, 0, (int) Mode::Count - 1);
             if (md != lastMode[l] || ! wasLive[l])
             {
-                if (lastMode[l] >= 0 && wasLive[l]) { memoDb[l][lastMode[l]] = corrDb[l]; memoSet[l][lastMode[l]] = true; }
+                // (an engine's remembered correction is kept within the matcher's own range: the peak cap below can push
+                //  it far lower for a moment, and a memory of -60 dB brought the engine back near silent)
+                if (lastMode[l] >= 0 && wasLive[l]) { memoDb[l][lastMode[l]] = std::clamp (corrDb[l], -24.0f, 18.0f); memoSet[l][lastMode[l]] = true; }
                 corrDb[l] = memoSet[l][md] ? memoDb[l][md] : (matchLevels ? -12.0f : 0.0f);
                 corrGain[l] = 0;          // (no glide from the old engine's gain: the new one starts where it should)
                 layerMs[l] = 0;           // its loudness is measured afresh
+                layerPk[l] = 0;           // and its peaks: the old engine's held peak capped the new one (a burst of 1e4 held the
+                lowLeft[l] = 0;           //  next engines 50 dB down for seconds: harmonic and partials "silent" after another engine)
                 fastLeft[l] = (int) (0.15f * sampleRate);
                 lastMode[l] = md;
             }

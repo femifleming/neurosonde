@@ -19,6 +19,8 @@
 - Per-engine level-match memory (an engine change no longer inherits the old engine's correction: +31 dB jumps), no
   boost built on a near-silent layer for more than 0.5 s, peak-aware matching, bursts taken back within 2 ms; the vocal
   tract, voice and cloud engines hold back resonance / cluster bursts.
+- An engine's peaks are its own: after an engine that burst, the next engine on the same layer was held up to 50 dB
+  down for seconds by the old engine's held peak (harmonic and partials went near silent after another engine).
 
 **New controls**
 - Network speed and dream speed (×0.001 to ×4) and master drift (amount, period 3 s – 4 h, random walk / brownian /

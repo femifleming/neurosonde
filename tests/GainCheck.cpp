@@ -120,6 +120,40 @@ int main()
         }
         inst.params.combine = 0;
     }
+    // ---- (1.3) an engine's peaks are its own: after an engine that burst (a finite but enormous peak), the next engine on
+    //      the same layer is matched to the target at once, not held down by the old engine's peak (CI: harmonic -72 dB
+    //      and partials -66 dB after another engine's burst, phantom recovering; the input at -15 dB)
+    {
+        struct Burst : Engine
+        {
+            int64_t t = 0;
+            void setControl (const Control&, float) override {}
+            void render (float* L, float* R, int n) override
+            { for (int i = 0; i < n; ++i, ++t) { const float x = (t % 24000 == 100) ? 1.0e4f : 0.1f * (float) std::sin (0.05 * (double) t); L[i] = R[i] = x; } }
+        } burst;
+        Synth sy; sy.prepare ((float) sr, B, nullptr);
+        for (int e = 0; e < (int) Mode::Count; ++e) sy.all[e]->prepare ((float) sr);
+        Engine* keep = sy.all[(int) Mode::Tape]; sy.all[(int) Mode::Tape] = &burst; burst.prepare ((float) sr);
+        Control c; c.f0 = 220; c.loud = -15; c.voicing = 1; for (int k = 0; k < kHarm; ++k) c.harm[k] = k < 8 ? 1.0f / 8 : 0.0f;
+        std::vector<float> oL2 (B), oR2 (B);
+        auto play = [&] (int mode, double secs) -> float
+        {
+            sy.layers[0] = { mode, true, 1, 0, 0.4f }; for (int l = 1; l < Synth::kLayers; ++l) sy.layers[(size_t) l].on = false;
+            double e = 0; int64_t cnt = 0; const int blocks = (int) (secs * sr / B);
+            for (int k = 0; k < blocks; ++k)
+            {
+                std::fill (oL2.begin(), oL2.end(), 0.0f); std::fill (oR2.begin(), oR2.end(), 0.0f);   // (render adds)
+                sy.setControl (c); sy.render (oL2.data(), oR2.data(), B, Combine::Stack, 0);
+                if (k >= blocks / 2) for (int i = 0; i < B; ++i) { e += oL2[(size_t) i] * oL2[(size_t) i]; ++cnt; }
+            }
+            return db (e / std::max<int64_t> (1, cnt));
+        };
+        const float before = play ((int) Mode::Harmonic, 2.0);
+        play ((int) Mode::Tape, 1.0);   // the bursting engine (its 1e4 peak lands in the first 3 ms)
+        const float h = play ((int) Mode::Harmonic, 2.0), p = play ((int) Mode::Partials, 2.0);
+        CHECK (h > before - 3 && p > -30, "after an engine that burst (peak 1e4), the next engines are matched at once: harmonic %.1f dB (before it %.1f), partials %.1f dB", h, before, p);
+        sy.all[(int) Mode::Tape] = keep;
+    }
     std::printf (fails ? "GainCheck: %d FAILED\n" : "GainCheck: all passed\n", fails);
     return fails ? 1 : 0;
 }
