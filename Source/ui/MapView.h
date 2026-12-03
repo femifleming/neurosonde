@@ -181,6 +181,35 @@ private:
             g.setColour (juce::Colours::black); g.drawRect (juce::Rectangle<float> (12, 12).withCentre (out), 1.0f);
             g.setFont (mono (9.5f)); g.setColour (C::text); g.drawText ("output", juce::Rectangle<float> (60, 12).withPosition (out.x + 9, out.y - 16), juce::Justification::centredLeft);
         }
+        // (1.3 slow dreamer) the region it predicts for the next beat: a dashed hollow square; (1.3 ecology) where the
+        // autonomous walk is heading: a dashed hollow circle, the walker a small hollow diamond on its way
+        {
+            const auto& at = t.autoTel;
+            auto dashedRect = [&] (juce::Rectangle<float> r, float alpha)
+            {
+                juce::Path p; p.addRectangle (r); const float d[] = { 2, 2 }; juce::Path q; dashedStroke (juce::PathStrokeType (1.0f), q, p, d, 2);
+                g.setColour (juce::Colours::white.withAlpha (alpha)); g.fillPath (q);
+            };
+            if (at.slowReady && at.predNode >= 0 && at.predNode < kSom * kSom)
+            {
+                const auto p = pos (at.predNode);
+                dashedRect (juce::Rectangle<float> (cell * 0.8f, cell * 0.8f).withCentre (p), 0.9f);
+                const bool leftEdge = p.x - cell * 0.4f - 42 < M.getX();   // (at the map's left edge the label goes to the right)
+                g.setFont (mono (9.5f)); g.setColour (C::text2);
+                g.drawText ("next", juce::Rectangle<float> (40, 12).withPosition (leftEdge ? p.x + cell * 0.4f + 3 : p.x - cell * 0.4f - 42, p.y - 6),
+                            leftEdge ? juce::Justification::centredLeft : juce::Justification::centredRight);
+            }
+            if (at.eco && at.dest >= 0 && at.dest < kSom * kSom)
+            {
+                const auto p = pos (at.dest); const float r = cell * 0.55f;
+                juce::Path c; c.addEllipse (p.x - r, p.y - r, 2 * r, 2 * r); const float d[] = { 3, 3 }; juce::Path q; dashedStroke (juce::PathStrokeType (1.0f), q, c, d, 2);
+                g.setColour (juce::Colours::white.withAlpha (0.85f)); g.fillPath (q);
+                g.setFont (mono (9.5f)); g.setColour (C::text2); g.drawText ("heading", juce::Rectangle<float> (60, 12).withPosition (p.x + r + 4, p.y + 2), juce::Justification::centredLeft);
+                const auto w = toScreen ({ at.walkU, at.walkV });
+                juce::Path dm; dm.startNewSubPath (w.x, w.y - 5); dm.lineTo (w.x + 5, w.y); dm.lineTo (w.x, w.y + 5); dm.lineTo (w.x - 5, w.y); dm.closeSubPath();
+                g.setColour (juce::Colours::white.withAlpha (0.8f)); g.strokePath (dm, juce::PathStrokeType (1.0f));
+            }
+        }
         // hover: what that node is
         if (hover >= 0)
         {

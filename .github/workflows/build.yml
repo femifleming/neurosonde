@@ -52,12 +52,13 @@ jobs:
           fi
 
       - name: Build
-        run: cmake --build build --config Release --parallel 4 --target Neurosonde_All Neurogrande_All NeuroTest NeurograndeTest AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck RadioDspCheck RadioTest WeatherCheck WeatherTest ConvCheck ArchCheck BrainBench
+        run: cmake --build build --config Release --parallel 4 --target Neurosonde_All Neurogrande_All NeuroTest NeurograndeTest AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck RadioDspCheck RadioTest WeatherCheck WeatherTest ConvCheck ArchCheck BrainBench SlowCheck
 
       - name: Component checks
         working-directory: build
         env:
           NS_HEALTH_MINUTES: "30"   # HealthCheck's instance session (its reservoir unit test always runs 40 minutes)
+          NS_SLOW_MINUTES: "30"     # SlowCheck's ecology run with no input (60 by default)
         run: ctest -C Release --output-on-failure --timeout 1800
 
       - name: Plug-in checks

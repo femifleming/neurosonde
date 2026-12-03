@@ -10,6 +10,7 @@
 #pragma once
 #include "Models.h"
 #include "Lab.h"
+#include "SlowDreamer.h"   // (1.3 slow dreamer)
 #include "../dsp/Analysis.h"
 #include <atomic>
 #include <thread>
@@ -117,6 +118,7 @@ struct Snapshot
     Arch arch = Arch::Medium;   // the size of these networks
     uint64_t archEpoch = 0;     // counts size switches: a reader carrying state from hop to hop (the GRU's memory, the
                                 // reservoir's state) starts it again when this changes, the sizes may differ
+    SlowSnap slow;   // (1.3 slow dreamer)
 };
 
 struct Stats
@@ -391,6 +393,10 @@ public:
         s.readout = esn.Wout.size(); s.reservoirFixed = esn.W.size() + esn.Win.size(); s.esnN = esn.N; s.gruH = gru.gru.H;
         return s;
     }
+    // (1.3 slow dreamer) the slow dreamer's trainer: instances register a ring with slow.addFeeder(). Tests only: take
+    // what was sent and train the slow dreamer alone (the VAE as it is)
+    SlowTrainer slow;
+    int trainSlowFor (int stepsN) { std::lock_guard<std::mutex> lk (modelLock); slow.drain (vae, featNorm, som); int n = 0; for (int i = 0; i < stepsN; ++i) n += slow.trainStep (vae, featNorm, som, std::max (0.25f, settings.plasticity.load()), rng) ? 1 : 0; return n; }
     /** asks the trainer to publish at its next round */
     void requestPublish() { publishNow = true; wake(); }
     /** tests only (HealthCheck): NaN into the trainer's weights, reservoir and map, as a numerical failure would */
@@ -815,6 +821,7 @@ private:
         }
         good.clear();
         baseValid = false;
+        slow.init (seed + 6);   // (1.3 slow dreamer)
     }
 
     void run()
@@ -849,6 +856,7 @@ private:
             for (auto& r : feeders)
                 for (int n = 0; n < 256 && lockWanted.load (std::memory_order_relaxed) == 0 && r->pop (it); ++n) { take (it); ++got; }
         }
+        if (! settings.frozen.load()) got += slow.drain (vae, featNorm, som) > 0 ? 1 : 0;   // (1.3 slow dreamer)
         const bool frozen = settings.frozen.load() || settings.plasticity.load() <= 0.0f;
         if (frozen || replay.items.size() < 64) return got > 0;
 
@@ -1142,6 +1150,10 @@ private:
             if (gru.ps.finite()) { ++gruSteps; stats.gruSteps = gruSteps; stats.gruNll = (float) (stats.gruNll * 0.95 + 0.05 * nll); labGru (nll, gnG); }
             else { gru.init (77, arch); optG.reset (gru.ps); stats.health.gruResets++; }
         }
+        // (1.3 slow dreamer) every 8th step: one step of the slow dreamer (8 windows of 25 beats; bounded cost)
+        if (vaeSteps % 8 == 0 && slow.trainStep (vae, featNorm, som, p, rng) && slow.steps % 50 == 0)
+        { std::lock_guard<std::mutex> ll (lab.m); lab.line ("slow #%06llu  gru over beat summaries T=24 B=8  nll %.4f / dim  |  next-region skill vs repeat-last: train %+.0f%%  held-out %+.0f%% (%d windows)",
+              (unsigned long long) slow.steps.load(), (double) slow.nll.load(), 100.0 * slow.trainSkill.load(), 100.0 * slow.heldSkill.load(), slow.heldN.load()); }
     }
 
     int enter()
@@ -1181,7 +1193,8 @@ private:
                 + (uint64_t) (replay.items.capacity() + held.items.capacity() + recent.size()) * sizeof (Frame)
                 + (uint64_t) seqs.items.capacity() * sizeof (SeqChunk)
                 + (uint64_t) (esn.W.size() + esn.Win.size() + esn.Wout.size() + som.w.size()) * sizeof (float) + (uint64_t) esn.Pd.size() * sizeof (double)
-                + 2 * sizeof (Snapshot) + params * sizeof (float) * 2;                                 // the two published copies
+                + 2 * sizeof (Snapshot) + params * sizeof (float) * 2                                  // the two published copies
+                + (uint64_t) slow.bytes();                                                              // (1.3 slow dreamer)
         }
         published.store (target);
         version++;
@@ -1194,7 +1207,8 @@ private:
     bool modelFinite() const
     {
         return vae.ps.finite() && gru.ps.finite() && esn.finite() && finiteVec (som.w) && finiteVec (featNorm.mean) && finiteVec (featNorm.var)
-            && finiteVec (noiseNorm.mean) && finiteVec (noiseNorm.var) && spatial.ps.finite() && roomNet.ps.finite();
+            && finiteVec (noiseNorm.mean) && finiteVec (noiseNorm.var) && spatial.ps.finite() && roomNet.ps.finite()
+            && slow.finite();   // (1.3 slow dreamer)
     }
     /** put every part that went non-finite back to a working state (called with the model lock held) */
     void recoverModel()
@@ -1206,6 +1220,7 @@ private:
         repairNorm (featNorm, kFeat); repairNorm (noiseNorm, kNoise); repairNorm (spatNorm, kSpatial); repairNorm (roomNorm, kRoom);
         if (! spatial.ps.finite()) { spatial.init (91, arch); optS.reset (spatial.ps); stats.health.spatResets++; }
         if (! roomNet.ps.finite()) { roomNet.init (93, arch); optR.reset (roomNet.ps); stats.health.roomResets++; }
+        if (! slow.finite()) slow.repair (95);   // (1.3 slow dreamer)
         std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   the model had non-finite parts: repaired; the audio kept the last good snapshot meanwhile");
     }
     void copyInto (Snapshot& s)
@@ -1225,10 +1240,12 @@ private:
         for (auto* v : { &s.gru.gru.xs, &s.gru.gru.hs, &s.gru.gru.zs, &s.gru.gru.rs, &s.gru.gru.ns, &s.gru.gru.uhn }) v->clear();
         s.vae.ps = {}; s.gru.ps = {};
         s.esn.N = esn.N; s.arch = arch; s.archEpoch = archEpochN.load();
+        slow.publish (s.slow);   // (1.3 slow dreamer)
     }
 
     // ---- persistence ------------------------------------------------------------------------------------------
-    struct Blob { Vec vae, gru, wout, esnW, esnWin, som, hits, fm, fv, nm, nv, spat, sm, sv, room, rm, rv; double fc = 0, nc = 0, sc = 0, rc = 0; uint64_t steps = 0, gsteps = 0, frames = 0, ssteps = 0, rsteps = 0; bool hasRoom = false; };
+    struct Blob { Vec vae, gru, wout, esnW, esnWin, som, hits, fm, fv, nm, nv, spat, sm, sv, room, rm, rv; double fc = 0, nc = 0, sc = 0, rc = 0; uint64_t steps = 0, gsteps = 0, frames = 0, ssteps = 0, rsteps = 0; bool hasRoom = false;
+                   Vec slowW; uint64_t slowSteps = 0; bool hasSlow = false; };   // (1.3 slow dreamer: an optional trailer)
     void toBlob (Blob& b)
     {
         vae.ps.copyWeightsTo (b.vae); gru.ps.copyWeightsTo (b.gru);
@@ -1237,6 +1254,9 @@ private:
         b.fc = featNorm.count; b.nc = noiseNorm.count; b.steps = vaeSteps; b.gsteps = gruSteps; b.frames = frames;
         spatial.ps.copyWeightsTo (b.spat); b.sm = spatNorm.mean; b.sv = spatNorm.var; b.sc = spatNorm.count; b.ssteps = spatSteps;
         roomNet.ps.copyWeightsTo (b.room); b.rm = roomNorm.mean; b.rv = roomNorm.var; b.rc = roomNorm.count; b.rsteps = roomSteps; b.hasRoom = true;
+        // (1.3 slow dreamer) only once it has learned something: an untrained slow dreamer writes no trailer, so a brain
+        // from before it (or one only read) is written back byte for byte (ArchCheck)
+        if (slow.steps > 0) { slow.weightsTo (b.slowW); b.slowSteps = slow.steps; b.hasSlow = true; } else b.hasSlow = false;
     }
     void fromBlob (const Blob& b)
     {
@@ -1248,6 +1268,7 @@ private:
         spatial.ps.setWeightsFrom (b.spat); spatNorm.mean = b.sm; spatNorm.var = b.sv; spatNorm.count = b.sc; spatSteps = b.ssteps; stats.spatSteps = spatSteps;
         if (b.hasRoom) { roomNet.ps.setWeightsFrom (b.room); roomNorm.mean = b.rm; roomNorm.var = b.rv; roomNorm.count = b.rc; roomSteps = b.rsteps; stats.roomSteps = roomSteps; }
         stats.vaeSteps = vaeSteps; stats.gruSteps = gruSteps; stats.framesLearned = frames;
+        if (b.hasSlow) slow.weightsFrom (b.slowW, b.slowSteps);   // (1.3 slow dreamer; a file without it keeps the slow dreamer as it is)
     }
     static void putVec (std::ostream& o, const Vec& v) { const uint64_t n = v.size(); o.write ((const char*) &n, 8); o.write ((const char*) v.data(), (std::streamsize) (n * 4)); }
     static bool getVec (std::istream& i, Vec& v, size_t expect)
@@ -1280,6 +1301,9 @@ private:
                 o.write ((const char*) &b.rc, 8); o.write ((const char*) &b.rsteps, 8);
                 for (const Vec* v : { &b.room, &b.rm, &b.rv }) putVec (o, *v);
             }
+            // (1.3 slow dreamer) a second optional trailer: older builds stop reading before it
+            if (b.hasSlow && b.hasRoom && b.slowW.size() == slow.paramCount())
+            { const uint32_t tag[2] = { kSlowTag, 1u /* the trailer's own version */ }; o.write ((const char*) tag, 8); o.write ((const char*) &b.slowSteps, 8); putVec (o, b.slowW); }
             o.flush();
             if (! o) return false;
         }
@@ -1305,7 +1329,8 @@ private:
             && getVec (i, b.nm, (size_t) kNoise) && getVec (i, b.nv, (size_t) kNoise)
             && (i.read ((char*) &b.sc, 8), i.read ((char*) &b.ssteps, 8), (bool) i)
             && getVec (i, b.spat, spatial.ps.count()) && getVec (i, b.sm, (size_t) kSpatial) && getVec (i, b.sv, (size_t) kSpatial)
-            && readRoomTrailer (i, b);
+            && readRoomTrailer (i, b)
+            && readSlowTrailer (i, b);   // (1.3 slow dreamer)
     }
     static constexpr uint32_t kRoomTag = 0x4d4f4f52;   // "ROOM"
     /** the optional room trailer: absent (an older file) is fine; present must be whole */
@@ -1313,11 +1338,24 @@ private:
     {
         b.hasRoom = false;
         uint32_t tag = 0; i.read ((char*) &tag, 4);
-        if (! i || tag != kRoomTag) { i.clear(); return true; }
+        if (! i || tag != kRoomTag) { i.clear(); if (tag != 0) i.seekg (-4, std::ios::cur); return true; }   // ((1.3 slow dreamer) another trailer: read it next)
         i.read ((char*) &b.rc, 8); i.read ((char*) &b.rsteps, 8);
         if (! i) return true;
         Blob t; if (! (getVec (i, t.room, roomNet.ps.count()) && getVec (i, t.rm, (size_t) kRoom) && getVec (i, t.rv, (size_t) kRoom))) return true;   // (a damaged trailer: keep the rest)
         b.room = t.room; b.rm = t.rm; b.rv = t.rv; b.hasRoom = true;
+        return true;
+    }
+    // (1.3 slow dreamer) the slow dreamer's optional trailer: absent (an older file) is fine; a damaged one is ignored
+    static constexpr uint32_t kSlowTag = 0x574f4c53;   // "SLOW"
+    bool readSlowTrailer (std::istream& i, Blob& b)
+    {
+        b.hasSlow = false;
+        uint32_t tag = 0; i.read ((char*) &tag, 4);
+        if (! i || tag != kSlowTag) { i.clear(); return true; }
+        uint32_t ver = 0; i.read ((char*) &ver, 4); if (! i || ver != 1u) { i.clear(); return true; }   // (a later layout: left alone)
+        uint64_t st = 0; i.read ((char*) &st, 8); if (! i) { i.clear(); return true; }
+        Vec w; if (! getVec (i, w, slow.paramCount())) { i.clear(); return true; }
+        b.slowW = std::move (w); b.slowSteps = st; b.hasSlow = true;
         return true;
     }
     bool load (const std::string& path)
@@ -1340,7 +1378,7 @@ private:
     void save (const std::string& path) { Blob b; toBlob (b); if (blobFinite (b)) writeBlob (path, b); }
     static bool blobFinite (const Blob& b)
     {
-        for (const Vec* v : { &b.vae, &b.gru, &b.wout, &b.esnW, &b.esnWin, &b.som, &b.hits, &b.fm, &b.fv, &b.nm, &b.nv, &b.spat, &b.sm, &b.sv, &b.room, &b.rm, &b.rv })
+        for (const Vec* v : { &b.vae, &b.gru, &b.wout, &b.esnW, &b.esnWin, &b.som, &b.hits, &b.fm, &b.fv, &b.nm, &b.nv, &b.spat, &b.sm, &b.sv, &b.room, &b.rm, &b.rv, &b.slowW /* (1.3 slow dreamer) */ })
             if (! finiteVec (*v)) return false;
         return true;
     }
@@ -1416,6 +1454,10 @@ private:
                 file.rc += addR; file.rsteps += mine.rsteps - std::min (mine.rsteps, base.rsteps);
             }
             else if (mine.hasRoom && ! file.hasRoom) { file.room = mine.room; file.rm = mine.rm; file.rv = mine.rv; file.rc = mine.rc; file.rsteps = mine.rsteps; file.hasRoom = true; }
+            // (1.3 slow dreamer) merged like the others; a file without it takes this process's
+            if (file.hasSlow && mine.hasSlow && base.hasSlow && file.slowW.size() == mine.slowW.size() && base.slowW.size() == mine.slowW.size())
+            { merge (file.slowW, mine.slowW, base.slowW); file.slowSteps += mine.slowSteps - std::min (mine.slowSteps, base.slowSteps); }
+            else if (mine.hasSlow && ! file.hasSlow) { file.slowW = mine.slowW; file.slowSteps = mine.slowSteps; file.hasSlow = true; }
             file.steps += mine.steps - std::min (mine.steps, base.steps);
             file.gsteps += mine.gsteps - std::min (mine.gsteps, base.gsteps);
             file.frames += mine.frames - std::min (mine.frames, base.frames);

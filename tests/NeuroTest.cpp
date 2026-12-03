@@ -1107,7 +1107,8 @@ int main (int argc, char** argv)
         juce::StringArray stillIds;
         static const juce::StringArray otherPages { "ingain", "out", "mix", "nrwpm", "nrwin", "pmorph", "pmglide", "tllen", "rdlevel", "rddry", "swfollow", "swjump" };   // (only with "reach every page")
         for (auto& pi : P.wordParams()) { const int i = P.paramIndex (pi.id.c_str()); if (i < 0 || ! P.sceneEngine().params()[(size_t) i].morphable || otherPages.contains (juce::String (pi.id))
-                                          || juce::String (pi.id).startsWith ("md") || juce::String (pi.id).startsWith ("lg") || pi.id == "netspeed" || pi.id == "dreamspeed") continue;   // (1.3: the drift, gates and speeds steer the instrument; the words do not move them)
+                                          || juce::String (pi.id).startsWith ("md") || juce::String (pi.id).startsWith ("lg") || pi.id == "netspeed" || pi.id == "dreamspeed"
+                                          || juce::String (pi.id).startsWith ("slow") || juce::String (pi.id).startsWith ("eco")) continue;   // ((1.3 slow dreamer + ecology): not the words' either)   // (1.3: the drift, gates and speeds steer the instrument; the words do not move them)
             ++total; if (std::abs (P.effectiveValue (i) - P.apvts.getParameter (juce::String (pi.id))->getValue()) > 0.005f) ++moved; else stillIds.add (juce::String (pi.id)); }
         check (moved >= total * 0.6, "words: a dense paragraph moves " + juce::String (moved) + " of " + juce::String (total) + " sound parameters (still: " + stillIds.joinIntoString (" ") + ")");
         setReal ("notesinf", 0.0f); play (0.05);
@@ -1343,6 +1344,13 @@ int main (int argc, char** argv)
             check (os.openedOk() && juce::PNGImageFormat().writeImageToStream (img, os), "screenshot " + f.getFileName());
         };
         live (*proc, 2, "live-page2", 1280, 800);
+        {   // (1.3 slow dreamer + ecology) autonomous, playing with no input: the walk on the map, the readouts
+            auto* eco = proc->apvts.getParameter ("eco"); eco->setValueNotifyingHost (1.0f);
+            juce::AudioBuffer<float> zb (2, 512);
+            for (int k = 0; k < 48000 * 12 / 512; ++k) { zb.clear(); proc->processBlock (zb, midi); }
+            live (*proc, 0, "live-autonomous", 1280, 800);
+            eco->setValueNotifyingHost (0.0f);
+        }
         {   // (1.3) the network health panel, open over the main page
             ns::Editor ed (*proc); ed.setSize (1280, 800); ed.setPage (0); ed.showHealth (true);
             juce::MessageManager::getInstance()->runDispatchLoopUntil (600);

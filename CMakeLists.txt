@@ -158,7 +158,7 @@ target_link_libraries(HostCheck PRIVATE juce::juce_audio_utils juce::juce_audio_
 # matrix product against Accelerate (or, without it, against their definitions). Run them all: ctest
 enable_testing()
 find_package(Threads REQUIRED)
-foreach(check AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck ArchCheck)
+foreach(check AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck ArchCheck SlowCheck)
     add_executable(${check} tests/${check}.cpp)
     target_include_directories(${check} PRIVATE Source tests)
     target_compile_definitions(${check} PRIVATE NS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")

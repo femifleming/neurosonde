@@ -135,7 +135,9 @@ header, F11, or ctrl-cmd-f; on macOS also the green button). The layout scales t
 smallest canvas, and a wider or taller window gives the pages more room. The size is kept with the session.
 
 - **constellation** (the main page): layers and dream on the left (the dream panel shows the 16 latent dimensions
-  as 8-bit binary cells), overview and learning on the right, the hud at the bottom (1.3: three columns, mirror-
+  as 8-bit binary cells; 1.3: under the autopilot, **slow dreamer** | **free tempo**, then **autonomous** and the
+  balance of learned | imagined | live: see *the slow dreamer and the autonomous ecology*), overview and learning on
+  the right (1.3: the slow dreamer's clock, bar / phrase / form, next region and skill; the ecology's heading), the hud at the bottom (1.3: three columns, mirror-
   symmetric): lucidity | **network speed** | temperature, drift | **master drift** | gravity, **dream speed** | drift
   period | drift behaviour, then drift direction | freeze drift | seed (see *network health, speeds and master
   drift*). In the middle, what the network has learned, drawn as it is: the **self-organising map** (Kohonen) that
@@ -408,6 +410,52 @@ Regenerate the table with `build/BrainBench --header Source/ml/ArchMeasured.h --
 - 15 switches (small, medium and large in turn) while three instances play on their own threads and a fourth comes and
   goes. Each switch holds every lock it takes for an extra 600 ms, and every instance keeps playing through that hold.
   There is no non-finite sample and no silent block, and every instance plays the new size within its next hops.
+## the slow dreamer and the autonomous ecology (1.3)
+
+**The slow dreamer** (ml/SlowDreamer.h, Autonomy.h). The GRU dreams 10 ms ahead: texture. The slow dreamer works a
+beat at a time. Every beat — the host's while it plays (its tempo and time signature, beat-exact from the playhead's
+position), its own **free tempo** otherwise — the latent of that beat is summarised: its mean (16), its spread, where it
+sits on the map, its loudness. A second GRU over those summaries, told where the next beat falls (beat in the bar, bar
+in the 4-bar phrase, phrase in the 4-phrase form), predicts the next beat's summary as a Gaussian, starting out as "the
+same again". It is trained on the trainer thread from what each instance hears (four frames a beat, kept raw and
+re-encoded as the encoder learns; 25-beat windows; every 10th window held out; one step every 8th VAE step, about 2 ms).
+At every beat the last 24 summaries of what was played go through it; its prediction becomes a slowly moving target
+the fast dreamer is pulled toward each dream step (**slow dreamer**, 0 = not at all; it takes over gradually as it
+learns), and its predicted spread scales the dream's temperature. It runs with or without input. The constellation
+marks the region it predicts for the next beat (a dashed square, *next*); the learning panel shows its clock, the beat
+in the bar / phrase / form, the next region, the lead in effect, and how it does against repeating the last beat. Its
+weights are an optional trailer in brain.nsb (older files load; older builds ignore it).
+
+Measured (`SlowCheck`, an AABA piece at 120 bpm: A a bright arpeggio a note a beat, B a dark drone with breaths, each
+section one 4-bar phrase), on a fresh pass never heard, over three runs: the next beat's mean latent is predicted with
+an error of 0.002–0.006 against 0.32–0.35 for repeating the last beat (+98–99 %); at the section boundaries 0.001–0.06
+against 0.51–0.53 (+88–100 %); and +92–96 % against a stronger baseline, the same beat one bar earlier. With its clock
+moved 5 beats off it still does +80–92 % (+68–89 % at the boundaries): most of the skill comes from the run of
+summaries, the clock adds the rest. Generating alone from 24 heard beats for 168 more, it stays 1.0–1.7 from the
+piece in latent distance (holding the last heard beat: 2.1–2.3). Honestly: this piece is very regular, so these
+numbers are a ceiling, not what to expect from real music; and leading a dream with no input (the host playing), the
+slow dreamer brings the played latent 20–40 % closer to the piece's form beat by beat (1.49 against 2.06 in the last
+run), but the dream does not replay the piece (it lands on the piece's own node on almost no beat).
+
+**autonomous** (the ecology). A mode in which the instance plays with or without input, from a **balance** (the bar in
+the dream panel: learned | imagined | live; drag the dividers):
+- *live*: the input's latent while there is input (in silence its share goes to the other two),
+- *imagined*: the dreamers from the current latent, led by the slow dreamer,
+- *learned*: remembered moments, chosen by modern-Hopfield recall over the corpus (the query is the slow dreamer's
+  prediction), or the map's most visited nodes when nothing is remembered, reached by walking the constellation (a
+  SOM path), or your route when one is drawn (its direction turns now and then).
+It keeps evolving: a new destination every phrase or two (away from where it has been in the last two minutes,
+toward regions that decode audibly), slow moods over minutes (temperature, balance, walking pace). Safeguards: 40 s
+in one region and it heads somewhere far with a hotter dream; 2 s decoded under −50 dB and it heads somewhere audible
+(in a rescue the walk takes 85 % for a phrase and carries the dream along);
+a loudness floor at −40 dB while there is no input; strikes on the beats for the engines that wait for one; and the
+corpus is not overwritten by silence, so the remembered moments stay playable. The constellation shows where it is
+heading (a dashed circle) and the walker (a hollow diamond). Measured (`SlowCheck`, an hour with no input after 2.5
+minutes of learning; harmonic + grains + modal; two runs): 216–229 of 256 nodes visited, 54–181 different nodes in
+every 5 minutes, never longer than 35–37 s within two nodes, the level per minute within 1.3–2.1 dB (about −16 to −14.5
+dBFS), the quietest 10 s at −17 to −18 dBFS, nothing non-finite, 5–7 % of one core. Dreaming without it (lucidity 0)
+over 20 minutes: 72–81 nodes. In those hours the stall and silence guards never had to act; provoked (a cold, still,
+imagined-only dream), the stall guard rescues it every 40 s or so and it never stays longer than about 45 s.
 
 ## the 1.3 engines
 
@@ -862,6 +910,9 @@ sharing the same brain.
   similarity is the cosine) and `NeuroTest` (every source through the hub, a stand-in transcriber while the audio
   thread keeps time, a watched inbox, the session, the journal's sound and recording, export / reset / import, the three
   views' screenshots; `NS_WORDS13_ONLY=1` runs just these, `NS_STT_COMMAND` + `NS_STT_WAV` add a real local recogniser).
+  lucidity, every engine change, the combine modes), and master drift / speeds in `NeuroTest`. `SlowCheck` (the slow
+  dreamer against repeating the last beat on an AABA piece, host sync, the ecology an hour with no input
+  (`--minutes m`), the brain file with and without the slow dreamer's trailer).
 - ASan fuzz (`NS_FUZZ=1`); the component checks below; every check runs on macOS, Windows and
   Linux in CI on every push.
 - pluginval (Tracktion) can be run on the installed bundles as well:
