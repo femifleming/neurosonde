@@ -7,9 +7,13 @@
 //    two fingers = f1 and f2 directly; three = a three-tone chord. y of the 2nd/3rd finger = its level.
 //  - the predicted ear tones of the sounding voice (power-series model + salience) are published for the
 //    screen, with the 0.229 detection threshold.
+//  - listening: route the Tap (or any app) into it and the EAR tone follows the input's pitch (YIN, oneiro/Listen.h)
+//    times an interval; the solver finds the primaries exactly as for a key. Its loudness follows the input's, so
+//    it breathes with the source; low confidence (noise, silence) holds the last pitch or fades, never jumps.
 #include "Module.h"
 #include "Dsp.h"
 #include "oneiro/Model.h"
+#include "oneiro/Listen.h"
 #include <array>
 
 namespace tf
@@ -25,6 +29,8 @@ enum P
     O_PULSE, O_PULSEMS, O_PROBE, O_PROBETARGET, O_GUIDE, O_GUIDETARGET, O_PHANTOM, O_MASK, O_MASKLO, O_MASKHI,
     O_ATTACK, O_DECAY, O_SUSTAIN, O_RELEASE, O_GLIDE, O_VELSENS, O_MONO, O_HOLD, O_DREAMCYCLE, O_DREAMDEPTH,
     O_CAVERN, O_CAVERNSIZE, O_BLURMS, O_BLURFB, O_BLURMIX, O_LEVEL, O_PADLO, O_PADHI, O_PADRATIO,
+    // listening (appended 2026-12: the indices above are unchanged)
+    O_LISTEN, O_INTERVAL, O_LGLIDE, O_LCONF, O_LHOLD, O_THROUGH,
     O_COUNT
 };
 
@@ -81,7 +87,20 @@ const ParamSpec kSpecs[O_COUNT] = {
     { "padlo", 100, 2000, 400, EXP, "hz", "pad low" },
     { "padhi", 800, 10000, 4000, EXP, "hz", "pad high" },
     { "padratio", 1.02f, 1.8f, 1.22f, LIN, "x", "pad ratio" },
+    { "listen", 0, 2, 0, INT, "", "listen" },                  // 0 off, 1 follow the input's pitch, 2 follow + harmonies
+    { "interval", 0, 7, 0, INT, "", "interval" },              // the ear tone against the input (kIntervals)
+    { "listenglide", 1, 2000, 40, EXP, "ms", "listen glide" },
+    { "listenconf", 0, 1, 0.6f, LIN, "%", "confidence" },      // below it the pitch is not trusted
+    { "listenhold", 0, 1, 0, BOOL, "", "hold pitch" },         // input gone: keep sounding the last pitch
+    { "through", 0, 1, 0, LIN, "%", "input through" },         // the input heard dry while listening (off: all of it)
 };
+
+// the ear tone against the input's pitch: unison, octave down, octave up, fifth, fourth, major third, minor third,
+// two octaves down
+const float kIntervals[8] = { 1.0f, 0.5f, 2.0f, 1.5f, 4.0f / 3.0f, 1.25f, 1.2f, 0.25f };
+// "+ harmonies": two more listening voices, a fifth and an octave above the first
+const float kHarmony[3] = { 1.0f, 1.5f, 2.0f };
+const float kHarmonyAmp[3] = { 1.0f, 0.6f, 0.5f };
 
 struct Params
 {
@@ -199,11 +218,16 @@ class OneiroModule : public Module
 {
 public:
     static constexpr int maxVoices = 8, ctl = 32, maxCluster = 4, maxPhantom = 12;
-    static constexpr int HOLD = maxVoices, TOUCH = maxVoices + 1, NV = maxVoices + 2;
+    static constexpr int HOLD = maxVoices, TOUCH = maxVoices + 1, LISTEN = maxVoices + 2, NLISTEN = 3, NV = maxVoices + 2 + NLISTEN;
 
     int id() const override { return M_ONEIRO; }
     const char* name() const override { return "oneirophone"; }
     const ParamSpec* specs(int& n) const override { n = O_COUNT; return kSpecs; }
+    // it listens: routed audio drives the ear tone (listen on); the input is heard through it (all of it while
+    // listen is off, the "input through" share while on). A fresh session doesn't route the Tap into it.
+    bool takesInput() const override { return true; }
+    bool passesInput() const override { return true; }
+    bool tapByDefault() const override { return false; }
 
     void prepare() override
     {
@@ -226,6 +250,9 @@ public:
         for (auto& v : voices) { v.active = false; }
         nstack = 0;
         for (auto& f : fingerDown) f = false;
+        listenForget();
+        tracker.reset();
+        listenMode = 0;
     }
 
     // ---------------------------------------------------------------- params
@@ -328,6 +355,104 @@ public:
         for (int i = 0; i < NV; ++i) if (voices[(size_t)i].active && i != HOLD) voices[(size_t)i].stage = Release;
         nstack = 0;
         for (auto& f : fingerDown) f = false;
+        listenForget(); // a held listening pitch stops too; listening starts again with the next confident pitch
+    }
+
+    // ---------------------------------------------------------------- listening
+    // forget the tracked pitch (silence, power off, mode change)
+    void listenForget()
+    {
+        lTracked = 0; lSmoothLog = 0; lHz = 0; lNc = 0; lFollowing = false; lHeldAmp = 0; lAmpT = 0;
+        lRawHz = 0; lConf = 0; inMs = 0; lLevel = 0; lState = 0;
+    }
+
+    // the routed input: sanitise, track its pitch and loudness, keep the listening voices alive
+    void listenBlock(const float* inL, const float* inR, int n)
+    {
+        const int mode = clampi((int)p(O_LISTEN), 0, 2);
+        if (mode != listenMode)
+        {
+            if (mode == 0) { listenForget(); tracker.reset(); }
+            listenMode = mode;
+        }
+        if (mode == 0)
+        {
+            for (int h = 0; h < NLISTEN; ++h)
+            {
+                auto& v = voices[(size_t)(LISTEN + h)];
+                if (v.active && v.stage != Release) v.stage = Release;
+            }
+            return;
+        }
+        // mono, non-finite -> silence, absurd levels clamped (keeps every sum below finite)
+        float mono[kMaxBlock];
+        float ms = 0;
+        n = std::min(n, kMaxBlock);
+        for (int i = 0; i < n; ++i)
+        {
+            float m = 0.5f * (inL[i] + inR[i]);
+            m = std::isfinite(m) ? clampf(m, -8.0f, 8.0f) : 0.0f;
+            mono[i] = m;
+            ms += m * m;
+        }
+        ms /= (float)std::max(1, n);
+        // loudness: fast up (~5 ms), slower down (~80 ms)
+        const float dt = (float)n / (float)sr;
+        const float k = 1.0f - std::exp(-dt / (ms > inMs ? 0.005f : 0.08f));
+        inMs += (ms - inMs) * k;
+        if (!std::isfinite(inMs)) inMs = 0;
+        const float db = 10.0f * std::log10(inMs + 1e-12f);
+        lLevel = clampf((db + 54.0f) / 42.0f, 0.0f, 1.0f); // -54 dBFS rms .. -12 dBFS rms -> 0..1
+
+        if (tracker.push(mono, n)) onPitch();
+
+        // the listening voices' loudness: the input's while the pitch is trusted; held (hold) or 0 (fade) when not
+        const float lvlAmp = lLevel * lLevel;
+        if (lFollowing) lHeldAmp = std::max(lvlAmp, lHeldAmp * std::exp(-dt / 0.6f));
+        const bool hold = p(O_LHOLD) > 0.5f;
+        if (lFollowing) lAmpT = lvlAmp;
+        else lAmpT = hold && lTracked > 0 ? lHeldAmp : 0.0f;
+        lState = lTracked <= 0 ? 0 : lFollowing ? 1 : hold ? 2 : 3;
+
+        for (int h = 0; h < NLISTEN; ++h)
+        {
+            auto& v = voices[(size_t)(LISTEN + h)];
+            const bool want = h == 0 || mode == 2;
+            if (want && (!v.active || v.stage == Release))
+            {
+                v.note = -3 - h; v.tag = -3 - h; v.keyHz = -1; v.vel = 1.0f; v.age = ++ageCounter;
+                start(v, v.active);
+                v.stage = Follow;
+            }
+            else if (!want && v.active && v.stage != Release) v.stage = Release;
+            if (v.active && v.stage == Follow) v.followT = lAmpT * kHarmonyAmp[h];
+        }
+    }
+
+    // one finished analysis: trust it (confidence), confirm it (two agreeing frames to start, median of three after)
+    void onPitch()
+    {
+        lRawHz = tracker.hz; lConf = tracker.conf;
+        const bool ok = lConf >= p(O_LCONF) && lRawHz > 50.0f && lRawHz < 1200.0f;
+        if (!ok) { lNc = 0; lFollowing = false; return; }
+        lCand[lNc % 3] = lRawHz;
+        ++lNc;
+        if (lNc == 1) { lFollowing = false; return; } // one frame alone (after a gap) is not trusted yet
+        float f;
+        if (lNc == 2)
+        {
+            const float a = lCand[0], b = lCand[1];
+            if (std::fabs(std::log2(b / a)) > 1.0f / 12.0f) { lCand[0] = b; lNc = 1; lFollowing = false; return; }
+            f = b;
+        }
+        else
+        {
+            float a = lCand[0], b = lCand[1], c = lCand[2];
+            f = std::max(std::min(a, b), std::min(std::max(a, b), c)); // median of three
+        }
+        if (lNc > 1000) lNc = 3 + lNc % 3; // same ring slot, stays >= 3
+        lTracked = f;
+        lFollowing = true;
     }
 
     // ---------------------------------------------------------------- touch voice
@@ -411,9 +536,10 @@ public:
         touch(this, sizeof(*this));
     }
 
-    void process(const float*, const float*, float* L, float* R, int n) override
+    void process(const float* inL, const float* inR, float* L, float* R, int n) override
     {
         readParams();
+        listenBlock(inL, inR, n);
         std::fill(L, L + n, 0.0f);
         std::fill(R, R + n, 0.0f);
         int pos = 0;
@@ -424,12 +550,50 @@ public:
             renderChunk(L + pos, R + pos, m);
             pos += m; ctlCount -= m;
         }
-        effects(L, R, n);
+        // nothing may stay NaN for good: a poisoned block is silenced and the state that carries it is cleared
+        const float chk = effects(L, R, n, inL, inR);
+        if (heavyAge < 1000) ++heavyAge;
+        if (!std::isfinite(chk)) recoverFromNaN(L, R, n);
         publish();
     }
 
+    void recoverFromNaN(float* L, float* R, int n)
+    {
+        std::fill(L, L + n, 0.0f);
+        std::fill(R, R + n, 0.0f);
+        for (auto& v : voices)
+        {
+            v.env = 0; v.validGain = 0; v.firstSolve = true;
+            for (int i = 0; i < 12; ++i) { v.amp[(size_t)i] = 0; v.hz[(size_t)i] = 100; for (auto& j : v.jit[(size_t)i]) j = 0; }
+            for (auto& a : v.phAmpSm) a = 0;
+            for (auto& o : v.osc) for (auto& c : o) c.ph = 0;
+            for (auto& o : v.guide) o.ph = 0;
+            for (auto& o : v.ph) o.ph = 0;
+            v.probe.ph = 0;
+        }
+        // the delay lines (~0.8 MB) at most every 40 blocks: a NaN that keeps coming can't make every block heavy,
+        // and one that went away is cleared out of them within half a second
+        if (heavyAge >= 40)
+        {
+            heavyAge = 0;
+            for (auto& d : delay) std::fill(d.begin(), d.end(), 0.0f);
+            for (int s = 0; s < 2; ++s)
+            {
+                for (auto& c : reverb.comb[s]) std::fill(c.begin(), c.end(), 0.0f);
+                for (auto& a : reverb.ap[s]) std::fill(a.begin(), a.end(), 0.0f);
+            }
+        }
+        for (int s = 0; s < 2; ++s) for (auto& c : reverb.cst[s]) c = 0;
+        for (int c = 0; c < 2; ++c) { maskHp[c] = Svf(); maskLp[c] = Svf(); }
+        lastLo = lastHi = -1;
+        limGain = 1; activity = 0; gateSm = 1;
+        listenForget();
+        tracker.reset();
+        ++nanResets;
+    }
+
 private:
-    enum Stage { Attack, Decay, Sustain, Release };
+    enum Stage { Attack, Decay, Sustain, Release, Follow /* listening: the envelope follows the input's loudness */ };
     struct Voice
     {
         bool active = false;
@@ -446,6 +610,7 @@ private:
         bool firstSolve = true;
         Wander wander;
         float validGain = 1, validTarget = 1;
+        float followT = 0; // Follow stage: the envelope's target
     };
 
     void start(Voice& v, bool retrigger)
@@ -497,13 +662,29 @@ private:
         }
         else gateTarget = 1;
 
+        // listening: the tracked pitch, glided in octaves; a silent voice starts on the pitch (no slide from the last)
+        if (listenMode > 0 && lTracked > 0)
+        {
+            const float tl = std::log2(lTracked);
+            const float gk = 1.0f - std::exp(-1.0f / (std::max(1.0f, p(O_LGLIDE)) * 0.001f * csr));
+            if (lSmoothLog == 0 || voices[LISTEN].env < 0.003f || !std::isfinite(lSmoothLog)) lSmoothLog = tl;
+            else lSmoothLog += (tl - lSmoothLog) * gk;
+            lHz = std::exp2(lSmoothLog);
+        }
+        else lHz = 0;
+        lEarShow = -1;
+        lPr.n = 0;
+        const float lInterval = kIntervals[clampi((int)p(O_INTERVAL), 0, 7)];
+
         int nAct = 0; float maxEnv = 0; int showIdx = -1; uint64_t newest = 0;
         for (int vi = 0; vi < NV; ++vi)
         {
             auto& v = voices[(size_t)vi];
             if (!v.active) continue;
             ++nAct; maxEnv = std::max(maxEnv, v.env);
-            if (v.age >= newest && v.stage != Release) { newest = v.age; showIdx = vi; }
+            // a listening voice shows on the play page only while it has a pitch and sounds
+            const bool showable = vi < LISTEN || (lHz > 0 && (v.env > 0.001f || v.followT > 0.001f));
+            if (showable && v.age >= newest && v.stage != Release) { newest = v.age; showIdx = vi; }
 
             const float w = v.wander.tick(0.25f, csr);
             const float wMul = std::pow(2.0f, d * bands[1] * w * 2.0f / 12.0f);
@@ -514,6 +695,20 @@ private:
             {
                 pr = touchPr;
                 for (int i = 0; i < pr.n; ++i) pr.f[(size_t)i] *= wMul;
+            }
+            else if (vi >= LISTEN)
+            {
+                // the input's pitch x interval (x the harmony) is the EAR tone; the solver finds the primaries as for
+                // a key (the keys' target; "fixed" asks for the qdt). key octave belongs to the keys, not to this.
+                const int h = vi - LISTEN;
+                float kh = lHz > 0 ? lHz * lInterval * kHarmony[h] * wMul : -1.0f;
+                if (kh > 0) kh = clampf(kh, 20.0f, 4000.0f);
+                v.keyHz = kh;
+                const int kt = prm.keyTarget == kFixed ? kQDT : prm.keyTarget;
+                pr = solvePrimaries(prm.s, kt, kh, kh > 0 ? (int)std::lround(ftom(kh)) : -1);
+                if (kh <= 0) pr.valid = false;
+                if (h == 0) { lEarShow = kh; lPr = pr; }
+                if (vi == showIdx) keyShow = kh;
             }
             else
             {
@@ -618,12 +813,15 @@ private:
         const float gateK = 1.0f - std::exp(-1.0f / (0.003f * (float)sr));
         static constexpr float clusterOff[maxCluster] { 0.0f, 1.0f, 3.0f, 5.0f };
         const float tremInc = prm.tremRate / (float)sr;
+        const float folAtt = 1.0f - std::exp(-1.0f / (0.008f * (float)sr)), folRel = 1.0f - std::exp(-1.0f / (0.12f * (float)sr));
 
         for (int vi = 0; vi < NV; ++vi)
         {
             auto& v = voices[(size_t)vi];
             if (!v.active) continue;
-            const float velGain = (1.0f - prm.velSens) + prm.velSens * v.vel;
+            // a listening voice with nothing to follow costs nothing (it stays alive, silent)
+            if (v.stage == Follow && v.env < 1e-5f && v.followT <= 0.0f) { v.env = 0; continue; }
+            const float velGain = (1.0f - prm.velSens) + prm.velSens * v.vel; // (listening voices: vel 1)
             float gs = gateSm;
             for (int s = 0; s < n; ++s)
             {
@@ -633,6 +831,7 @@ private:
                     case Decay: v.env -= dec * (1.0f - prm.sustain + 0.001f); if (v.env <= prm.sustain) { v.env = prm.sustain; v.stage = Sustain; } break;
                     case Sustain: v.env = prm.sustain; break;
                     case Release: v.env -= rel; if (v.env <= 0) { v.env = 0; v.active = false; } break;
+                    case Follow: v.env += (v.followT - v.env) * (v.followT > v.env ? folAtt : folRel); break;
                 }
                 if (!v.active) break;
                 v.validGain += (v.validTarget - v.validGain) * ampK;
@@ -688,7 +887,8 @@ private:
         globalTrem += tremInc * n; globalTrem -= std::floor(globalTrem);
     }
 
-    void effects(float* L, float* R, int n)
+    // returns the sum of the block (a NaN check for the caller)
+    float effects(float* L, float* R, int n, const float* inL, const float* inR)
     {
         if (prm.mask > 0.0001f)
         {
@@ -732,21 +932,54 @@ private:
             reverb.process(L, R, n);
         }
         const float relK = 1.0f - std::exp(-1.0f / (0.25f * (float)sr));
+        // the routed input, dry: all of it while not listening (routing through Oneirophone changes nothing),
+        // the "input through" share while listening (0 = only the ear tones it drives are heard)
+        float thru = listenMode > 0 ? clampf(p(O_THROUGH), 0.0f, 1.0f) : 1.0f;
+        if (thru > 0.0001f)
+        {
+            // nothing routed in (zeros): skip it (a NaN is not 0, so a poisoned input still goes through dry())
+            bool any = false;
+            for (int s = 0; s < n && !any; ++s) any = inL[s] != 0.0f || inR[s] != 0.0f;
+            if (!any) thru = 0;
+        }
+        auto dry = [](float v) { return std::isfinite(v) ? clampf(v, -8.0f, 8.0f) : 0.0f; };
+        float chk = 0;
         for (int s = 0; s < n; ++s)
         {
             float l = L[s] * prm.level, r = R[s] * prm.level;
+            if (thru > 0.0f) { l += dry(inL[s]) * thru; r += dry(inR[s]) * thru; }
             const float pk = std::max(std::fabs(l), std::fabs(r));
             const float need = pk * limGain > 0.97f ? 0.97f / pk : 1.0f;
             if (need < limGain) limGain = need; else limGain += (1.0f - limGain) * relK;
             L[s] = l * limGain; R[s] = r * limGain;
+            chk += L[s] + R[s];
         }
+        return chk;
     }
 
     // state for the screen: 0 n primaries, 1..12 f, 13..24 amps, 30 nDP, 31..46 dp hz, 47..62 dp salience,
     // 63..78 dp class, 79..94 dp kind, 100 stage, 101 dream phase, 102..105 bands, 106 voices, 107 valid,
-    // 108 key hz, 109 wander, 110 gate, 111 env, 112 touch fingers, 113 threshold
+    // 108 key hz, 109 wander, 110 gate, 111 env, 112 touch fingers, 113 threshold,
+    // listening: 120 listen mode, 121 tracked input pitch (hz, 0 none), 122 confidence of the last analysis 0..1,
+    // 123 state (0 nothing, 1 following, 2 holding, 3 fading), 124 ear tone asked (hz, -1 none), 125 input level 0..1,
+    // 126 last raw pitch estimate (hz, trusted or not), 127 listening voice envelope, 128 analyses so far,
+    // 129 NaN recoveries, 130 listening primaries n, 131..142 their hz, 143 valid
     void publish()
     {
+        auto fin = [](float v) { return std::isfinite(v) ? v : 0.0f; };
+        setState(120, (float)listenMode);
+        setState(121, fin(lTracked));
+        setState(122, fin(lConf));
+        setState(123, (float)lState);
+        setState(124, fin(lEarShow));
+        setState(125, fin(lLevel));
+        setState(126, fin(lRawHz));
+        setState(127, fin(voices[LISTEN].active ? voices[LISTEN].env : 0.0f));
+        setState(128, (float)tracker.seq);
+        setState(129, (float)nanResets);
+        setState(130, (float)lPr.n);
+        for (int i = 0; i < 12; ++i) setState(131 + i, i < lPr.n ? fin(lPr.f[(size_t)i]) : 0.0f);
+        setState(143, lPr.n > 0 && lPr.valid ? 1.0f : 0.0f);
         setState(0, (float)showPr.n);
         for (int i = 0; i < 12; ++i)
         {
@@ -805,6 +1038,16 @@ private:
     float keyShow = -1, wanderShow = 1, envShow = 0;
     int voicesShow = 0, stage = 0, predictCount = 0, nDp = 0;
     DP dps[16];
+    // listening
+    PitchTracker tracker;
+    int listenMode = 0, lNc = 0, lState = 0;
+    float lCand[3] = {};
+    float lTracked = 0, lSmoothLog = 0, lHz = 0, lRawHz = 0, lConf = 0, lLevel = 0, inMs = 0;
+    float lHeldAmp = 0, lAmpT = 0, lEarShow = -1;
+    bool lFollowing = false;
+    Primaries lPr;
+    unsigned nanResets = 0;
+    int heavyAge = 1000; // blocks since the delay lines were last cleared by recoverFromNaN()
 };
 
 Module* makeOneiro() { return new OneiroModule(); }
