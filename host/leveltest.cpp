@@ -87,7 +87,6 @@ int main(int argc, char** argv)
     Engine& e = Engine::get();
     e.start(512);
     e.mprm[MP_THREADS].store(1);
-    e.mprm[MP_QUELL_ON].store(0);
     e.mprm[MP_GLUE_ON].store(0);
     e.mprm[MP_TAP_MONITOR].store(0);
     for (int k = 1; k < M_COUNT; ++k) e.setPower(k, false);

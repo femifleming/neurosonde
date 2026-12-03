@@ -181,7 +181,7 @@ public class TapActivity extends BaseActivity {
         }
 
         boolean takesInput(int id) {
-            return id == Native.GRAINFIELD || id == Native.NEURO || id == Native.OPENPROC || id == Native.CASSETTER || id == Native.PARTIALS;
+            return id == Native.GRAINFIELD || id == Native.NEURO || id == Native.OPENPROC || id == Native.CASSETTER || id == Native.PARTIALS || id == Native.ONEIRO;
         }
 
         float left() { return Theme.px(130); }

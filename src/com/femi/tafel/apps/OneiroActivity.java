@@ -20,6 +20,7 @@ import com.femi.tafel.ui.Theme;
  * on4 oneirophone — two sine tones play in the room, the ear makes the rest (difference tones, after
  * Chechile). Play the primaries with your fingers, or ask the keys for the EAR tone and let the solver find
  * the primaries. The right panel shows what the ear should hear, against the detection threshold.
+ * Listen page: route audio in and its pitch asks for the ear tone instead of the keys.
  */
 public class OneiroActivity extends BaseActivity {
     static final int M = Native.ONEIRO;
@@ -33,7 +34,7 @@ public class OneiroActivity extends BaseActivity {
 
     @Override public int mod() { return M; }
     @Override public String title() { return "oneirophone"; }
-    @Override public String[] pages() { return new String[] { "play", "ear tones", "dream", "tone · fx" }; }
+    @Override public String[] pages() { return new String[] { "play", "listen", "ear tones", "dream", "tone · fx" }; }
 
     @Override public void build(Grid g) {
         addTabs(g, 0, 0, 14, 1);
@@ -41,9 +42,154 @@ public class OneiroActivity extends BaseActivity {
         g.add(Btn.action(this, "silence", new Runnable() { public void run() { Native.cmd(M, 2); } }), 20, 0, 4, 1);
         switch (page) {
             case 0: buildPlay(g); break;
-            case 1: buildEar(g); break;
-            case 2: buildDream(g); break;
+            case 1: buildListen(g); break;
+            case 2: buildEar(g); break;
+            case 3: buildDream(g); break;
             default: buildFx(g); break;
+        }
+    }
+
+    // ---------------------------------------------------------------- listen (the input plays the ear tone)
+    static final String[] LSTATE = { "no pitch yet", "following", "holding", "fading" };
+
+    void buildListen(Grid g) {
+        Seg ls = new Seg(this, P("listen"), "off", "follow", "+ harmonies");
+        ls.title = "listen to the input";
+        g.add(ls, 0, 1, 9, 2);
+        Seg iv = new Seg(this, P("interval"), "1:1", "8vb", "8va", "5th", "4th", "3rd", "m3", "15mb");
+        iv.title = "the ear tone sits at";
+        g.add(iv, 9, 1, 15, 2);
+        g.add(new Fader(this, P("listenglide")), 0, 3, 8, 1);
+        g.add(new Fader(this, P("listenconf")), 8, 3, 8, 1);
+        g.add(new Fader(this, P("through")), 16, 3, 8, 1);
+        Seg kt = new Seg(this, P("keytarget"), "(qdt)", "qdt", "cdt", "c3", "f1");
+        kt.title = "the input asks for (as the keys)";
+        g.add(kt, 0, 4, 8, 2);
+        Seg md = new Seg(this, P("mode"), "diff", "f1·r", "f1·½", "f2·½", "3t", "dp", "vii");
+        md.title = "mode";
+        g.add(md, 8, 4, 10, 2);
+        g.add(Btn.toggle(this, P("listenhold"), "hold pitch"), 18, 4, 3, 2);
+        // the Tap into oneirophone, one tap (the same route as → fx · oneirophone hears · the tap)
+        Btn tap = new Btn(this, "hear the tap") {
+            @Override public boolean tick() {
+                boolean r = Native.getRoute(Native.TAP, M) > 0.001f;
+                if (r != toggled) { toggled = r; return true; }
+                return false;
+            }
+        };
+        tap.check = true;
+        tap.toggled = Native.getRoute(Native.TAP, M) > 0.001f;
+        tap.onTap = new Runnable() { public void run() {
+            boolean r = Native.getRoute(Native.TAP, M) > 0.001f;
+            Native.route(Native.TAP, M, r ? 0f : 1f);
+        } };
+        g.add(tap, 21, 4, 3, 2);
+        g.add(new ListenPanel(this), 0, 6, 15, 10);
+        g.add(new EarPanel(this), 15, 6, 9, 10);
+    }
+
+    /** what the input sings, how sure the tracker is, the ear tone it asks for, the primaries, and 6 s of history */
+    class ListenPanel extends TView {
+        static final int H = 180; // ticks (~30/s)
+        final float[] hIn = new float[H], hEar = new float[H];
+        final byte[] hSt = new byte[H];
+        int hw;
+        final Paint big = Theme.text(f.ink, 30, true), mid = Theme.mono(f.ink, 14, true), t = Theme.mono(f.ink, 12, true), d = Theme.mono(f.dim, 11, false);
+        ListenPanel(Context c) { super(c); }
+
+        @Override public boolean tick() {
+            int s = (int) st[123];
+            hIn[hw] = st[120] > 0 && s > 0 ? st[121] : 0;
+            hEar[hw] = st[120] > 0 && s > 0 && st[127] > 0.002f ? st[124] : 0;
+            hSt[hw] = (byte) s;
+            hw = (hw + 1) % H;
+            return true;
+        }
+
+        boolean routed() {
+            for (int s = 0; s < 15; s++) if (s != M && Native.getRoute(s, M) > 0.001f) return true;
+            return false;
+        }
+
+        void bar(Canvas c, float x, float y, float w, float h, float v, int color) {
+            pFill.setColor(f.rule15);
+            c.drawRect(x, y, x + w, y + h, pFill);
+            pFill.setColor(color);
+            c.drawRect(x, y, x + w * Math.max(0f, Math.min(1f, v)), y + h, pFill);
+        }
+
+        float yOf(float hz, float top, float bot) {
+            double lo = Math.log(55), hi = Math.log(2200);
+            float u = (float) ((Math.log(Math.max(55f, Math.min(2200f, hz))) - lo) / (hi - lo));
+            return bot - u * (bot - top);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            zone(c, 0, 0, w, h, false);
+            float pad = Theme.px(8), colW = (w - 3 * pad) / 2;
+            boolean on = st[120] > 0;
+            int state = (int) st[123];
+            float in = st[121], conf = st[122], ear = st[124], thr = Param.of(M, "listenconf").get();
+            // --- the input
+            float x = pad, y = pad + Theme.px(12);
+            c.drawText("the input", x, y, d);
+            String nn = on && in > 0 ? noteName(in) : "-";
+            c.drawText(nn, x, y + Theme.px(34), big);
+            c.drawText(on && in > 0 ? String.format(java.util.Locale.US, "%.1f hz", in) : (on ? "listening" : "listen is off"), x, y + Theme.px(54), mid);
+            c.drawText(on ? LSTATE[Math.max(0, Math.min(3, state))] : "pick follow above", x, y + Theme.px(72), t);
+            float by = y + Theme.px(86), bh = Theme.px(12);
+            c.drawText(String.format(java.util.Locale.US, "confidence %.2f", conf), x, by, d);
+            bar(c, x, by + Theme.px(4), colW, bh, conf, conf >= thr ? accent : f.rule35);
+            pFill.setColor(Theme.WARN);
+            float tx = x + colW * Math.max(0f, Math.min(1f, thr));
+            c.drawRect(tx - 1, by + Theme.px(1), tx + 1, by + bh + Theme.px(7), pFill);
+            c.drawText("level", x, by + Theme.px(32), d);
+            bar(c, x, by + Theme.px(36), colW, bh, st[125], Theme.alpha(f.ink, 0.6f));
+            // --- the ear tone it asks for, and the primaries the solver found
+            x = 2 * pad + colW;
+            c.drawText("the ear is asked for", x, y, d);
+            boolean earOn = on && ear > 0 && state > 0;
+            c.drawText(earOn ? noteName(ear) : "-", x, y + Theme.px(34), big);
+            int kt = (int) Param.of(M, "keytarget").get();
+            String tn = TARGETS[kt <= 0 ? 1 : Math.min(4, kt)];
+            c.drawText(earOn ? String.format(java.util.Locale.US, "%.1f hz · %s", ear, tn) : tn, x, y + Theme.px(54), mid);
+            int np = (int) st[130];
+            float py = y + Theme.px(72);
+            if (earOn && np > 0) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < np && i < 4; i++) sb.append(i > 0 ? "  " : "").append("f").append(i + 1).append(" ").append(Math.round(st[131 + i]));
+                if (np > 4) sb.append("  +").append(np - 4);
+                c.drawText(fit(sb.toString(), t, colW), x, py, t);
+                if (st[143] < 0.5f) c.drawText(fit("those primaries can't be made (out of order)", d, colW), x, py + Theme.px(16), d);
+            }
+            if (!on) c.drawText(fit("the input's pitch becomes the ear tone", d, colW), x, py + Theme.px(16), d);
+            else if (!routed()) c.drawText(fit("nothing routed in: hear the tap, or → fx", d, colW), x, py + Theme.px(16), d);
+            else if (st[125] < 0.01f) c.drawText(fit("routed in, but silent", d, colW), x, py + Theme.px(16), d);
+            // --- history: input pitch (ink) and the ear tone (accent), log hz, 6 s
+            float top = by + Theme.px(60), bot = h - pad, L = pad + Theme.px(34), R = w - pad;
+            if (bot - top < Theme.px(30)) return;
+            pFill.setColor(f.rule15);
+            for (float hz = 110; hz <= 1760; hz *= 2) {
+                float ly = yOf(hz, top, bot);
+                c.drawRect(L, ly, R, ly + 1, pFill);
+                c.drawText(Math.round(hz) + "", pad, ly + Theme.px(4), d);
+            }
+            float cw = (R - L) / H, sz = Math.max(Theme.px(2), cw);
+            for (int k = 0; k < H; k++) {
+                int i = (hw + k) % H;
+                float cx = L + k * cw;
+                if (hEar[i] > 0) {
+                    pFill.setColor(accent);
+                    float ey = yOf(hEar[i], top, bot);
+                    c.drawRect(cx, ey - sz * 0.5f, cx + sz, ey + sz * 0.5f, pFill);
+                }
+                if (hIn[i] > 0) {
+                    pFill.setColor(hSt[i] == 1 ? f.ink : Theme.alpha(f.ink, 0.35f));
+                    float iy = yOf(hIn[i], top, bot);
+                    c.drawRect(cx, iy - sz * 0.5f, cx + sz, iy + sz * 0.5f, pFill);
+                }
+            }
         }
     }
 
@@ -292,7 +438,17 @@ public class OneiroActivity extends BaseActivity {
     }
 
     @Override public String[] help() {
-        if (page == 2) return new String[] {
+        if (page == 1) return new String[] {
+            "listen — follow: the input's pitch becomes the ear tone (the solver picks the primaries, as for a key)",
+            "  + harmonies: two more ear tones, a fifth and an octave above",
+            "hear the tap — routes the tap in (any app can be routed in: → fx, oneirophone hears)",
+            "the ear tone sits at — unison, octaves, fifth, fourth, thirds against the input's pitch",
+            "listen glide — how fast the ear tone follows · confidence — below it the pitch isn't trusted",
+            "hold pitch — when the input stops (or turns to noise) keep sounding the last pitch; off: fade",
+            "input through — how much of the input you also hear (0 = only the ear tones it plays)",
+            "it breathes with the input's loudness · the keys and the pad still play on top",
+        };
+        if (page == 3) return new String[] {
             "the night — a compressed night of sleep (hypnogram); drag to jump to a stage",
             "dream — how much the night moves the sound: theta wanders the ear tone, alpha trembles,",
             "  beta drifts, delta ebbs the upper primaries",
@@ -308,6 +464,7 @@ public class OneiroActivity extends BaseActivity {
             "keys glide — slide along the keys and the ear tone glides",
             "right panel — the tones your ear should make; filled bars are above the detection threshold",
             "hold drone — keeps one voice sounding with the settings of the ear tones page",
+            "listen page — let a voice, the tap or another app play the ear tone",
             "best on headphones or loud speakers",
         };
     }
