@@ -1,6 +1,6 @@
 #!/bin/bash
 # On-device test of one screen. Several builders share ONE tablet, so everything runs under a lock.
-#   tests/device.sh <apk> <ActivityClass e.g. apps.GrainfieldActivity> <seconds> <shot.png> [input-script]
+#   tests/device.sh <apk> <ActivityClass e.g. apps.GrainActivity> <seconds> <shot.png> [input-script]
 # input-script: lines of `adb shell input ...` arguments run after launch, e.g.
 #   tap 400 300            swipe 100 400 900 400 800        sleep 2        text hello
 # Coordinates are LANDSCAPE screen pixels (1280x800); they're mapped to the panel automatically.

@@ -19,10 +19,11 @@ public class HomeActivity extends BaseActivity {
     static final Object[][] APPS = {
         // id, name, what, activity class
         { Native.PARTIALS, "Partials", "draw a sound's harmonics", "com.femi.tafel.apps.PartialsActivity" },
-        { Native.GRAINFIELD, "Grainfield", "fingers are grain clouds", "com.femi.tafel.apps.GrainfieldActivity" },
+        { Native.GRAINFIELD, "Grainfield", "grain clouds and drawn paths over a sound", "com.femi.tafel.apps.GrainActivity" },
         { Native.TANTRI, "Tantri", "sitar · tabla · tanpura", "com.femi.tafel.apps.TantriActivity" },
         { Native.ONEIRO, "Oneirophone", "the ear plays the third tone", "com.femi.tafel.apps.OneiroActivity" },
-        { Native.SONDU, "SoundGrain", "draw paths over a sound", "com.femi.tafel.apps.SoundgrainActivity" },
+        // no tile of its own: soundgrain is grainfield's second engine (the paths), 5th field = the app it belongs to
+        { Native.SONDU, "Grainfield paths", "drawn paths (in grainfield)", null, Native.GRAINFIELD },
         { Native.OPENPROC, "openprocess", "loops you throw around", "com.femi.tafel.apps.OpenprocActivity" },
         { Native.CASSETTER, "Cassetter", "16 tapes, grains, reels", "com.femi.tafel.apps.CassetterActivity" },
         { Native.NEURO, "Neurosonde", "a map of timbres to roam", "com.femi.tafel.apps.NeuroActivity" },
@@ -30,6 +31,16 @@ public class HomeActivity extends BaseActivity {
         { Native.KIT, "faltung kt1", "microhouse drum machine", "com.femi.tafel.apps.KitActivity" },
         { Native.SPREEK, "Spreekbuis", "a voice you play", "com.femi.tafel.apps.SpreekActivity" },
     };
+
+    /** the engines a tile powers: its own module + any that belong to it (grainfield = clouds 2 + paths 5) */
+    public static int[] engines(int id) {
+        int n = 1;
+        for (Object[] a : APPS) if (a.length > 4 && (Integer) a[4] == id) n++;
+        int[] e = new int[n];
+        e[0] = id;
+        for (Object[] a : APPS) if (a.length > 4 && (Integer) a[4] == id) e[--n] = (Integer) a[0];
+        return e;
+    }
 
     /** lowercase app name for a module id */
     public static String nameOf(int id) {
@@ -54,7 +65,11 @@ public class HomeActivity extends BaseActivity {
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); TestHooks.handle(this, i); }
 
     @Override public void build(Grid g) {
-        for (int i = 0; i < APPS.length; i++) g.add(new Tile(this, APPS[i], i), (i % 5) * 3 + (i % 5 > 0 ? 0 : 0), 1 + (i / 5) * 5, 3, 5);
+        for (int i = 0, k = 0; i < APPS.length; i++) {
+            if (APPS[i][3] == null) continue; // an engine inside another app
+            g.add(new Tile(this, APPS[i], k), (k % 5) * 3, 1 + (k / 5) * 5, 3, 5);
+            k++;
+        }
         TView head = new TView(this) {
             @Override protected void onDraw(Canvas c) { leftText(c, "tap a strip to play · long-press a lit one to stop it", 0, getHeight() / 2f, pLabel); }
         };
@@ -110,19 +125,21 @@ public class HomeActivity extends BaseActivity {
     /** an app: a folded strip in the app's own colour field, its code + name on it (snd sleeves) */
     class Tile extends TView {
         final int id, idx;
+        final int[] eng;
         final String name, what, cls;
         final Theme.Field af;
         boolean down, longDone;
         float lvl;
         final android.graphics.Paint tn, tc, tw;
         final Runnable longPress = new Runnable() { public void run() {
-            if (down && Native.isOn(id)) { Native.power(id, false); longDone = true; toast(name + " stopped"); invalidate(); }
+            if (down && anyOn()) { for (int e : eng) if (Native.exists(e)) Native.power(e, false); longDone = true; toast(name + " stopped"); invalidate(); }
         } };
 
         Tile(Context c, Object[] a, int idx) {
             super(c);
             this.idx = idx;
             id = (Integer) a[0]; name = lc((String) a[1]); what = lc((String) a[2]); cls = (String) a[3];
+            eng = engines(id);
             af = Theme.FIELD[id];
             tn = Theme.text(af.ink, 17, true);
             tc = Theme.mono(af.dim, 12, false);
@@ -131,9 +148,11 @@ public class HomeActivity extends BaseActivity {
 
         @Override public boolean tick() { return true; }
 
+        boolean anyOn() { for (int e : eng) if (Native.exists(e) && Native.isOn(e)) return true; return false; }
+
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
-            boolean exists = Native.exists(id), on = exists && Native.isOn(id);
+            boolean exists = Native.exists(id), on = anyOn();
             float top = Theme.px(6), bot = h - Theme.px(30), sk = 0.22f;
             // the fold: a darker under-strip offset down-left, then the face
             float o = Theme.px(10);
@@ -149,7 +168,9 @@ public class HomeActivity extends BaseActivity {
             c.drawText(fit(name, tn, room), fx, top + Theme.px(48), tn);
             if (on) {
                 float[] ms = HomeActivity.this.bar.ms;
-                lvl = Math.max(ms[Native.MS_MOD_PEAK + id], lvl * 0.8f);
+                float pk = 0;
+                for (int e : eng) if (Native.isOn(e)) pk = Math.max(pk, ms[Native.MS_MOD_PEAK + e]);
+                lvl = Math.max(pk, lvl * 0.8f);
                 float bw = (w - fx - Theme.px(30)) * Math.min(1, lvl);
                 if (bw > 1) skewFill(c, fx, bot - Theme.px(20), fx + bw, bot - Theme.px(12), 0.55f, af.ink);
             }

@@ -197,9 +197,11 @@ public abstract class BaseActivity extends Activity {
     }
 
     protected View fxView;
+    /** whose effects rack "→ fx" opens (a screen with two engines picks the one in front) */
+    protected int fxMod() { return mod(); }
     void toggleFx() {
         if (fxView != null) { content.removeView(fxView); widgets.remove(fxView); fxView = null; return; }
-        fxView = new FxPanel(this, mod(), new Runnable() { public void run() { toggleFx(); } });
+        fxView = new FxPanel(this, fxMod(), new Runnable() { public void run() { toggleFx(); } });
         content.addView(fxView);
         widgets.add((TView) fxView);
     }

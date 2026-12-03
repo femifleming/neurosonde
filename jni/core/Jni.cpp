@@ -132,7 +132,7 @@ FN(void, tapTarget)(JNIEnv*, jclass, jint frames) { Engine::get().tapTarget.stor
 FN(jboolean, tapGrab)(JNIEnv*, jclass, jint mod, jint slot, jfloat seconds)
 {
     Engine& e = Engine::get();
-    return e.postSample(mod, slot, e.grabTap(seconds)) ? JNI_TRUE : JNI_FALSE;
+    return e.postSampleShared(mod, slot, e.grabTap(seconds)) ? JNI_TRUE : JNI_FALSE; // (mod may name two: Engine::shareCode)
 }
 
 // write the last N seconds of the Tap to a 16-bit WAV
@@ -221,7 +221,7 @@ FN(jboolean, sampleFinish)(JNIEnv*, jclass, jlong h, jint mod, jint slot)
     s->sr = 44100.0f;
     if (s->frames < 16) { delete s; return JNI_FALSE; }
     s->buildPeaks();
-    return Engine::get().postSample(mod, slot, s) ? JNI_TRUE : JNI_FALSE;
+    return Engine::get().postSampleShared(mod, slot, s) ? JNI_TRUE : JNI_FALSE;
 }
 
 FN(void, sampleDiscard)(JNIEnv*, jclass, jlong h)

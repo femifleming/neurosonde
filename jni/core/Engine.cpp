@@ -222,6 +222,31 @@ bool Engine::postSample(int module, int slot, SampleBuf* s)
     return false;
 }
 
+bool Engine::postSampleShared(int code, int slot, SampleBuf* s)
+{
+    if (!s) return false;
+    const int a = code & 0xff, b = ((code >> 8) & 0xff) - 1;
+    if (b < 0 || b == a || b >= kMaxModules) return postSample(a, slot, s);
+    constexpr int kCap = 44100 * 30;
+    if (s->frames > kCap)
+    {
+        s->L.resize(kCap);
+        s->R.resize(kCap);
+        s->frames = kCap;
+        for (int i = 0; i < 256; ++i) // fade out at the cut
+        {
+            const float g = (float)i / 256.0f;
+            s->L[kCap - 1 - i] *= g;
+            s->R[kCap - 1 - i] *= g;
+        }
+        s->buildPeaks();
+    }
+    SampleBuf* c = new SampleBuf(*s);
+    const bool okA = postSample(a, slot, s);
+    const bool okB = postSample(b, slot, c);
+    return okA && okB;
+}
+
 SampleBuf* Engine::grabTap(float seconds)
 {
     const int n = clampi((int)(seconds * 44100.0f), 64, kHist - 1);
@@ -531,12 +556,14 @@ void Engine::guard(float load)
         hardCount = 0;
         int worst = -1;
         float wc = 0;
-        const int focus = focusMod.load();
+        // the screen's app (a shareCode names two: grainfield's clouds + paths are both on screen)
+        const int fc = focusMod.load();
+        const int focus = fc < 0 ? -1 : (fc & 0xff), focus2 = fc < 0 ? -1 : ((fc >> 8) & 0xff) - 1;
         // never neurosonde or obliqsound while another app could go instead (their priority, see quality())
         for (int pass = 0; pass < 2 && worst < 0; ++pass)
             for (int s = 1; s < kMaxModules; ++s)
-                if (mods[s] && on[s].load() && s != focus && (pass == 1 || (s != M_NEURO && s != M_OBLIQ)) && cost[s] > wc) { wc = cost[s]; worst = s; }
-        if (worst < 0 && focus > 0 && on[focus].load()) worst = focus;
+                if (mods[s] && on[s].load() && s != focus && s != focus2 && (pass == 1 || (s != M_NEURO && s != M_OBLIQ)) && cost[s] > wc) { wc = cost[s]; worst = s; }
+        if (worst < 0 && focus > 0 && focus < kMaxModules && on[focus].load()) worst = focus;
         if (worst > 0)
         {
             on[worst].store(false);

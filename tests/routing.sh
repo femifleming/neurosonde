@@ -42,7 +42,8 @@ run "oneirophone -> neurosonde"               "4,9"     "$NOTAP;4:9:1;4:15:0"   
 run "chain partials>grainfield>openproc>neuro" "1,2,7,9" "$NOTAP;1:2:1;1:15:0;2:7:1;2:15:0;7:9:1;7:15:0" "1:60,1:67" "" 2\>0 7\>0 9\>0 master\>0
 run "feedback loop openproc<->grainfield"     "1,2,7"   "$NOTAP;1:7:1;7:2:1;2:7:0.9"               "1:60"      "" 7\>0 2\>0 master\>0 master\<=1
 run "spreekbuis -> grainfield"                  "14,2"    "$NOTAP;14:2:1"                            "14:60"     "" 14\>0 2\>0 master\>0
-run "tap radio -> grainfield + neurosonde"      "2,9"     "0:2:1;0:9:1"                              ""          "-n com.femi.tafel/.TapActivity --es play http://ice1.somafm.com/groovesalad-128-mp3" 2\>0 9\>0 master\>0
+run "tap radio -> grainfield clouds + paths"     "2,5"     "0:2:1"                                    ""          "-n com.femi.tafel/.TapActivity --es play http://ice1.somafm.com/groovesalad-128-mp3" 2\>0 5\>0 master\>0
+run "tap radio -> grainfield + neurosonde"      "2,9"    "0:2:1;0:9:1"                              ""          "-n com.femi.tafel/.TapActivity --es play http://ice1.somafm.com/groovesalad-128-mp3" 2\>0 9\>0 master\>0
 run "insert really removes the dry"             "1,7"     "$NOTAP;1:7:0;1:15:0"                      "1:60"      "" 7=0
 adb shell am start -n $H --ez alloff true >/dev/null
 echo "routing: $pass passed, $fail failed"

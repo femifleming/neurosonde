@@ -468,7 +468,8 @@ private:
 
         // overload guard (1 = full .. 0.5): fewer grains, fewer freeze layers, the reverb fades away.
         // Everything sheds by letting sounds finish (grains end, layers release), so nothing is cut off.
-        const float q = clampf(EngineApi::quality(), 0.5f, 1.0f);
+        // (2026-12-03, the user: the granular app gets the CPU, never sheds; it isn't played next to neurosonde)
+        const float q = 1.0f;
         const float k = (q - 0.5f) * 2.0f; // 1 .. 0
         limitScale = 0.35f + 0.65f * k;
         fzAllowed = q >= 0.99f ? kFzVoices : q >= 0.74f ? 3 : 2;
