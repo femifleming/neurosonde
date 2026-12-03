@@ -59,6 +59,12 @@ and a JDK 17. The signing key is `debug.keystore` (gitignored, keep it: updates 
 
 ## Install
 
+A new Kindle, once: Settings → Device Options → tap Serial Number 7 times → Developer Options → Enable ADB on;
+plug it in and accept "Allow USB debugging" (tick Always allow). Then `dist/install-all.sh` (every connected Kindle,
+starts the app). `adb devices` should list it as `device` (`unauthorized` = accept the prompt on the tablet).
+Keep the screen on while plugged in: `adb -s <serial> shell settings put global stay_on_while_plugged_in 7`.
+It shows in the conductor as `tafel-<last 3 of its serial>`. Tablets so far: HKM, FSK, JJN (GJJ is the UNIQLO kiosk: not Tafel).
+
 ```
 adb devices                                 # tablets show as 00D2070834560xxx
 adb -s <serial> install -r build/tafel.apk
