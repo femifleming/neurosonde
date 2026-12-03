@@ -177,7 +177,8 @@ int main (int argc, char** argv)
         std::printf ("leading the dream (no input, host playing)\n");
         auto dreamDist = [&] (float lead, double& dist, double& nodeMatch)
         {
-            Instance d (brain); d.prepare (kSr, B); d.setNotes (notes);
+            auto dp = std::make_unique<Instance> (brain); auto& d = *dp;   // (on the heap: an instance is ~380 KB, and MSVC gives each of main's scopes its own room in one frame, past Windows' 1 MB stack)
+            d.prepare (kSr, B); d.setNotes (notes);
             d.params.layer[0] = { true, 0, 1, 0, 0.3f }; d.params.lucid = 0.0f; d.params.learn = false; d.params.slowLead = lead; d.params.temperature = 0.4f;
             int64_t p = 0; std::vector<float> zero (B, 0.0f);
             std::vector<std::array<double, kZ>> sumz (64); std::vector<int> cnt (64, 0);
@@ -214,7 +215,7 @@ int main (int argc, char** argv)
     // ---- 4. host sync --------------------------------------------------------------------------------------------------
     std::printf ("host sync\n");
     {
-        Instance h (brain); h.prepare (kSr, B); h.setNotes (notes); h.params.layer[0] = { true, 0, 1, 0, 0.3f };
+        auto hp = std::make_unique<Instance> (brain); auto& h = *hp; h.prepare (kSr, B); h.setNotes (notes); h.params.layer[0] = { true, 0, 1, 0, 0.3f };
         const double bpm = 137, ppq0 = 3.25; int64_t p = 0; double worst = 0; bool allSynced = true; int jumps = 0; int64_t lastBeat = -1; int64_t firstBad = -1;
         Piece pp (3); std::vector<float> in (B);
         for (int64_t k = 0; k < (int64_t) (20 * kSr / B); ++k)
@@ -263,7 +264,7 @@ int main (int argc, char** argv)
         std::printf ("the ecology: %.0f minutes with no input\n", ecoMinutes);
         auto eb = std::make_shared<Brain> (testDir ("ns_eco_test"));
         eb->settings.intensive = true;
-        Instance e (eb); e.prepare (kSr, B); e.setNotes (notes);
+        auto ep = std::make_unique<Instance> (eb); auto& e = *ep; e.prepare (kSr, B); e.setNotes (notes);
         e.params.layer[0] = { true, 0, 1, 0, 0.3f };      // harmonic
         e.params.layer[1] = { true, 3, 0.8f, 0, 0.3f };   // grains: Hopfield recall of remembered moments
         e.params.layer[2] = { true, 11, 0.7f, 0, 0.3f };  // modal: waits for strikes

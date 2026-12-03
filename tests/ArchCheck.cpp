@@ -67,7 +67,7 @@ static void switchingWhilePlaying()
     const std::string dir = testDir ("ns_arch_switch");
     auto brain = std::make_shared<Brain> (dir);   // with its trainer thread, as in the plug-in
     brain->settings.intensive = false;
-    brain->debugSwitchDelayMs = 600;              // each switch holds its locks 600 ms longer: an audio thread waiting on it would show
+    brain->debugSwitchDelayMs = 1200;              // each switch holds its locks 1200 ms longer: an audio thread waiting on it would show
     struct Player
     {
         std::unique_ptr<Instance> inst; std::thread th; std::atomic<bool> stop { false };
@@ -110,21 +110,23 @@ static void switchingWhilePlaying()
     Player extra;   // an instance made and destroyed in the middle of it
     for (int k = 0; k < (int) std::size (cycle); ++k)
     {
-        // the switch on its own thread; in the middle of its 600 ms hold (every lock it takes held), count each
+        // the switch on its own thread; in the middle of its 1200 ms hold (every lock it takes held), count each
         // instance's blocks: an audio thread that waited for the switch would play none
         const Arch before = brain->architecture();   // (a real switch is a change from the size the brain has now)
         const auto t0 = std::chrono::steady_clock::now();
         std::atomic<bool> done { false }; double ms = 0;
         std::thread sw ([&] { if (brain->setArchitecture (cycle[k])) ++switched; ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count(); done = true; });
-        std::this_thread::sleep_for (std::chrono::milliseconds (200));
+        // (wait for the hold itself to begin, then count over 300 ms and ask whether the hold was still running: a fixed
+        //  sleep from the start overslept on a loaded CI machine and measured after the hold had ended)
+        for (int w = 0; w < 400 && ! brain->debugInSwitchHold.load() && ! done.load(); ++w) std::this_thread::sleep_for (std::chrono::milliseconds (5));
         long c0[3]; for (int q = 0; q < 3; ++q) c0[q] = players[(size_t) q].blocks.load();
         std::this_thread::sleep_for (std::chrono::milliseconds (300));
         long played = 1L << 30; for (int q = 0; q < 3; ++q) played = std::min (played, players[(size_t) q].blocks.load() - c0[q]);
-        const bool inside = ! done.load();
+        const bool inside = brain->debugInSwitchHold.load();
         sw.join();
         if (cycle[k] != before) { ++realSwitches; holdsChecked += inside ? 1 : 0; minPlayedInHold = std::min (minPlayedInHold, inside ? played : minPlayedInHold); }
         maxSwitchMs = std::max (maxSwitchMs, ms);
-        std::printf ("       -> %-6s %5.0f ms (waited %3.0f ms for the model, switched in %4.0f ms incl. the 600 ms hold); during the hold each instance played >= %ld blocks\n", archName (cycle[k]), ms,
+        std::printf ("       -> %-6s %5.0f ms (waited %3.0f ms for the model, switched in %4.0f ms incl. the 1200 ms hold); during the hold each instance played >= %ld blocks\n", archName (cycle[k]), ms,
                      (double) brain->lastSwitchWaitMs.load(), (double) brain->lastSwitchMs.load(), played);
         if (k == 4) start (extra, 7);
         if (k == 9) { extra.stop = true; extra.th.join(); extra.inst.reset(); }

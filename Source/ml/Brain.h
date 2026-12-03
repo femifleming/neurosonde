@@ -274,6 +274,7 @@ public:
     }
     /** tests only: hold the switch this long (with every lock it takes held), to show the audio never waits for it */
     std::atomic<int> debugSwitchDelayMs { 0 };
+    std::atomic<bool> debugInSwitchHold { false };   // (tests only: true while that hold runs, so a test measures inside it)
     /** the last switch: how long it waited for the model, and how long it took in all (save, make, load) */
     std::atomic<float> lastSwitchWaitMs { 0 }, lastSwitchMs { 0 };
 
@@ -1496,7 +1497,7 @@ private:
         stats.resetLearning();
         const bool loaded = load (dir + "/" + brainFileName (a));
         if (! loaded) syncLocked();         // a new brain: on disk at once, so another process switching too starts from it
-        if (const int d = debugSwitchDelayMs.load()) std::this_thread::sleep_for (std::chrono::milliseconds (d));
+        if (const int d = debugSwitchDelayMs.load()) { debugInSwitchHold = true; std::this_thread::sleep_for (std::chrono::milliseconds (d)); debugInSwitchHold = false; }
         publishNow = true;
         lastSwitchWaitMs = std::chrono::duration<float, std::milli> (t1 - t0).count();
         lastSwitchMs = std::chrono::duration<float, std::milli> (std::chrono::steady_clock::now() - t0).count();
