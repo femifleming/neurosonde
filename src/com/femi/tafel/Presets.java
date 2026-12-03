@@ -55,6 +55,28 @@ public final class Presets {
         } catch (Exception e) { return false; }
     }
 
+    /** save a preset object made elsewhere (a screen that keeps more than one module's params in one preset) */
+    public static boolean save(int mod, String name, JSONObject o) {
+        try {
+            o.put("name", name);
+            FileOutputStream f = new FileOutputStream(new File(dir(mod), safe(name) + ".json"));
+            f.write(o.toString(1).getBytes("UTF-8"));
+            f.close();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /** a preset's JSON (null if it can't be read) */
+    public static JSONObject readFactory(int mod, String name) {
+        try { return new JSONObject(read(TafelApp.app.getAssets().open("presets/" + mod + "/" + name + ".json"))); }
+        catch (Exception e) { return null; }
+    }
+
+    public static JSONObject readUser(int mod, String name) {
+        try { return new JSONObject(read(new FileInputStream(new File(dir(mod), safe(name) + ".json")))); }
+        catch (Exception e) { return null; }
+    }
+
     public static boolean delete(int mod, String name) { return new File(dir(mod), safe(name) + ".json").delete(); }
 
     public static String[] factory(int mod) {

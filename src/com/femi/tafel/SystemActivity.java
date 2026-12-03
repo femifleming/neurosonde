@@ -124,7 +124,7 @@ public class SystemActivity extends BaseActivity {
                 float v = ms[Native.MS_MOD_CPU + id];
                 pFill.setColor(Theme.FIELD[id].ground);
                 c.drawRect(0, y - Theme.px(9), Theme.px(10), y + Theme.px(5), pFill);
-                c.drawText(fit(((String) a[1]).toLowerCase(Locale.US), lab, w * 0.38f), Theme.px(18), y + Theme.px(3), lab);
+                c.drawText(fit(HomeActivity.nameOf(id), lab, w * 0.38f), Theme.px(18), y + Theme.px(3), lab);
                 float l = w * 0.42f, r = w - Theme.px(56);
                 pFill.setColor(f.rule35);
                 c.drawRect(l, y - 0.5f, r, y + 0.5f, pFill);

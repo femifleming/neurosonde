@@ -17,26 +17,36 @@ import android.content.Context;
  */
 public class HomeActivity extends BaseActivity {
     static final Object[][] APPS = {
-        // id, name, what, activity class
+        // id, name, what, activity class [, modules it also runs (int[]), its own module's name]
+        // (a row with no activity is a module that belongs to another app's tile: patch bay / fx / system still list it)
         { Native.PARTIALS, "Partials", "draw a sound's harmonics", "com.femi.tafel.apps.PartialsActivity" },
         { Native.GRAINFIELD, "Grainfield", "fingers are grain clouds", "com.femi.tafel.apps.GrainfieldActivity" },
         { Native.TANTRI, "Tantri", "sitar · tabla · tanpura", "com.femi.tafel.apps.TantriActivity" },
         { Native.ONEIRO, "Oneirophone", "the ear plays the third tone", "com.femi.tafel.apps.OneiroActivity" },
         { Native.SONDU, "SoundGrain", "draw paths over a sound", "com.femi.tafel.apps.SoundgrainActivity" },
         { Native.OPENPROC, "openprocess", "loops you throw around", "com.femi.tafel.apps.OpenprocActivity" },
-        { Native.CASSETTER, "Cassetter", "16 tapes, grains, reels", "com.femi.tafel.apps.CassetterActivity" },
+        { Native.CASSETTER, "Cassetter", "the tapes of kt1 · Cassetter", null },
         { Native.NEURO, "Neurosonde", "a map of timbres to roam", "com.femi.tafel.apps.NeuroActivity" },
         { Native.OBLIQ, "ObliqSound", "synth with a pin matrix", "com.femi.tafel.apps.ObliqActivity" },
-        { Native.KIT, "faltung kt1", "microhouse drum machine", "com.femi.tafel.apps.KitActivity" },
+        { Native.KIT, "kt1 · Cassetter", "drum machine onto 16 tapes", "com.femi.tafel.apps.KitCassetterActivity", new int[] { Native.CASSETTER }, "kt1" },
         { Native.SPREEK, "Spreekbuis", "a voice you play", "com.femi.tafel.apps.SpreekActivity" },
     };
 
-    /** lowercase app name for a module id */
+    /** lowercase name of a module id (an app's own module may have a shorter name than its tile: kt1) */
     public static String nameOf(int id) {
         if (id == Native.TAP) return "the tap";
         if (id == Native.MASTER) return "master";
-        for (Object[] a : APPS) if ((Integer) a[0] == id) return ((String) a[1]).toLowerCase(java.util.Locale.US);
+        for (Object[] a : APPS) if ((Integer) a[0] == id) return ((String) (a.length > 5 ? a[5] : a[1])).toLowerCase(java.util.Locale.US);
         return "app " + id;
+    }
+
+    /** the modules a tile runs: its own + any it plays together with */
+    static int[] modsOf(Object[] a) {
+        int[] more = a.length > 4 && a[4] != null ? (int[]) a[4] : new int[0];
+        int[] r = new int[more.length + 1];
+        r[0] = (Integer) a[0];
+        System.arraycopy(more, 0, r, 1, more.length);
+        return r;
     }
 
     @Override public int mod() { return Native.MASTER; }
@@ -54,7 +64,12 @@ public class HomeActivity extends BaseActivity {
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); TestHooks.handle(this, i); }
 
     @Override public void build(Grid g) {
-        for (int i = 0; i < APPS.length; i++) g.add(new Tile(this, APPS[i], i), (i % 5) * 3 + (i % 5 > 0 ? 0 : 0), 1 + (i / 5) * 5, 3, 5);
+        int k = 0;
+        for (Object[] a : APPS) {
+            if (a[3] == null) continue; // part of another app's tile
+            g.add(new Tile(this, a, k), (k % 5) * 3, 1 + (k / 5) * 5, 3, 5);
+            k++;
+        }
         TView head = new TView(this) {
             @Override protected void onDraw(Canvas c) { leftText(c, "tap a strip to play · long-press a lit one to stop it", 0, getHeight() / 2f, pLabel); }
         };
@@ -110,19 +125,25 @@ public class HomeActivity extends BaseActivity {
     /** an app: a folded strip in the app's own colour field, its code + name on it (snd sleeves) */
     class Tile extends TView {
         final int id, idx;
+        final int[] mods; // every module this tile runs (kt1 · cassetter: two)
         final String name, what, cls;
         final Theme.Field af;
         boolean down, longDone;
         float lvl;
         final android.graphics.Paint tn, tc, tw;
         final Runnable longPress = new Runnable() { public void run() {
-            if (down && Native.isOn(id)) { Native.power(id, false); longDone = true; toast(name + " stopped"); invalidate(); }
+            if (down && anyOn()) {
+                for (int m : mods) if (Native.exists(m)) Native.power(m, false);
+                longDone = true; toast(name + " stopped"); invalidate();
+            }
         } };
+        boolean anyOn() { for (int m : mods) if (Native.exists(m) && Native.isOn(m)) return true; return false; }
 
         Tile(Context c, Object[] a, int idx) {
             super(c);
             this.idx = idx;
             id = (Integer) a[0]; name = lc((String) a[1]); what = lc((String) a[2]); cls = (String) a[3];
+            mods = modsOf(a);
             af = Theme.FIELD[id];
             tn = Theme.text(af.ink, 17, true);
             tc = Theme.mono(af.dim, 12, false);
@@ -133,7 +154,7 @@ public class HomeActivity extends BaseActivity {
 
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
-            boolean exists = Native.exists(id), on = exists && Native.isOn(id);
+            boolean exists = Native.exists(id), on = exists && anyOn();
             float top = Theme.px(6), bot = h - Theme.px(30), sk = 0.22f;
             // the fold: a darker under-strip offset down-left, then the face
             float o = Theme.px(10);
@@ -149,7 +170,9 @@ public class HomeActivity extends BaseActivity {
             c.drawText(fit(name, tn, room), fx, top + Theme.px(48), tn);
             if (on) {
                 float[] ms = HomeActivity.this.bar.ms;
-                lvl = Math.max(ms[Native.MS_MOD_PEAK + id], lvl * 0.8f);
+                float pk = 0;
+                for (int m : mods) pk = Math.max(pk, ms[Native.MS_MOD_PEAK + m]);
+                lvl = Math.max(pk, lvl * 0.8f);
                 float bw = (w - fx - Theme.px(30)) * Math.min(1, lvl);
                 if (bw > 1) skewFill(c, fx, bot - Theme.px(20), fx + bw, bot - Theme.px(12), 0.55f, af.ink);
             }

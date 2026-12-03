@@ -211,23 +211,41 @@ public abstract class BaseActivity extends Activity {
     }
 
     // ---------------------------------------------------------------- presets
+    // A screen that plays two modules as one app (kt1 · cassetter) keeps both in one preset: override these three.
+    // Its presets live with mod()'s (Tafel/Presets/<mod>), so older one-module presets of mod() still load.
+    /** the preset of the current sound (default: mod()'s params) */
+    protected org.json.JSONObject presetCapture() { return Presets.capture(mod()); }
+    /** load a preset (default: mod()'s params; unknown names ignored) */
+    protected void presetApply(org.json.JSONObject o) { Presets.apply(mod(), o); }
+    /** Init: every default */
+    protected void presetInit() { Presets.init(mod()); }
+    /** a second module whose factory presets the menu also lists (applied to that module only), or -1 */
+    protected int presetPartner() { return -1; }
+
     void presetMenu() {
-        final int m = mod();
-        final String[] fac = Presets.factory(m), usr = Presets.user(m);
+        final int m = mod(), pm = presetPartner();
+        final String[] fac = Presets.factory(m), usr = Presets.user(m), pfac = pm > 0 ? Presets.factory(pm) : new String[0];
         final ArrayList<String> items = new ArrayList<String>();
         items.add("＋ Save current as…");
         items.add("↺ Init (all defaults)");
         for (String s : usr) items.add("★ " + s);
         for (String s : fac) items.add(s);
+        for (String s : pfac) items.add(lcName(pm) + " · " + s);
         new com.femi.tafel.ui.Immersive.Builder(this, AlertDialog.THEME_HOLO_DARK)
             .setTitle(title() + " presets")
             .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     if (which == 0) { savePreset(); return; }
-                    if (which == 1) { Presets.init(m); setPresetName("init"); onPresetLoaded(); return; }
+                    if (which == 1) { presetInit(); setPresetName("init"); onPresetLoaded(); return; }
                     int k = which - 2;
-                    if (k < usr.length) { Presets.loadUser(m, usr[k]); setPresetName(usr[k]); }
-                    else { Presets.loadFactory(m, fac[k - usr.length]); setPresetName(fac[k - usr.length]); }
+                    org.json.JSONObject o;
+                    String n;
+                    if (k < usr.length) { n = usr[k]; o = Presets.readUser(m, n); }
+                    else if (k < usr.length + fac.length) { n = fac[k - usr.length]; o = Presets.readFactory(m, n); }
+                    else { n = pfac[k - usr.length - fac.length]; Presets.loadFactory(pm, n); setPresetName(n); onPresetLoaded(); return; }
+                    if (o == null) { toast("couldn't read " + n); return; }
+                    presetApply(o);
+                    setPresetName(n);
                     onPresetLoaded();
                 }
             })
@@ -239,6 +257,8 @@ public abstract class BaseActivity extends Activity {
 
     /** Called after a preset load so screens can refresh things that aren't plain params. */
     public void onPresetLoaded() { rebuild(); }
+
+    static String lcName(int mod) { return HomeActivity.nameOf(mod); }
 
     void setPresetName(String n) {
         bar.preset = n;
@@ -254,7 +274,7 @@ public abstract class BaseActivity extends Activity {
             .setPositiveButton("Save", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
                 String n = e.getText().toString().trim();
                 if (n.length() == 0) return;
-                if (Presets.save(mod(), n)) { setPresetName(n); toast("saved " + n); }
+                if (Presets.save(mod(), n, presetCapture())) { setPresetName(n); toast("saved " + n); }
             } })
             .setNegativeButton("Cancel", null).show();
     }

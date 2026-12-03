@@ -168,8 +168,8 @@ public class TapActivity extends BaseActivity {
             for (Object[] a : HomeActivity.APPS) {
                 int id = (Integer) a[0];
                 if (!Native.exists(id)) continue;
-                s.add(id); sn.add((String) a[1]);
-                if (takesInput(id)) { ds.add(id); dn.add((String) a[1]); }
+                s.add(id); sn.add(HomeActivity.nameOf(id));
+                if (takesInput(id)) { ds.add(id); dn.add(HomeActivity.nameOf(id)); }
             }
             ds.add(Native.MASTER); dn.add("MASTER");
             srcs = new int[s.size()]; srcN = sn.toArray(new String[0]);
