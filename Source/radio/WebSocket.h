@@ -20,8 +20,8 @@
 #include <string>
 #include <thread>
 #include <vector>
-#if defined(__linux__)
- #include <sys/socket.h>   // send (MSG_NOSIGNAL): a closed peer must not raise SIGPIPE in the host
+#if defined(__linux__) || defined(__APPLE__)
+ #include <sys/socket.h>   // send (MSG_NOSIGNAL) / SO_NOSIGPIPE: a closed peer must not raise SIGPIPE in the host
 #endif
 
 namespace ns::radio::net
@@ -157,10 +157,17 @@ inline bool writeAll (juce::StreamingSocket& s, const void* data, size_t n, int 
     while (n > 0)
     {
        #if defined(__linux__)
-        // (JUCE's write() would raise SIGPIPE when the receiver has closed the connection: on Linux that kills the
-        // host process. MSG_NOSIGNAL makes it an error return instead. macOS sets SO_NOSIGPIPE; Windows has no SIGPIPE.)
+        // (JUCE's write() would raise SIGPIPE when the receiver has closed the connection: that kills the host
+        // process. MSG_NOSIGNAL makes it an error return instead. Windows has no SIGPIPE.)
         const int h = s.getRawSocketHandle();
         const int w = h >= 0 ? (int) ::send (h, p, std::min<size_t> (n, 1 << 16), MSG_NOSIGNAL) : -1;
+       #elif defined(__APPLE__)
+        // (1.3: macOS has no MSG_NOSIGNAL and JUCE's StreamingSocket does not set SO_NOSIGPIPE, as 1.2 assumed: a
+        // receiver hanging up mid-write raised SIGPIPE and killed the host — CI's RadioTest died of it. The socket
+        // option makes it an error return.)
+        const int h = s.getRawSocketHandle();
+        if (h >= 0) { int one = 1; setsockopt (h, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one); }
+        const int w = h >= 0 ? (int) ::send (h, p, std::min<size_t> (n, 1 << 16), 0) : -1;
        #else
         const int w = s.write (p, (int) std::min<size_t> (n, 1 << 16));
        #endif
