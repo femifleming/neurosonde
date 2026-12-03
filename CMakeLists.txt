@@ -29,7 +29,6 @@ set(NS_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE
 
 # per platform: the Mac uses Accelerate (vDSP FFT, cblas); VST3 and the app everywhere (no Audio Unit); Windows and Linux use the
 # portable FFT and matrix product (held to Accelerate's results by tests/FFTCheck.cpp and tests/GemmCheck.cpp);
-# Linux also builds LV2.
 if(APPLE)
     set(NS_FORMATS VST3 Standalone)
     set(NS_PLATFORM_LIBS "-framework Accelerate")
@@ -39,7 +38,7 @@ elseif(WIN32)
     list(APPEND NS_DEFS _USE_MATH_DEFINES NOMINMAX)
     add_compile_options(/utf-8 /bigobj)
 else()
-    set(NS_FORMATS VST3 LV2 Standalone)
+    set(NS_FORMATS VST3 Standalone)
     set(NS_PLATFORM_LIBS "")
 endif()
 # the radio, the weather and the solar data fetch over https: on Linux juce::URL needs libcurl (JUCE links it itself)
@@ -58,7 +57,6 @@ juce_add_plugin(Neurosonde
     PLUGIN_CODE Nsnd
     FORMATS ${NS_FORMATS}
     PRODUCT_NAME "Neurosonde"
-    LV2URI "https://github.com/femifleming/neurosonde"
     NEEDS_CURL ${NS_NEEDS_CURL}
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon/icon.png"
     DESCRIPTION "Neural resynthesis effect that learns from what it hears"
@@ -72,7 +70,7 @@ juce_add_plugin(Neurosonde
     AU_MAIN_TYPE kAudioUnitType_Effect
     VST3_CATEGORIES Fx
     COPY_PLUGIN_AFTER_BUILD ${NS_COPY_AFTER_BUILD})
-target_sources(Neurosonde PRIVATE Source/Plugin.cpp Source/Editor.cpp)
+target_sources(Neurosonde PRIVATE Source/Plugin.cpp Source/Editor.cpp Source/SysInfo.cpp)
 target_include_directories(Neurosonde PRIVATE Source)
 target_compile_definitions(Neurosonde PUBLIC ${NS_DEFS})
 target_link_libraries(Neurosonde PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS}
@@ -80,7 +78,7 @@ target_link_libraries(Neurosonde PRIVATE NeurosondeData juce::juce_audio_utils j
 
 # tests: core checks + offline render + screenshots of every page
 juce_add_console_app(NeuroTest PRODUCT_NAME "NeuroTest" NEEDS_CURL ${NS_NEEDS_CURL})
-target_sources(NeuroTest PRIVATE tests/NeuroTest.cpp Source/Plugin.cpp Source/Editor.cpp)
+target_sources(NeuroTest PRIVATE tests/NeuroTest.cpp Source/Plugin.cpp Source/Editor.cpp Source/SysInfo.cpp)
 target_include_directories(NeuroTest PRIVATE Source)
 target_compile_definitions(NeuroTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="Neurosonde" JucePlugin_Build_Standalone=1
     JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
@@ -97,7 +95,6 @@ juce_add_plugin(Neurogrande
     PLUGIN_CODE Nssp
     FORMATS ${NS_FORMATS}
     PRODUCT_NAME "Neurogrande"
-    LV2URI "https://github.com/femifleming/neurosonde#neurogrande"
     NEEDS_CURL ${NS_NEEDS_CURL}
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon/icon-grande.png"
     DESCRIPTION "Neural resynthesis in space: learns the stereo image of what it hears"
@@ -111,14 +108,14 @@ juce_add_plugin(Neurogrande
     AU_MAIN_TYPE kAudioUnitType_Effect
     VST3_CATEGORIES Fx Spatial
     COPY_PLUGIN_AFTER_BUILD ${NS_COPY_AFTER_BUILD})
-target_sources(Neurogrande PRIVATE Source/Plugin.cpp Source/Editor.cpp)
+target_sources(Neurogrande PRIVATE Source/Plugin.cpp Source/Editor.cpp Source/SysInfo.cpp)
 target_include_directories(Neurogrande PRIVATE Source)
 target_compile_definitions(Neurogrande PUBLIC ${NS_DEFS} NS_SPATIAL=1)
 target_link_libraries(Neurogrande PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS}
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 
 juce_add_console_app(NeurograndeTest PRODUCT_NAME "NeurograndeTest" NEEDS_CURL ${NS_NEEDS_CURL})
-target_sources(NeurograndeTest PRIVATE tests/NeuroTest.cpp Source/Plugin.cpp Source/Editor.cpp)
+target_sources(NeurograndeTest PRIVATE tests/NeuroTest.cpp Source/Plugin.cpp Source/Editor.cpp Source/SysInfo.cpp)
 target_include_directories(NeurograndeTest PRIVATE Source)
 target_compile_definitions(NeurograndeTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 NS_SPATIAL=1 JucePlugin_Name="Neurogrande" JucePlugin_Build_Standalone=1
     JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
@@ -128,7 +125,7 @@ target_link_libraries(NeurograndeTest PRIVATE NeurosondeData juce::juce_audio_ut
 
 # AcceptanceTest / AcceptanceGrandeTest: black-box acceptance checks from the manuals and the request log (tests/AcceptanceTest.cpp)
 juce_add_console_app(AcceptanceTest PRODUCT_NAME "AcceptanceTest" NEEDS_CURL ${NS_NEEDS_CURL})
-target_sources(AcceptanceTest PRIVATE tests/AcceptanceTest.cpp Source/Plugin.cpp Source/Editor.cpp Source/weather/Minimp3.cpp)
+target_sources(AcceptanceTest PRIVATE tests/AcceptanceTest.cpp Source/Plugin.cpp Source/Editor.cpp Source/SysInfo.cpp Source/weather/Minimp3.cpp)
 target_include_directories(AcceptanceTest PRIVATE Source)
 target_compile_definitions(AcceptanceTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="Neurosonde" JucePlugin_Build_Standalone=1
     JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
@@ -137,7 +134,7 @@ target_compile_definitions(AcceptanceTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PE
 target_link_libraries(AcceptanceTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
 
 juce_add_console_app(AcceptanceGrandeTest PRODUCT_NAME "AcceptanceGrandeTest" NEEDS_CURL ${NS_NEEDS_CURL})
-target_sources(AcceptanceGrandeTest PRIVATE tests/AcceptanceTest.cpp Source/Plugin.cpp Source/Editor.cpp Source/weather/Minimp3.cpp)
+target_sources(AcceptanceGrandeTest PRIVATE tests/AcceptanceTest.cpp Source/Plugin.cpp Source/Editor.cpp Source/SysInfo.cpp Source/weather/Minimp3.cpp)
 target_include_directories(AcceptanceGrandeTest PRIVATE Source)
 target_compile_definitions(AcceptanceGrandeTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 NS_SPATIAL=1 JucePlugin_Name="Neurogrande" JucePlugin_Build_Standalone=1
     JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
@@ -161,7 +158,7 @@ target_link_libraries(HostCheck PRIVATE juce::juce_audio_utils juce::juce_audio_
 # matrix product against Accelerate (or, without it, against their definitions). Run them all: ctest
 enable_testing()
 find_package(Threads REQUIRED)
-foreach(check AnalysisCheck BrainCheck CoreCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck)
+foreach(check AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck)
     add_executable(${check} tests/${check}.cpp)
     target_include_directories(${check} PRIVATE Source tests)
     target_compile_features(${check} PRIVATE cxx_std_20)
@@ -248,7 +245,7 @@ endforeach()
 # Windows gives a program 1 MB of stack (macOS and Linux 8 MB); the radio tests keep receivers, fake servers and
 # seconds of audio on the stack in main, so the test programs get 16 MB there (the plug-ins keep these on the heap)
 if(WIN32)
-    foreach(t NeuroTest NeurograndeTest HostCheck AnalysisCheck BrainCheck CoreCheck GradCheck OfflineCheck SpatialCheck
+    foreach(t NeuroTest NeurograndeTest HostCheck AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck
               StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck RadioDspCheck RadioTest WeatherCheck WeatherTest)
         if(TARGET ${t})
             target_link_options(${t} PRIVATE /STACK:16777216)

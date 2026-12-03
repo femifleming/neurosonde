@@ -326,8 +326,8 @@ struct EchoState
         }
         for (auto& w : W) w *= 0.95f / std::max (1e-6f, rho);
         Wout.assign ((size_t) kZ * (N + 1), 0.0f);
-        P.assign ((size_t) (N + 1) * (N + 1), 0.0f);
-        for (int i = 0; i <= N; ++i) P[(size_t) i * (N + 1) + i] = 100.0f;
+        P.clear();
+        { const int M = N + 1; Pd.assign ((size_t) M * M, 0.0); for (int i = 0; i < M; ++i) Pd[(size_t) i * M + i] = 100.0; }
         updates = 0;
     }
     void advance (float* s, const float* in) const
@@ -351,27 +351,64 @@ struct EchoState
             y[k] = a;
         }
     }
-    /** RLS update of the readout towards target y for state s (O(N^2)). */
-    void learn (const float* s, const float* target)
+    /** RLS update of the readout towards target y for state s (O(N^2)).
+        Exponentially-weighted RLS divides P by lambda every frame; in directions the input does not excite (a held
+        note, silence, a reservoir whose states are correlated: most of its 257 dimensions) nothing pulls P back, so
+        it grows as lambda^-n: e^(0.0005 n), past float's range after about 30 minutes of learning at 100 frames/s,
+        and the readout turned to NaN (the "dead network" of 1.2). Bounded now: the update is done in double, P is kept
+        symmetric, and its trace is held under kMaxTrace (a covariance bound, as in constant-trace RLS; Lozano 1983).
+        Returns false (and starts the readout again) if it ever goes non-finite all the same. */
+    static constexpr double kMaxTrace = 4.0e4;   // the initial P is 100 I: trace 25,700
+    bool learn (const float* s, const float* target)
     {
         const int M = N + 1;
-        float phi[N + 1]; std::copy (s, s + N, phi); phi[N] = 1.0f;
-        Vec Pphi ((size_t) M, 0.0f);
-        for (int i = 0; i < M; ++i) { float a = 0; for (int j = 0; j < M; ++j) a += P[(size_t) i * M + j] * phi[j]; Pphi[(size_t) i] = a; }
-        float den = lambda; for (int i = 0; i < M; ++i) den += phi[i] * Pphi[(size_t) i];
-        Vec k ((size_t) M); for (int i = 0; i < M; ++i) k[(size_t) i] = Pphi[(size_t) i] / den;
+        if (Pd.size() != (size_t) M * M) { Pd.assign ((size_t) M * M, 0.0); for (int i = 0; i < M; ++i) Pd[(size_t) i * M + i] = 100.0; }
+        double phi[N + 1]; for (int i = 0; i < N; ++i) phi[i] = s[i]; phi[N] = 1.0;
+        for (int i = 0; i < M; ++i) if (! std::isfinite (phi[i])) return false;
+        std::vector<double>& Pphi = scratch; Pphi.assign ((size_t) M, 0.0);
+        for (int i = 0; i < M; ++i) { double a = 0; const double* row = Pd.data() + (size_t) i * M; for (int j = 0; j < M; ++j) a += row[j] * phi[j]; Pphi[(size_t) i] = a; }
+        double den = lambda; for (int i = 0; i < M; ++i) den += phi[i] * Pphi[(size_t) i];
+        if (! (den > 1e-12) || ! std::isfinite (den)) { reset(); return false; }
         float y[kZ]; readout (s, y);
+        const double inv = 1.0 / den;
         for (int o = 0; o < kZ; ++o)
         {
-            const float e = target[o] - y[o];
+            const double e = std::clamp ((double) target[o] - y[o], -20.0, 20.0);
             float* w = Wout.data() + (size_t) o * M;
-            for (int i = 0; i < M; ++i) w[i] += k[(size_t) i] * e;
+            for (int i = 0; i < M; ++i) w[i] += (float) (Pphi[(size_t) i] * inv * e);
         }
+        // P = (P - k Pphi^T) / lambda, symmetric (Pphi is P phi and P is symmetric: k Pphi^T = Pphi Pphi^T / den)
+        const double il = 1.0 / lambda; double tr = 0;
         for (int i = 0; i < M; ++i)
-            for (int j = 0; j < M; ++j)
-                P[(size_t) i * M + j] = (P[(size_t) i * M + j] - k[(size_t) i] * Pphi[(size_t) j]) / lambda;
+        {
+            double* row = Pd.data() + (size_t) i * M; const double pi = Pphi[(size_t) i] * inv;
+            for (int j = i; j < M; ++j)
+            {
+                const double v = (row[j] - pi * Pphi[(size_t) j]) * il;
+                row[j] = v; Pd[(size_t) j * M + i] = v;
+            }
+            tr += row[i];
+        }
+        if (! std::isfinite (tr) || tr <= 0) { reset(); return false; }
+        if (tr > kMaxTrace) { const double k = kMaxTrace / tr; for (auto& v : Pd) v *= k; ++bounded; }
+        for (float w : Wout) if (! std::isfinite (w) || std::abs (w) > 1e4f) { reset(); return false; }
         ++updates;
+        return true;
     }
+    /** the readout and its covariance from the start (the reservoir's fixed weights are kept) */
+    void reset()
+    {
+        Wout.assign ((size_t) kZ * (N + 1), 0.0f);
+        const int M = N + 1; Pd.assign ((size_t) M * M, 0.0); for (int i = 0; i < M; ++i) Pd[(size_t) i * M + i] = 100.0;
+        ++resets;
+    }
+    bool finite() const
+    {
+        for (float w : Wout) if (! std::isfinite (w)) return false;
+        return true;
+    }
+    std::vector<double> Pd, scratch;   // RLS inverse correlation, in double (the float P above is no longer used)
+    uint64_t bounded = 0, resets = 0;
 };
 
 // ---- self-organising map: the constellation (Kohonen 1982) --------------------------------------------------------

@@ -416,7 +416,12 @@ static void offlineService()
     TimeControl tc; tc.mode = TimeControl::Mode::Offset; tc.offsetHours = (t - nowUnix()) / 3600.0;
     svc.setTimeControl (tc);
     svc.pumpMods();
-    CHECK (svc.mods().version() == 1 && svc.mods().valid (kTemp) == (std::abs (tc.offsetHours) <= 168 && tc.offsetHours >= -24), "bank published by the mod step");
+    // (1.3: the offset is clamped to -24..+168 h from now, so the bank is valid where the fixed sample data covers the
+    // clamped time; this used to compare against the unclamped offset and started failing once the data was a day old)
+    {
+        const double at = nowUnix() + std::clamp (tc.offsetHours, -24.0, 168.0) * 3600.0;
+        CHECK (svc.mods().version() == 1 && svc.mods().valid (kTemp) == svc.modsAt (at).valid (kTemp), "bank published by the mod step");
+    }
     // a location change while offline: the old data is dropped, nothing cached for the new place
     Location paris; paris.name = "Paris"; paris.countryCode = "FR"; paris.lat = 48.8534; paris.lon = 2.3488;
     svc.setLocation (paris); svc.pump();

@@ -135,7 +135,7 @@ public:
                 if (! started) { pa.startNewSubPath (x, Y (avg[i])); pp.startNewSubPath (x, Y (pk[i])); started = true; } else { pa.lineTo (x, Y (avg[i])); pp.lineTo (x, Y (pk[i])); }
             }
             g.setColour (juce::Colours::white.withAlpha (0.1f)); g.drawRect (spec, 1);
-            g.setColour (juce::Colours::white.withAlpha (0.35f)); { juce::Path d; const float da[] = { 1, 3 }; juce::PathStrokeType (1).createDashedStroke (d, pp, da, 2); g.fillPath (d); }
+            g.setColour (juce::Colours::white.withAlpha (0.35f)); { juce::Path d; const float da[] = { 1, 3 }; dashedStroke (juce::PathStrokeType (1), d, pp, da, 2); g.fillPath (d); }
             g.setColour (juce::Colours::white.withAlpha (0.9f)); g.strokePath (pa, juce::PathStrokeType (1));
         }
         // the frequency scale

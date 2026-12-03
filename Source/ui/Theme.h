@@ -52,6 +52,15 @@ inline juce::Font font (float h, int weight = 0)
 {
     return juce::Font (juce::FontOptions (weight >= 1 ? Fonts::get().sansMed : Fonts::get().sans).withHeight (h * 0.86f));
 }
+/** (1.3) a dashed stroke that refuses a path with non-finite or absurd coordinates (JUCE's dasher loops through such a
+    path until it runs out of memory: the 1.2 crash); every dashed line in the UI goes through here */
+inline void dashedStroke (const juce::PathStrokeType& st, juce::Path& dest, const juce::Path& src, const float* dash, int n)
+{
+    const auto b = src.getBounds();
+    if (! std::isfinite (b.getX()) || ! std::isfinite (b.getY()) || ! std::isfinite (b.getWidth()) || ! std::isfinite (b.getHeight())
+        || b.getWidth() > 1.0e5f || b.getHeight() > 1.0e5f) { dest.clear(); return; }
+    st.createDashedStroke (dest, src, dash, n);
+}
 inline juce::Font mono (float h) { return juce::Font (juce::FontOptions (Fonts::get().mono).withHeight (h * 0.92f)); }
 inline juce::Font monoMed (float h) { return juce::Font (juce::FontOptions (Fonts::get().monoMed).withHeight (h * 0.92f)); }
 inline float textWidth (const juce::Font& f, const juce::String& s) { return juce::GlyphArrangement::getStringWidth (f, s); }

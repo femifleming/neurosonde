@@ -29,6 +29,8 @@ enum Target
     TCombine = TLayerChar + 4, TMorph, TMorphSrc, TMorphRate, TLucid, TTemp, TDrift, TDream, TGravity, TProbeX, TProbeY, TRoute, TRouteSpeed,
     TTranspose, TPitchSrc, TGrainSize, TSpray, TFocus, TSpace, TPlayback, TRing, TPitchFollow, TImprint, TTilt, TWidth, TSpin, TNebula,
     TDecay, TLearnWidth, TFollow, TSpan, TElev, TOrbit, TDistance, TLSpread, TRoom, TEarly, TLate, TRDecay, TYaw, TSTilt,
+    // the pages the words leave alone unless "reach every page": gain, notes, timeline, radio
+    TInGain, TOut, TMix, TReadSpeed, TAttention, TPMorph, TPGlide, TTlLen, TRdLevel, TRdDry, TSwFollow, TSwJump,
     kTargets
 };
 
@@ -66,7 +68,12 @@ inline const std::vector<TargetDef>& targetDefs()
             { "follow", TFollow, kFloatParam, "follow the network" }, { "span", TSpan, kFloatParam, "azimuth span" }, { "elev", TElev, kFloatParam, "elevation span" },
             { "orbit", TOrbit, kFloatParam, "orbit" }, { "distance", TDistance, kFloatParam, "distance" }, { "lspread", TLSpread, kFloatParam, "layer spread" },
             { "room", TRoom, kFloatParam, "room size" }, { "early", TEarly, kFloatParam, "early reflections" }, { "late", TLate, kFloatParam, "late field" },
-            { "rdecay", TRDecay, kFloatParam, "room decay" }, { "yaw", TYaw, kFloatParam, "scene yaw" }, { "stilt", TSTilt, kFloatParam, "scene tilt" } };
+            { "rdecay", TRDecay, kFloatParam, "room decay" }, { "yaw", TYaw, kFloatParam, "scene yaw" }, { "stilt", TSTilt, kFloatParam, "scene tilt" },
+            { "ingain", TInGain, kFloatParam, "input gain" }, { "out", TOut, kFloatParam, "output" }, { "mix", TMix, kFloatParam, "dry / wet" },
+            { "nrwpm", TReadSpeed, kFloatParam, "reading speed" }, { "nrwin", TAttention, kFloatParam, "attention" },
+            { "pmorph", TPMorph, kFloatParam, "preset morph" }, { "pmglide", TPGlide, kFloatParam, "recall glide" }, { "tllen", TTlLen, kFloatParam, "timeline length" },
+            { "rdlevel", TRdLevel, kFloatParam, "radio level" }, { "rddry", TRdDry, kFloatParam, "radio, dry" },
+            { "swfollow", TSwFollow, kFloatParam, "radios follow" }, { "swjump", TSwJump, kFloatParam, "radios jump" } };
         for (auto& r : rest) t.push_back (r);
         return t;
     }();
@@ -114,6 +121,19 @@ struct Rows
         T (TProbeY, "rise+.28 air+.1 dream+.1 far+.08 spirit+.08 heavy-.18");
         T (TRouteSpeed, "fast+.4 motion+.22 chaos+.1 swirl+.08 sleep-.2 drone-.1");
         T (TTranspose, "rise+.1 heavy-.14 bright+.06 glass+.04", 0.2f);           // ±0.2 of ±24 st = ±9.6 st
+        // ---- the other pages (only with "reach every page")
+        T (TInGain, "loud+.18 heavy+.06 dense+.05 sleep-.1", 0.3f);
+        T (TOut, "loud+.22 fire+.05 sleep-.15 far-.08", 0.3f);
+        T (TMix, "wet+.22 dream+.18 far+.1 memory+.06 human-.12 stone-.06", 0.5f);
+        T (TReadSpeed, "fast+.4 motion+.18 glitch+.1 sleep-.3 drone-.2 heavy-.08");
+        T (TAttention, "memory+.3 drone+.18 wide+.08 fast-.2 glitch-.15");
+        T (TPMorph, "motion+.2 dream+.2 swirl+.1 memory+.06");
+        T (TPGlide, "sleep+.3 drone+.2 wet+.06 fast-.3 glitch-.2");
+        T (TTlLen, "drone+.22 sleep+.18 far+.06 fast-.2 pulse-.08", 0.4f);
+        T (TRdLevel, "noise+.2 air+.12 far+.1 machine+.06", 0.4f);
+        T (TRdDry, "noise+.18 machine+.12 air+.1 far+.06 human-.06", 0.5f);
+        T (TSwFollow, "motion+.25 fast+.15 swirl+.08 sleep-.15");
+        T (TSwJump, "chaos+.28 glitch+.18 fast+.1 repeat-.12");
         // ---- mosaic / grains
         T (TGrainSize, "drone+.28 sleep+.14 wide+.08 dream+.08 rough-.12 fast-.2 glitch-.18 pulse-.1 noise-.08 dense-.06");
         T (TSpray, "chaos+.32 noise+.18 glitch+.18 rough+.12 air+.08 wet+.08 repeat-.15");

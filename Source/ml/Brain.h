@@ -22,6 +22,7 @@
 #include <numeric>
 #include <sstream>
 #include <filesystem>
+#include <ctime>
 #if defined(_WIN32)
  // the C runtime's file locking: no <windows.h> in a header everything includes (its macros, near, far, IN, OUT,
  // small ..., break ordinary code)
@@ -128,6 +129,22 @@ struct Stats
     std::atomic<int> lastBmu { -1 }, replaySize { 0 }, merges { 0 };
     std::atomic<uint64_t> roomFrames { 0 }, roomSteps { 0 }; std::atomic<float> roomNll { 0 };
     std::atomic<bool> sleeping { false };
+    // ---- health (1.3): what failed and what was done about it, for the health panel. Nothing here is estimated: each
+    // counter is bumped where the event happens.
+    struct Health
+    {
+        std::atomic<uint64_t> rejectedFrames { 0 };    // feed items with a non-finite value, never learned from
+        std::atomic<uint64_t> vaeRestores { 0 }, gruResets { 0 }, spatResets { 0 }, roomResets { 0 };
+        std::atomic<uint64_t> esnResets { 0 }, somRepairs { 0 }, normRepairs { 0 }, publishSkips { 0 }, syncSkips { 0 };
+        std::atomic<uint64_t> audioRecoveries { 0 };   // the audio side found a non-finite latent / state and reset it
+        std::atomic<uint64_t> lastStepMs { 0 }, lastPublishMs { 0 }, lastSyncMs { 0 }, lastFrameMs { 0 };   // steady-clock ms
+        std::atomic<bool> modelValid { true }, loadDamaged { false };
+        std::atomic<int> trainerUs { 0 };              // the last training step's duration (µs)
+        std::atomic<uint64_t> modelBytes { 0 };        // the trainer's own structures (weights, Adam moments, replay,
+                                                       // held-out, sequences, reservoir), summed from their sizes
+        uint64_t recoveries() const { return vaeRestores + gruResets + spatResets + roomResets + esnResets + somRepairs + normRepairs + audioRecoveries; }
+    } health;
+    static uint64_t nowMs() { return (uint64_t) std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now().time_since_epoch()).count(); }
     // loss history for the UI (written by the trainer, read approximately by the UI)
     static constexpr int kHist = 256;
     float reconHist[kHist] {}, gruHist[kHist] {};
@@ -252,6 +269,17 @@ public:
 
     /** for tests: run the trainer loop body synchronously */
     void trainFor (int iterations) { for (int i = 0; i < iterations; ++i) iterate (true); publish (true); }
+    /** asks the trainer to publish at its next round */
+    void requestPublish() { publishNow = true; wake(); }
+    /** tests only (HealthCheck): NaN into the trainer's weights, reservoir and map, as a numerical failure would */
+    void debugPoison()
+    {
+        std::lock_guard<std::mutex> lk (modelLock);
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        Vec w; vae.ps.copyWeightsTo (w); if (! w.empty()) { w[w.size() / 2] = nan; vae.ps.setWeightsFrom (w); }
+        if (! esn.Wout.empty()) esn.Wout[5] = nan;
+        if (! som.w.empty()) som.w[17] = nan;
+    }
 
     /** how much learning is still queued: frames waiting in the feeders + gradient steps owed (0 = caught up) */
     double backlog()
@@ -357,7 +385,7 @@ public:
                     }
                     optS.lr = lr; spatial.ps.zeroGrad(); const double nll = spatial.trainBatch (zs, cs, ts, 32); optS.step (spatial.ps);
                     if (spatial.ps.finite()) { ++spatSteps; stats.spatSteps = spatSteps; stats.spatNll = (float) (stats.spatNll * 0.97 + 0.03 * nll); }
-                    else { spatial.init (91); optS.reset (spatial.ps); }
+                    else { spatial.init (91); optS.reset (spatial.ps); stats.health.spatResets++; }
                 }
                 if (b % 4 == 0 && trainSeq.size() >= 8) trainGruOn (trainSeq, 0.5f * lr);
                 offline.progress = ((float) ep + (float) (b + 1) / (float) batches) / (float) maxEpochs;
@@ -560,8 +588,35 @@ private:
         lab.line ("held #%06llu  a held-out frame (never trained on) through enc -> mu -> dec:  feature mse %.5f  voiced %.2f  |mu| %.2f",
                   (unsigned long long) vaeSteps, e / kFeat, (double) f.voiced, [&] { double a = 0; for (float x : mu) a += (double) x * x; return std::sqrt (a); }());
     }
+    /** non-finite SOM nodes: each takes its finite neighbours' mean (or a small random point) */
+    void repairSom()
+    {
+        int fixed = 0;
+        for (int n = 0; n < kSom * kSom; ++n)
+        {
+            float* wn = som.w.data() + (size_t) n * kZ; bool ok = true; for (int j = 0; j < kZ; ++j) ok = ok && std::isfinite (wn[j]);
+            if (ok) continue;
+            const int r = n / kSom, c = n % kSom; float acc[kZ] {}; int cnt = 0;
+            for (int dr = -1; dr <= 1; ++dr) for (int dc = -1; dc <= 1; ++dc)
+            {
+                const int rr = r + dr, cc = c + dc; if ((dr == 0 && dc == 0) || rr < 0 || cc < 0 || rr >= kSom || cc >= kSom) continue;
+                const float* o = som.w.data() + ((size_t) rr * kSom + cc) * kZ; bool ok2 = true; for (int j = 0; j < kZ; ++j) ok2 = ok2 && std::isfinite (o[j]);
+                if (ok2) { for (int j = 0; j < kZ; ++j) acc[j] += o[j]; ++cnt; }
+            }
+            std::normal_distribution<float> nd;
+            for (int j = 0; j < kZ; ++j) wn[j] = cnt > 0 ? acc[j] / cnt : 0.1f * nd (rng);
+            ++fixed;
+        }
+        for (auto& h : som.hits) if (! std::isfinite (h)) h = 0;
+        if (fixed > 0)
+        {
+            stats.health.somRepairs++;
+            std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   %d SOM nodes were non-finite: rebuilt from their neighbours", fixed);
+        }
+    }
     void labRestore()
     {
+        stats.health.vaeRestores++;
         std::lock_guard<std::mutex> lk (lab.m); ++lab.restores;
         lab.line ("!!   non-finite loss or weights at step %llu: weights restored from the last good copy, Adam moments reset", (unsigned long long) vaeSteps);
     }
@@ -711,7 +766,7 @@ private:
         const double nll = gru.trainBatch (seqZ, cond);
         const double gn = optG.step (gru.ps);
         if (gru.ps.finite()) { ++gruSteps; stats.gruSteps = gruSteps; stats.gruNll = (float) (stats.gruNll * 0.95 + 0.05 * nll); labGru (nll, gn); }
-        else { gru.init (77); optG.reset (gru.ps); }
+        else { gru.init (77); optG.reset (gru.ps); stats.health.gruResets++; }
     }
     /** eval mode: latent mean, no sampling, unweighted feature MSE */
     double evalRecon (const Frame& f) const
@@ -728,9 +783,25 @@ private:
         return s / kSpatial;
     }
 
+    static bool finiteItem (const FeedItem& it)
+    {
+        auto ok = [] (const float* v, int n) { for (int i = 0; i < n; ++i) if (! std::isfinite (v[i])) return false; return true; };
+        return ok (it.x, kFeat) && ok (it.harm, kHarm) && ok (it.noise, kNoise) && ok (it.cond, kCond) && std::isfinite (it.voiced)
+            && (! it.hasSpat || ok (it.spat, kSpatial)) && (! it.hasRoom || ok (it.room, kRoom));
+    }
+    static bool finiteVec (const Vec& v) { for (float x : v) if (! std::isfinite (x)) return false; return true; }
+    /** a statistic that went non-finite starts again (the model's inputs would all be NaN otherwise) */
+    void repairNorm (RunningNorm& n, int dim)
+    {
+        if (finiteVec (n.mean) && finiteVec (n.var)) return;
+        n.init (dim); stats.health.normRepairs++;
+        std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   a running normaliser went non-finite: started again");
+    }
     void take (const FeedItem& it)
     {
         stats.framesSeen++;
+        stats.health.lastFrameMs = Stats::nowMs();
+        if (! finiteItem (it)) { stats.health.rejectedFrames++; return; }
         if (! it.learn || settings.frozen) return;
         featNorm.update (it.x); noiseNorm.update (it.noise);
         Frame f;
@@ -766,7 +837,19 @@ private:
         if (++chunkFill == 25) { seqs.add (chunk); chunkFill = 0; }
         // the live latent stream: SOM, ESN, star words
         float mu[kZ]; vae.encode (f.x.data(), f.cond.data(), mu);
+        bool muOk = true; for (int j = 0; j < kZ; ++j) muOk = muOk && std::isfinite (mu[j]);
+        if (! muOk)
+        {
+            // the encoder or the statistics went bad: repair what can be repaired, learn nothing more from this frame
+            repairNorm (featNorm, kFeat); repairNorm (noiseNorm, kNoise);
+            if (! vae.ps.finite()) { if (! good.empty()) vae.ps.setWeightsFrom (good); if (! vae.ps.finite()) vae.init (1234); optV.reset (vae.ps); stats.health.vaeRestores++; }
+            return;
+        }
         const int b = som.learn (mu);
+        {   // the SOM node just moved: check it (cheap); the whole map every 1000 frames
+            bool ok = true; const float* wn = som.w.data() + (size_t) b * kZ; for (int j = 0; j < kZ; ++j) ok = ok && std::isfinite (wn[j]);
+            if (! ok || (frames % 1000 == 0 && ! finiteVec (som.w))) repairSom();
+        }
         stats.lastBmu = b;
         float in[EchoState::I]; std::copy (prevMu, prevMu + kZ, in); std::copy (f.cond.begin(), f.cond.end(), in + kZ);
         esn.advance (esnState.data(), in);
@@ -774,7 +857,15 @@ private:
         double e = 0; for (int j = 0; j < kZ; ++j) e += (pred[j] - mu[j]) * (pred[j] - mu[j]);
         stats.esnErr = (float) (0.99 * stats.esnErr + 0.01 * e / kZ);
         stats.surprise = (float) std::min (1.0, std::sqrt (e / kZ) / 1.5);
-        esn.learn (esnState.data(), mu);
+        for (float& v : esnState) if (! std::isfinite (v)) { std::fill (esnState.begin(), esnState.end(), 0.0f); break; }
+        if (! esn.learn (esnState.data(), mu))
+        {
+            stats.health.esnResets++;
+            std::fill (esnState.begin(), esnState.end(), 0.0f);
+            std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   the reservoir's readout went non-finite: started again (the VAE, GRU and SOM are untouched)");
+        }
+        if (! std::isfinite (stats.surprise.load())) stats.surprise = 0;
+        if (! std::isfinite (stats.esnErr.load())) stats.esnErr = 0;
         std::copy (mu, mu + kZ, prevMu);
         {
             std::lock_guard<std::mutex> l (wordLock);
@@ -830,6 +921,7 @@ private:
         }
         ++vaeSteps;
         stats.vaeSteps = vaeSteps;
+        stats.health.lastStepMs = Stats::nowMs(); stats.health.trainerUs = (int) usV;
         labObserve (L, gnV, usV, batch, have > 0 ? 16 : 0, deep, false);
         if (vaeSteps % 25 == 0 && (held.items.size() > 0 || replay.items.size() > 0)) labExample (held.items.empty() ? replay.sample() : held.sample());
         stats.recon = (float) (stats.recon * 0.98 + 0.02 * L.recon);
@@ -868,7 +960,7 @@ private:
                     std::lock_guard<std::mutex> ll (lab.m); lab.spatNll = (float) nll; lab.spatGnorm = (float) gnS;
                     if (spatSteps % 10 == 0) lab.line ("spat #%06llu  B%d stereo frames, z detached  β-nll %.4f  |g| %.3f  lr %.2e", (unsigned long long) spatSteps, B, nll, gnS, (double) optS.lr);
                 }
-                else { spatial.init (91); optS.reset (spatial.ps); }
+                else { spatial.init (91); optS.reset (spatial.ps); stats.health.spatResets++; }
             }
         }
         // room network on replayed frames, every 2nd step (what room the input was in, from the same latent)
@@ -895,7 +987,7 @@ private:
                     std::lock_guard<std::mutex> ll (lab.m);
                     if (roomSteps % 10 == 0) lab.line ("room #%06llu  B%d frames, z detached  β-nll %.4f  |g| %.3f", (unsigned long long) roomSteps, B, nll, gnR);
                 }
-                else { roomNet.init (93); optR.reset (roomNet.ps); }
+                else { roomNet.init (93); optR.reset (roomNet.ps); stats.health.roomResets++; }
             }
         }
         // GRU on replayed sequences, every 4th step
@@ -913,7 +1005,7 @@ private:
             const double nll = gru.trainBatch (seqZ, cond);
             const double gnG = optG.step (gru.ps);
             if (gru.ps.finite()) { ++gruSteps; stats.gruSteps = gruSteps; stats.gruNll = (float) (stats.gruNll * 0.95 + 0.05 * nll); labGru (nll, gnG); }
-            else { gru.init (77); optG.reset (gru.ps); }
+            else { gru.init (77); optG.reset (gru.ps); stats.health.gruResets++; }
         }
     }
 
@@ -941,8 +1033,21 @@ private:
             std::this_thread::sleep_for (std::chrono::microseconds (500));
         }
         std::lock_guard<std::mutex> lk (modelLock);
+        // only a model that is all finite reaches the audio threads (otherwise the last good one stays there)
+        const bool valid = modelFinite();
+        stats.health.modelValid = valid;
+        if (! valid) { stats.health.publishSkips++; recoverModel(); return; }
         Snapshot& s = slots[(size_t) target];
         copyInto (s);
+        stats.health.lastPublishMs = Stats::nowMs();
+        {
+            const uint64_t params = (uint64_t) (vae.ps.count() + gru.ps.count() + spatial.ps.count() + roomNet.ps.count());
+            stats.health.modelBytes = params * sizeof (float) * 4                                     // weights, gradients, Adam m and v
+                + (uint64_t) (replay.items.capacity() + held.items.capacity() + recent.size()) * sizeof (Frame)
+                + (uint64_t) seqs.items.capacity() * sizeof (SeqChunk)
+                + (uint64_t) (esn.W.size() + esn.Win.size() + esn.Wout.size() + som.w.size()) * sizeof (float) + (uint64_t) esn.Pd.size() * sizeof (double)
+                + 2 * sizeof (Snapshot) + params * sizeof (float) * 2;                                 // the two published copies
+        }
         published.store (target);
         version++;
         {
@@ -950,6 +1055,23 @@ private:
             if (lab.publishes % 50 == 1) lab.line ("pub  snapshot v%llu -> audio threads (double-buffered, lock-free): vae %d params, gru %d, step %llu",
                                                    (unsigned long long) version.load(), (int) vaeParamCount(), (int) gruParamCount(), (unsigned long long) vaeSteps);
         }
+    }
+    bool modelFinite() const
+    {
+        return vae.ps.finite() && gru.ps.finite() && esn.finite() && finiteVec (som.w) && finiteVec (featNorm.mean) && finiteVec (featNorm.var)
+            && finiteVec (noiseNorm.mean) && finiteVec (noiseNorm.var) && spatial.ps.finite() && roomNet.ps.finite();
+    }
+    /** put every part that went non-finite back to a working state (called with the model lock held) */
+    void recoverModel()
+    {
+        if (! vae.ps.finite()) { if (! good.empty()) vae.ps.setWeightsFrom (good); if (! vae.ps.finite()) vae.init (1234); optV.reset (vae.ps); stats.health.vaeRestores++; }
+        if (! gru.ps.finite()) { gru.init (77); optG.reset (gru.ps); stats.health.gruResets++; }
+        if (! esn.finite()) { esn.reset(); stats.health.esnResets++; }
+        if (! finiteVec (som.w)) repairSom();
+        repairNorm (featNorm, kFeat); repairNorm (noiseNorm, kNoise); repairNorm (spatNorm, kSpatial); repairNorm (roomNorm, kRoom);
+        if (! spatial.ps.finite()) { spatial.init (91); optS.reset (spatial.ps); stats.health.spatResets++; }
+        if (! roomNet.ps.finite()) { roomNet.init (93); optR.reset (roomNet.ps); stats.health.roomResets++; }
+        std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   the model had non-finite parts: repaired; the audio kept the last good snapshot meanwhile");
     }
     void copyInto (Snapshot& s)
     {
@@ -1059,12 +1181,28 @@ private:
     {
         Blob b;
         if (! readBlob (path, b)) return false;
+        if (! blobFinite (b))
+        {
+            // a damaged brain is never loaded and never overwritten: kept beside it, and the network starts fresh
+            std::error_code ec; const auto from = fsPath (path);
+            auto to = from; to.replace_filename ("brain-damaged-" + std::to_string ((long long) std::time (nullptr)) + ".nsb");
+            std::filesystem::rename (from, to, ec);
+            stats.health.loadDamaged = true;
+            std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   brain.nsb had non-finite weights: kept as %s, starting fresh", to.filename().string().c_str());
+            return false;
+        }
         fromBlob (b);
         base = b; baseValid = true;
         vae.ps.copyWeightsTo (good);
         return true;
     }
-    void save (const std::string& path) { Blob b; toBlob (b); writeBlob (path, b); }
+    void save (const std::string& path) { Blob b; toBlob (b); if (blobFinite (b)) writeBlob (path, b); }
+    static bool blobFinite (const Blob& b)
+    {
+        for (const Vec* v : { &b.vae, &b.gru, &b.wout, &b.esnW, &b.esnWin, &b.som, &b.hits, &b.fm, &b.fv, &b.nm, &b.nv, &b.spat, &b.sm, &b.sv, &b.room, &b.rm, &b.rv })
+            if (! finiteVec (*v)) return false;
+        return true;
+    }
     static void mkdirs (const std::string& p)
     {
         std::error_code ec; std::filesystem::create_directories (fsPath (p), ec);
@@ -1080,6 +1218,7 @@ public:
         FileLock lock (dir + "/brain.lock");
         if (! lock.ok()) return;
         Blob mine; toBlob (mine);
+        if (! blobFinite (mine)) { stats.health.syncSkips++; recoverModel(); return; }
         Blob file;
         const bool haveFile = ! forceOverwrite && readBlob (path, file);
         if (haveFile && baseValid)
@@ -1127,6 +1266,7 @@ public:
             writeBlob (path, mine);
             base = mine;
         }
+        stats.health.lastSyncMs = Stats::nowMs();
         baseValid = true; forceOverwrite = false;
     }
 

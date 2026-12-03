@@ -64,6 +64,29 @@ int main()
         const bool fin = run (3, true, &pk, &rms, &cpu);
         CHECK (fin && rms > 1e-4 && pk < 4, "%-7s harmonic + grains + strings: rms %.4f, cpu %.1f%%", combineName (c), rms, cpu * 100);
     }
+    // ---- dynamics on a trained brain: an input 12 dB quieter comes out about 12 dB quieter when lucid (the decoder alone
+    // squeezed it to ~7.5 dB, the acceptance suite heard); dreaming keeps what it decodes
+    {
+        const Params keep = inst.params;
+        inst.params.layer = {}; inst.params.layer[0] = { true, 0, 1, 0, 0.3f }; inst.params.combine = 0; inst.params.nebula = 0;
+        inst.params.learn = false; inst.params.lucid = 0.7f; inst.params.drift = 0.1f;
+        double ph = 0;
+        auto saw = [&] (double seconds, float amp)
+        {
+            double e = 0; int64_t cnt = 0; const int64_t blocks = (int64_t) (seconds * sr / B);
+            for (int64_t k = 0; k < blocks; ++k)
+            {
+                for (int i = 0; i < B; ++i) { double v = 0; for (int h = 1; h <= 30; ++h) v += std::sin (h * ph) / h; ph += 2 * M_PI * 220 / sr; L[(size_t) i] = R[(size_t) i] = (float) (amp * 0.55 * v); }
+                inst.process (L.data(), R.data(), oL.data(), oR.data(), B);
+                if (k >= blocks / 3) for (int i = 0; i < B; ++i) { e += 0.5 * (oL[(size_t) i] * oL[(size_t) i] + oR[(size_t) i] * oR[(size_t) i]); ++cnt; }
+            }
+            return 10 * std::log10 (e / std::max<int64_t> (1, cnt) + 1e-20);
+        };
+        const double a = saw (3, 0.3f), b2 = saw (3, 0.3f * 0.2512f);
+        const bool netDrives = inst.telemetry().netDrives;
+        CHECK (netDrives && std::abs ((b2 - a) + 12) < 4, "lucid (%.2f), the network driving: input -12 dB -> output %+.1f dB (%.1f -> %.1f dBFS)", inst.telemetry().lucidMix, b2 - a, a, b2);
+        inst.params = keep;
+    }
     // ---- spatial: two timbres, each with its own stereo image; the spatial network should learn which goes with which
     {
         auto b2 = std::make_shared<Brain> (testDir ("ns_spat_test")); b2->settings.intensive = true;
@@ -214,6 +237,73 @@ int main()
         const int lat = in.latencySamples(); double err = 0, ref = 0;
         for (size_t i = (size_t) lat; i < got.size(); ++i) { const double d = got[i] - want[i - (size_t) lat]; err += d * d; ref += want[i - (size_t) lat] * (double) want[i - (size_t) lat]; }
         CHECK (err / ref < 1e-4, "the radio, dry: it reaches the output as it is (error %.1e, %d samples' look-ahead)", err / ref, lat);
+    }
+    // ---- Neurogrande's levels: a source in front plays at the level it was given; dry / wet 0 is the input; auto gain
+    //      brings what the scene makes (distance, room, decoder) to the input's loudness
+    {
+        auto bl = std::make_shared<Brain> (testDir ("ns_core_test_space_level"));
+        auto melody = [] (int64_t i, int ch) { const double t = i / 48000.0; const double f = 220 * std::pow (2.0, ((int) (t * 2) % 4) * 3 / 12.0);
+                                              return (float) (0.25 * std::exp (-std::fmod (t, 0.5) * 2) * (std::sin (2 * M_PI * f * t) + 0.4 * std::sin (2 * M_PI * (ch ? 3.01 : 2.0) * f * t))); };
+        // (fmt -1: the stereo build). Returns the loudness (dB, 0.5 (l² + r²) of the first pair; W for ambix) of the last 2 s
+        auto play = [&] (int fmt, int nOut, double seconds, const std::function<void (Instance&)>& set, std::vector<std::vector<float>>* keep, double* inDb)
+        {
+            Instance in (bl); in.prepare (sr, B); in.params.learn = false; in.params.nebula = 0;
+            in.params.layer[0] = { true, 0, 1, 0, 0.3f };
+            if (fmt >= 0) { in.params.spatial = true; in.params.order = 3; in.params.format = fmt; }
+            if (set) set (in);
+            std::vector<std::vector<float>> o ((size_t) std::max (2, nOut), std::vector<float> ((size_t) B)); std::vector<float*> op; for (auto& v : o) op.push_back (v.data());
+            if (fmt >= 0) in.setSpatialOutput (op.data(), nOut);
+            if (keep) keep->assign ((size_t) std::max (2, nOut), {});
+            const int64_t nb = (int64_t) (seconds * sr / B), from = nb - (int64_t) (2 * sr / B);
+            double e = 0, ei = 0; int64_t cnt = 0;
+            std::vector<float> l (B), r (B);
+            for (int64_t k = 0; k < nb; ++k)
+            {
+                for (int i = 0; i < B; ++i) { l[(size_t) i] = melody (k * B + i, 0); r[(size_t) i] = melody (k * B + i, 1); }
+                in.process (l.data(), r.data(), op[0], op[1], B);
+                if (keep) for (size_t c = 0; c < o.size(); ++c) (*keep)[c].insert ((*keep)[c].end(), o[c].begin(), o[c].end());
+                if (k >= from) for (int i = 0; i < B; ++i)
+                {
+                    e += fmt == 0 ? o[0][(size_t) i] * (double) o[0][(size_t) i] : 0.5 * (o[0][(size_t) i] * (double) o[0][(size_t) i] + o[1][(size_t) i] * (double) o[1][(size_t) i]);
+                    ei += 0.5 * (l[(size_t) i] * (double) l[(size_t) i] + r[(size_t) i] * (double) r[(size_t) i]); ++cnt;
+                }
+            }
+            if (fmt >= 0) in.setSpatialOutput (nullptr, 0);
+            if (inDb) *inDb = 10 * std::log10 (ei / (double) cnt + 1e-30);
+            return 10 * std::log10 (e / (double) cnt + 1e-30);
+        };
+        auto neutral = [] (Instance& in) { auto& p = in.params; p.early = 0; p.late = 0; p.wander = 0; p.follow = 0; p.distance = 2.0f;   /* the reference distance: unity */  p.orbit = 0; p.span = 0; p.elevSpan = 0; p.layerSpread = 0; p.roomLearn = 0; };
+        double inDb = 0;
+        const double ref = play (-1, 2, 5, {}, nullptr, &inDb);
+        const double st = play (2, 2, 5, neutral, nullptr, nullptr), bi = play (1, 2, 5, neutral, nullptr, nullptr);
+        CHECK (std::abs (st - ref) < 1.5 && std::abs (bi - ref) < 1.5, "neurogrande level: a layer in front, at the default 2 m, no room, plays where neurosonde's does (stereo %+.1f dB, binaural %+.1f dB against %.1f dBFS; input %.1f)", st - ref, bi - ref, ref, inDb);
+        // auto gain with the scene as it comes (binaural, 2 m, the room): the output at the input's loudness
+        const double ag = play (1, 2, 10, [] (Instance& in) { in.params.layer[0].level = 0.25f; in.params.autoGain = true; }, nullptr, &inDb);
+        CHECK (std::abs (ag - inDb) < 2.0, "neurogrande auto gain: the scene's output (distance and room included) comes to the input's loudness (%.1f dBFS against %.1f)", ag, inDb);
+        // dry / wet 0: the input as it is, delayed only by the limiter (stereo, binaural and the speakers' front pair)
+        for (auto [fmt, n] : { std::pair { 2, 2 }, std::pair { 1, 2 }, std::pair { 3, 4 }, std::pair { 4, 6 } })
+        {
+            std::vector<std::vector<float>> o; int la = 0;
+            play (fmt, n, 2, [&] (Instance& in) { in.params.mix = 0; la = in.latencySamples(); }, &o, nullptr);
+            double err = 0, rest = 0;
+            for (size_t i = (size_t) la + 1000; i < o[0].size(); ++i)
+            {
+                err = std::max (err, (double) std::abs (o[0][i] - melody ((int64_t) (i - (size_t) la), 0)));
+                err = std::max (err, (double) std::abs (o[1][i] - melody ((int64_t) (i - (size_t) la), 1)));
+                for (int c = 2; c < n; ++c) rest = std::max (rest, (double) std::abs (o[(size_t) c][i]));
+            }
+            CHECK (err == 0 && rest == 0, "neurogrande dry / wet 0, %s: the input comes out unchanged, %d samples late (max error %.2g, other channels %.2g)", fmt == 1 ? "binaural" : fmt == 2 ? "stereo" : fmt == 3 ? "quad" : "5.1", la, err, rest);
+        }
+        {   // ambix: the input encoded plainly, a stereo pair at ±30° in front, each side at half (W = the mid)
+            std::vector<std::vector<float>> o; int la = 0;
+            play (0, 16, 2, [&] (Instance& in) { in.params.mix = 0; la = in.latencySamples(); }, &o, nullptr);
+            const auto yl = ambi::sh ((float) M_PI / 6, 0, 3), yr = ambi::sh (-(float) M_PI / 6, 0, 3);
+            double err = 0;
+            for (size_t i = (size_t) la + 1000; i < o[0].size(); ++i)
+                for (int c = 0; c < 16; ++c)
+                    err = std::max (err, (double) std::abs (o[(size_t) c][i] - 0.5f * (yl[(size_t) c] * melody ((int64_t) (i - (size_t) la), 0) + yr[(size_t) c] * melody ((int64_t) (i - (size_t) la), 1))));
+            CHECK (err < 1e-6, "neurogrande dry / wet 0, ambix: the input encoded as a stereo pair at ±30° in front, W its mid (max error %.2g)", err);
+        }
     }
     // ---- Neurogrande: live weather as a spatial tool
     {

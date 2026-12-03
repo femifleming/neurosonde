@@ -8,6 +8,7 @@
 #include "ui/RoomView.h"
 #include "ui/RadioView.h"
 #include "ui/WeatherView.h"
+#include "ui/HealthView.h"
 
 namespace ns
 {
@@ -43,7 +44,7 @@ private:
     Processor& proc;
     int page = 0;
     // the layout is drawn on a virtual canvas (1280 x 800 at least on one side) and scaled to the window
-    float uiScale = 1; int vw = 1280, vh = 800;
+    float uiScale = 1; int vw = 1280, vh = 800; bool sizeKnown = false;   // (the window size is only stored once it is set)
     int vWidth() const { return vw; } int vHeight() const { return vh; }
     juce::Rectangle<int> vBounds() const { return { 0, 0, vw, vh }; }
     void repaintV (juce::Rectangle<int> r) { repaint (r.toFloat().transformedBy (juce::AffineTransform::scale (uiScale)).getSmallestIntegerContainer().expanded (1)); }
@@ -58,6 +59,8 @@ private:
 public:
     static constexpr int kWeather = 10; // live weather: data, the weather radio, the weather → parameter maps
     void refreshBadges();
+    /** (1.3) the network health panel open or closed (as clicking the footer's health word does) */
+    void showHealth (bool on) { if (healthView) { healthView->setVisible (on); if (on) healthView->toFront (false); repaint(); } }
 private:
     /** the tabs, in order: gain after synthesis; the space page only in Neurogrande */
     static std::vector<int> tabOrder() { std::vector<int> t { 0, 1, 2, kGain, 3, kTime, 4, kRadio, kWeather }; if (NS_SPATIAL) t.push_back (5); t.push_back (kLab); return t; }
@@ -66,6 +69,7 @@ private:
     std::vector<juce::Component*> pages[kPages];
     std::vector<std::unique_ptr<juce::Component>> owned;
     juce::Rectangle<int> tabArea[kPages];
+    std::unique_ptr<ui::HealthView> healthView; juce::Rectangle<int> healthArea;   // (1.3) the health panel and the header word that opens it
     juce::Rectangle<int> panels[kPages][8];
     juce::String panelTitle[kPages][8];
     // constellation page

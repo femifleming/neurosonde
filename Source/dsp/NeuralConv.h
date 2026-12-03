@@ -81,6 +81,7 @@ public:
 
     // ---- for the editor (message thread)
     uint64_t generationCount() const { return generation.load(); }
+    uint64_t rejectedCount() const { return rejected.load(); }
     double lastSeconds() const { return lastGenSeconds.load(); }
     /** the current response's envelope per channel (1024 points over its length, dB), and its length in seconds */
     void view (std::array<std::vector<float>, kMaxCh>& env, float& seconds, int& nCh) const
@@ -171,6 +172,11 @@ private:
             if (target < 0) continue;
             const int nCh = std::clamp (channels.load(), 1, kMaxCh);
             write (s, nCh, ir);
+            {   // (1.3) a response with a non-finite sample is never installed (nor drawn: it crashed the view in 1.2)
+                bool ok = true;
+                for (int c = 0; c < nCh && ok; ++c) for (float x : ir[(size_t) c]) if (! std::isfinite (x)) { ok = false; break; }
+                if (! ok) { rejected.fetch_add (1); continue; }
+            }
             free_[(size_t) target].store (false);
             int np = 0;
             for (int c = 0; c < kMaxCh; ++c)
@@ -291,6 +297,6 @@ private:
     std::thread worker; std::mutex m; std::condition_variable cv; bool quit = false; std::atomic<bool> forceNew { false };
     std::mutex seedLock; Seed seed;
     mutable std::mutex viewLock; std::array<std::vector<float>, kMaxCh> irView; float viewSeconds = 0; int viewCh = 2; std::vector<std::vector<float>> lastIr;
-    std::atomic<uint64_t> generation { 0 }; std::atomic<double> lastGenSeconds { 0 };
+    std::atomic<uint64_t> generation { 0 }; std::atomic<uint64_t> rejected { 0 }; std::atomic<double> lastGenSeconds { 0 };
 };
 } // namespace ns::dsp

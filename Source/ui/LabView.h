@@ -60,7 +60,7 @@ private:
         }
         g.setColour (juce::Colours::white.withAlpha (alpha));
         if (dash == 0) g.strokePath (p, juce::PathStrokeType (1.0f));
-        else { const float d1[] = { 4, 3 }, d2[] = { 1, 2 }; juce::Path q; juce::PathStrokeType (1.0f).createDashedStroke (q, p, dash == 1 ? d1 : d2, 2); g.fillPath (q); }
+        else { const float d1[] = { 4, 3 }, d2[] = { 1, 2 }; juce::Path q; dashedStroke (juce::PathStrokeType (1.0f), q, p, dash == 1 ? d1 : d2, 2); g.fillPath (q); }
     }
     static void frame (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& top, const juce::String& bottom)
     {
@@ -196,7 +196,7 @@ private:
         if (glo > ghi) { glo = 0.01f; ghi = 10; }
         glo = std::min (0.1f, std::pow (10.0f, std::floor (std::log10 (glo)))); ghi = std::max (10.0f, std::pow (10.0f, std::ceil (std::log10 (ghi))));
         frame (g, p1, sci (ghi, 0), sci (glo, 0));
-        { const float yc = p1.getBottom() - (0 - std::log10 (glo)) / (std::log10 (ghi) - std::log10 (glo)) * p1.getHeight(); const float d[] = { 2, 3 }; juce::Path l; l.startNewSubPath (p1.getX(), yc); l.lineTo (p1.getRight(), yc); juce::Path q; juce::PathStrokeType (1).createDashedStroke (q, l, d, 2); g.setColour (juce::Colours::white.withAlpha (0.5f)); g.fillPath (q); text (g, "clip 1.0", { p1.getX() + 3, yc - 10, 60, 9 }, C::text2, 7.5f); }
+        { const float yc = p1.getBottom() - (0 - std::log10 (glo)) / (std::log10 (ghi) - std::log10 (glo)) * p1.getHeight(); const float d[] = { 2, 3 }; juce::Path l; l.startNewSubPath (p1.getX(), yc); l.lineTo (p1.getRight(), yc); juce::Path q; dashedStroke (juce::PathStrokeType (1), q, l, d, 2); g.setColour (juce::Colours::white.withAlpha (0.5f)); g.fillPath (q); text (g, "clip 1.0", { p1.getX() + 3, yc - 10, 60, 9 }, C::text2, 7.5f); }
         series (g, p1, gn, true, glo, ghi, 0, 0.25f);
         { std::vector<float> o (gn.size()); double e = gn.empty() ? 0 : gn[0]; for (size_t i = 0; i < gn.size(); ++i) { e = 0.95 * e + 0.05 * gn[i]; o[i] = (float) e; } series (g, p1, o, true, glo, ghi, 0, 1.0f); }
         text (g, "|g| before clipping (log)", { p1.getX() + 3, p1.getY() + 1, 200, 9 }, C::muted, 7.5f);

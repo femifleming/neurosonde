@@ -451,9 +451,10 @@ struct EarToneEngine : Engine
     void setControl (const Control& c, float character) override
     {
         // tracking the input: the difference tone sits on the input's pitch (or an interval from it); "+ harmonies"
-        // replaces the two envelope peaks with a fifth and an octave above it. Nothing to track: silence.
+        // replaces the two envelope peaks with a fifth and an octave above it. No confident pitch to track (yet: noise,
+        // speech, the radio; or it was released with hold off): the network's f0 stands in, so the ear tones always sound.
         const bool track = c.earMode >= 1;
-        const float base = track ? c.earF0 * earIntervalRatio (c.earInterval) : c.f0;
+        const float base = (track && c.earF0 > 0 ? c.earF0 : c.f0) * (track ? earIntervalRatio (c.earInterval) : 1.0f);
         glideMs = track ? std::max (2.0f, c.earGlideMs) : 30.0f;
         target0 = base;
         float targets[T] = { base, 0, 0 };
@@ -468,7 +469,7 @@ struct EarToneEngine : Engine
         targets[1] = bhz[0]; targets[2] = bhz[1];
         if (c.earMode == 2) { targets[1] = base * 1.5f; targets[2] = base * 2.0f; }
         const float region = 1600 + 1800 * character;   // primaries' region
-        const float amp = (track && c.earF0 <= 0) ? 0.0f : dbToGain (std::max (c.loud, -40.0f) + 3) * c.gate * 0.5f;
+        const float amp = dbToGain (std::max (c.loud, -40.0f) + 3) * c.gate * 0.5f;
         for (int t = 0; t < T; ++t)
         {
             const float tg = std::clamp (targets[t], 40.0f, 1200.0f);
@@ -830,72 +831,113 @@ struct ModalEngine : Engine
 
 // ---------------------------------------------------------------------------------------------------------------
 /** a struck membrane: a 2-D finite-difference wave equation on a 14 x 14 grid with clamped edges (after Bilbao),
-    run at a rate that tunes its fundamental to the decoded pitch, with tension modulation (a hard strike bends the
-    pitch up, like a tom), struck on onsets at a point the latent chooses, read by two pickups. */
+    run at the rate that puts its fundamental (1,1) mode on the decoded pitch (the scheme's own dispersion, so it is
+    exact), with tension modulation (a hard strike bends the pitch up from there and it glides back, like a tom),
+    struck on onsets at a point the latent chooses and kept stirred (brushed) by the loudness between strikes. Two
+    pickups each sum a pair of points on the nodal lines of the (1,5) / (5,1) modes and opposite in every mode with
+    m + n odd, so the fundamental leads; the inharmonic overtones (2.2, 3.1 x ...) colour the attack and, with a
+    frequency-dependent loss, die first. */
 struct MembraneEngine : Engine
 {
     static constexpr int G = 14;
+    static constexpr float kBaseC2 = 0.3f;   // the skin's resting tension (Courant number squared; 0.5 is the stability limit)
     float u0[G + 2][G + 2] {}, u1[G + 2][G + 2] {}, u2[G + 2][G + 2] {};
-    double sub = 0; float c2 = 0.4f, loss = 0.0005f, f0 = 110, amp = 0, strikeX = 0.3f, strikeY = 0.4f, energy = 0;
+    double sub = 0; float c2 = kBaseC2, loss = 0.0005f, hfLoss = 0, fundLoss = 0.0005f, f0 = 110, strikeX = 0.3f, strikeY = 0.4f, bend = 0;
     float prevOutL = 0, prevOutR = 0, curOutL = 0, curOutR = 0, meshRate = 3000; bool hit = false; float hitAmp = 0;
-    Rand rnd; SVF lpL, lpR; float stir = 0, stirT = 0;
+    Rand rnd; SVF lpL, lpR; float stir = 0, stirT = 0, rub = 0, rubT = 0, brushK = 0.1f, brushHK = 0.03f, brush1 = 0, brush2 = 0, brush3 = 0, bendK = 0.999f, rubW = 0.2f; double rubPh = 0;
     void prepare (float s) override { Engine::prepare (s); lpL.set (s * 0.2f, 0.7f, s); lpR.set (s * 0.2f, 0.7f, s); }
+    /** the (1,1) mode's frequency per mesh step (radians) at Courant number squared cc: the scheme's dispersion,
+        sin² (ω/2) = cc (sin² (πx/2(G+1)) + sin² (πy/2(G+1))) */
+    static float mode11 (float cc) { static const float s = std::sin ((float) M_PI / (2 * (G + 1))); return 2 * std::asin (std::min (1.0f, std::sqrt (2 * cc) * s)); }
     void setControl (const Control& c, float character) override
     {
         f0 = std::clamp (c.f0 > 30 ? c.f0 : f0, 40.0f, 1600.0f);
-        // the (1,1) mode of a square membrane: f = c·fs_mesh·√2 / (2 (G+1)), with c = √c2
-        const float want = f0 * 2.0f * (G + 1) / (std::sqrt (0.45f) * 1.41421356f);
+        // the mesh rate that tunes the (1,1) mode to f0 at the resting tension; past the sample rate the tension rises instead
+        const float want = kTwoPi * f0 / mode11 (kBaseC2);
         meshRate = std::min (want, sr);
-        c2 = std::clamp (0.45f * std::pow (want / meshRate, 2.0f), 0.01f, 0.49f);
-        loss = 0.00005f + 0.004f * (1 - character) * (1 - c.voicing * 0.5f);
+        if (want <= sr) c2 = kBaseC2;
+        else { static const float s = std::sin ((float) M_PI / (2 * (G + 1))); const float h = std::sin ((float) M_PI * f0 / sr) / s; c2 = std::min (0.49f, 0.5f * h * h); }
+        // sustain: T60 from a quarter second (character 0) to two and a half; voiced input rings longer
+        const float t60 = (0.25f + 2.25f * character) * (0.7f + 0.6f * std::clamp (c.voicing, 0.0f, 1.0f));
+        // frequency-dependent loss (Bilbao's sigma1 term): the first overtone (1,3) dies four times faster than the
+        // fundamental, so a strike opens bright and settles onto f0. Per-mode damping is loss + hfLoss * kappa / 2,
+        // kappa the mode's Laplacian eigenvalue; kept inside the scheme's stability bound c2 + 2 sigma1 <= 1/2
+        {
+            static const float k11 = 8 * std::pow (std::sin ((float) M_PI / (2 * (G + 1))), 2.0f);
+            static const float k13 = 4 * (std::pow (std::sin ((float) M_PI / (2 * (G + 1))), 2.0f) + std::pow (std::sin (3 * (float) M_PI / (2 * (G + 1))), 2.0f));
+            const float sf = 6.91f / (t60 * meshRate), sB = 3 * sf / (k13 - k11);
+            hfLoss = std::min (2 * sB, 0.45f * (0.5f - std::min (0.49f, c2 * 1.12f)));
+            loss = std::clamp (sf - 0.5f * hfLoss * k11, 1e-6f, 0.05f);
+            fundLoss = loss + 0.5f * hfLoss * k11;   // what the fundamental loses per step
+        }
+        bendK = std::exp (-1.0f / (0.06f * meshRate));   // the bend glides back to f0 over about 60 ms, whatever the sustain
+        brushK = 1 - std::exp (-1.3f * mode11 (c2));        // the brush noise: band-passed around the fundamental
+        brushHK = 1 - std::exp (-0.4f * mode11 (c2));       // (no slow push: a quasi-static bulge would blur the pitch)
         strikeX = 0.2f + 0.6f * (0.5f + 0.5f * std::tanh (c.z[0])); strikeY = 0.2f + 0.6f * (0.5f + 0.5f * std::tanh (c.z[1]));
         if (c.onset) { hit = true; hitAmp = dbToGain (c.loud + 10) * c.gate; }
-        stirT = dbToGain (c.loud - 6) * c.gate * std::clamp (c.flatness * 3, 0.0f, 1.0f);
-        const float cut = std::min (meshRate * 0.45f, sr * 0.45f);
+        // between strikes the skin is rubbed (a friction drum, like a cuica: stick-slip at its own fundamental) under
+        // tonal input and brushed (band-passed noise) under noisy input, by the loudness, at two points on the (1,3) /
+        // (3,1) nodal lines and opposite in every m + n odd mode (so the overtones the pickups hear are not fed); scaled
+        // so the ringing level does not depend on the sustain or the mesh rate (a drive at resonance rings ~ 1 / loss,
+        // noise ~ 1 / sqrt (loss))
+        // (noisy: flat and unvoiced; a voiced input with some breath in it is still rubbed)
+        const float noisy = std::clamp (c.flatness * 3, 0.0f, 1.0f) * (1 - 0.8f * std::clamp (c.voicing, 0.0f, 1.0f)), drive = dbToGain (c.loud - 6) * c.gate;
+        rubW = kTwoPi * f0 / meshRate;
+        rubT = drive * (1 - noisy) * 2 * fundLoss * mode11 (c2) * 1.5f;
+        stirT = drive * (0.15f + 0.85f * noisy) * std::sqrt (fundLoss) * 2.5f;
+        const float cut = std::min ({ meshRate * 0.45f, sr * 0.45f, f0 * 8 });
         lpL.set (cut, 0.7f, sr); lpR.set (cut, 0.7f, sr);
     }
     void step()
     {
-        // tension modulation: the energy stored raises the wave speed (pitch glide on hard hits)
-        const float cc = std::min (0.49f, c2 * (1 + 2.5f * std::min (1.0f, energy)));
-        float e = 0;
+        // tension modulation: a hard strike stretches the skin and raises the wave speed (up to about a semitone on the
+        // hardest hit), gliding back to f0
+        const float cc = std::min (0.49f, c2 * (1 + 0.12f * bend));
+        bend *= bendK;
+        const float a = 1 - loss, b = 1 / (1 + loss), s1 = hfLoss;
         for (int x = 1; x <= G; ++x)
             for (int y = 1; y <= G; ++y)
             {
                 const float lap = u1[x + 1][y] + u1[x - 1][y] + u1[x][y + 1] + u1[x][y - 1] - 4 * u1[x][y];
-                float v = (2 * u1[x][y] - (1 - loss) * u2[x][y] + cc * lap) / (1 + loss);
+                const float lap2 = u2[x + 1][y] + u2[x - 1][y] + u2[x][y + 1] + u2[x][y - 1] - 4 * u2[x][y];
+                float v = (2 * u1[x][y] - a * u2[x][y] + cc * lap + s1 * (lap - lap2)) * b;
                 if (! std::isfinite (v)) v = 0;
-                u0[x][y] = v; e += v * v;
+                u0[x][y] = v;
             }
-        energy = std::sqrt (e / (G * G)) * 4;
         std::memcpy (u2, u1, sizeof (u1)); std::memcpy (u1, u0, sizeof (u0));
     }
     void render (float* L, float* R, int n) override
     {
         const double inc = meshRate / sr;
+        const int cx = 1 + (int) (strikeX * (G - 1)), cy = 1 + (int) (strikeY * (G - 1));
         for (int i = 0; i < n; ++i)
         {
-            stir += (stirT - stir) * 0.001f;
+            stir += (stirT - stir) * 0.001f; rub += (rubT - rub) * 0.001f;
             sub += inc;
             while (sub >= 1)
             {
                 sub -= 1;
                 if (hit)
                 {
-                    // a raised-cosine strike, 3 x 3 cells around the latent's point
-                    const int cx = 1 + (int) (strikeX * (G - 1)), cy = 1 + (int) (strikeY * (G - 1));
-                    for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy)
+                    // a raised-cosine strike (a felt mallet), 5 x 5 cells around the latent's point
+                    static const float wt[5] = { 0.25f, 0.75f, 1.0f, 0.75f, 0.25f };
+                    for (int dx = -2; dx <= 2; ++dx) for (int dy = -2; dy <= 2; ++dy)
                     {
-                        const int x = std::clamp (cx + dx, 1, G), y = std::clamp (cy + dy, 1, G);
-                        u1[x][y] += hitAmp * (dx == 0 && dy == 0 ? 1.0f : 0.5f) * 0.6f;
+                        const int x = cx + dx, y = cy + dy;
+                        if (x >= 1 && x <= G && y >= 1 && y <= G) u1[x][y] += hitAmp * wt[dx + 2] * wt[dy + 2] * 0.4f;
                     }
+                    bend = std::min (1.0f, std::max (bend, hitAmp));
                     hit = false;
                 }
-                if (stir > 1e-5f) u1[G / 3][G / 2] += stir * rnd.bi() * 0.05f;
+                brush1 += brushK * (rnd.bi() - brush1); brush2 += brushK * (brush1 - brush2); brush3 += brushHK * (brush2 - brush3);
+                float drv = 0;
+                if (stir > 1e-7f) drv += stir * (brush2 - brush3);
+                if (rub > 1e-9f) { rubPh += rubW; if (rubPh > kTwoPi) rubPh -= kTwoPi; drv += rub * (float) std::sin (rubPh); }
+                if (drv != 0) { u1[5][5] += 0.5f * drv; u1[10][10] += 0.5f * drv; }
                 step();
                 prevOutL = curOutL; prevOutR = curOutR;
-                curOutL = u1[G / 4 + 1][G / 3 + 1] - u1[G / 2][G - 2];
-                curOutR = u1[G - G / 4][G / 3 + 1] - u1[G / 2 + 1][2];
+                curOutL = u1[6][6] + u1[9][9];
+                curOutR = u1[6][9] + u1[9][6];
             }
             const float f = (float) sub;
             const float l = lpL.lp (prevOutL + (curOutL - prevOutL) * f), r = lpR.lp (prevOutR + (curOutR - prevOutR) * f);
@@ -968,7 +1010,8 @@ struct BowedEngine : Engine
         void prepare (int n) { b.assign ((size_t) n, 0); w = 0; }
         float read() const { const float p = (float) w - len; float fp = std::floor (p); const float f = p - fp; int i = (int) fp; const int N = (int) b.size(); i = ((i % N) + N) % N; return b[(size_t) i] * (1 - f) + b[(size_t) ((i + 1) % N)] * f; }
         void write (float x) { b[(size_t) w] = x; w = (w + 1) % (int) b.size(); } };
-    Delay neck, bridge; float lp = 0, f0 = 220, f0T = 220, vel = 0, velT = 0, slope = 3, beta = 0.13f, out = 0, dc = 0;
+    static constexpr float kMaxBow = 0.2f;
+    Delay neck, bridge; float lp = 0, f0 = 220, f0T = 220, vel = 0, velT = 0, gain = 1, gainT = 1, slope = 3, beta = 0.13f, out = 0, dc = 0;
     SVF body[3]; float bodyG[3] { 1.0f, 0.7f, 0.45f };
     void prepare (float s) override
     {
@@ -978,7 +1021,10 @@ struct BowedEngine : Engine
     void setControl (const Control& c, float character) override
     {
         f0T = std::clamp (c.f0 > 30 ? c.f0 : f0T, 40.0f, 2000.0f);
-        velT = std::clamp (dbToGain (c.loud + 14) * c.gate, 0.0f, 0.95f) * (c.voicing > 0.2f || c.loud > -40 ? 1.0f : 0.3f);
+        // the bow's speed follows the loudness only up to what keeps the string in Helmholtz motion on its fundamental
+        // (a faster bow at the same pressure breaks into the octave or the twelfth); louder than that is output gain
+        const float drive = std::clamp (dbToGain (c.loud + 14) * c.gate, 0.0f, 0.95f) * (c.voicing > 0.2f || c.loud > -40 ? 1.0f : 0.3f);
+        velT = std::min (drive, kMaxBow); gainT = velT > 1e-6f ? drive / velT : 1.0f;
         slope = 5.0f - 3.0f * std::clamp (c.flatness * 2 + character * 0.5f, 0.0f, 1.0f);      // lower = more pressure, more scratch
         beta = 0.08f + 0.12f * (0.5f + 0.5f * std::tanh (c.z[2]));
     }
@@ -988,7 +1034,7 @@ struct BowedEngine : Engine
         const float sm = 1 - std::exp (-1.0f / (0.02f * sr));
         for (int i = 0; i < n; ++i)
         {
-            f0 += (f0T - f0) * sm; vel += (velT - vel) * sm;
+            f0 += (f0T - f0) * sm; vel += (velT - vel) * sm; gain += (gainT - gain) * sm;
             // string losses lighter for higher notes (a short string still has to sustain the Helmholtz motion);
             // the loop is shortened by the loss filter's delay at low frequencies, a / (1 - a)
             const float la = std::clamp (0.75f - 0.22f * std::log2 (std::max (1.0f, f0 / 220.0f)), 0.12f, 0.75f);
@@ -1007,7 +1053,7 @@ struct BowedEngine : Engine
             y += 0.3f * x;
             dc += 0.0005f * (y - dc); y -= dc;
             if (! std::isfinite (y)) { y = 0; neck.prepare ((int) neck.b.size()); bridge.prepare ((int) bridge.b.size()); lp = 0; }
-            L[i] += y * 0.8f; R[i] += y * 0.8f;
+            L[i] += y * 0.8f * gain; R[i] += y * 0.8f * gain;
         }
     }
 };
@@ -1230,63 +1276,121 @@ inline const char* modeLineage (int m)
     return n[m];
 }
 
-/** Spectral combination of up to four layer signals (one channel): log-magnitude interpolation ("merge") or the
+/** Spectral combination of up to four layer signals (one channel): a power mean of the magnitudes ("merge") or the
     envelope of one layer pressed onto another's fine structure ("imprint"). STFT 1024, hop 256, Hann^2 OLA. */
 struct SpectralCombiner
 {
-    static constexpr int N = 1024, H = 256, L = 4;
+    static constexpr int N = 1024, H = 256, L = 4, K = N / 2 + 1, kSlots = 8;
     static constexpr float kInvScale = 1.0f;   // RealFFT's inverse scaling (checked: a single layer comes back at unity)
+    // merge: the power mean's exponent. 2: each bin's magnitude is the layers' weighted rms, so a layer's own bands stand
+    // against the shared ones as they do in a stack (1/2, as it was, softened them ~18 dB more and buried them under the
+    // other three); it stays one sound: one phase per bin, the strongest layer's
+    static constexpr float kMergeP = 2.0f;
+    // imprint: the carrier is whitened down to kRangeDb under its envelope's peak (no further); the envelope layer asks for
+    // nothing deeper than kFloorDb under its own peak (below that it is only its noise floor). Noise stands in for the
+    // carrier where its detail has died away since it last sounded there (kDecayDb under what that band held, the hold
+    // falling by half in ~200 ms: a struck carrier's tail), and faintly (kFillPow) where it has never had any, but only
+    // where the envelope is within kFillDb of its peak. The envelope layer's envelope glides frame to frame (kEnvGlide).
+    // The carrier is whitened partly (kWhitenHeld) by what each band held lately rather than by this frame alone: a
+    // click or a strike, the only thing in a band for a moment, is not lifted to the envelope's level.
+    static constexpr float kRangeDb = 40, kFloorDb = 60, kFillDb = 40, kDecayDb = 8;
+    static constexpr float kHoldDecay = 0.982f, kEnvGlide = 0.3f, kFillPow = 0.1f, kWhitenHeld = 0.25f;
     RealFFT fft; std::vector<float> win, frame, ola, out; std::array<std::vector<float>, L> in; std::array<std::vector<std::complex<float>>, L> X;
-    std::vector<std::complex<float>> Y; std::vector<float> envA, envB; int fill = 0, outPos = 0; float norm = 1;
+    std::vector<std::complex<float>> Y; int fill = 0, outPos = 0; float norm = 1, noiseK = 2;
+    // imprint: the two power spectra, their envelopes, and per carrier slot the gains (smoothed frame to frame)
+    std::vector<float> pC, pE, envC, envE, tgC, tgN; std::vector<double> cum;
+    std::array<std::vector<float>, kSlots> gC, gN, cHold, eHold; std::array<bool, kSlots> fresh {}; std::vector<std::complex<float>> Z;
+    std::array<double, kSlots> slowE {}, slowC {};
+    std::vector<std::complex<float>> phasors; uint32_t rng = 0x9e3779b9u;
     void prepare()
     {
         fft.init (N); win.resize (N); for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (kTwoPi * i / N);
         double ws = 0; for (float w : win) ws += w * w; norm = (float) (H / ws);
-        frame.assign (N, 0); ola.assign (N, 0); out.assign (H, 0); for (auto& v : in) v.assign (N, 0); for (auto& v : X) v.assign (N / 2 + 1, {});
-        Y.assign (N / 2 + 1, {}); envA.assign (N / 2 + 1, 0); envB = envA; m.assign (N / 2 + 1, 0); fill = 0; outPos = 0;
-        etS.fill (0); eoS.fill (0);
+        noiseK = std::sqrt ((float) N / H);   // a spectrum written directly (no analysis window) comes back this much quieter
+        frame.assign (N, 0); ola.assign (N, 0); out.assign (H, 0); for (auto& v : in) v.assign (N, 0); for (auto& v : X) v.assign (K, {});
+        Y.assign (K, {}); fill = 0; outPos = 0;
+        pC.assign (K, 0); pE = pC; envC = pC; envE = pC; tgC = pC; tgN = pC; cum.assign (K + 1, 0);
+        for (auto& g : gC) g.assign (K, 0); for (auto& g : gN) g.assign (K, 0); for (auto& g : cHold) g.assign (K, 0); for (auto& g : eHold) g.assign (K, 0); Z.assign (K, {});
+        fresh.fill (true); slowE.fill (0); slowC.fill (0);
+        phasors.resize (4096); uint32_t r = 12345;
+        for (auto& p : phasors) { r ^= r << 13; r ^= r >> 17; r ^= r << 5; const float a = kTwoPi * (float) (r & 0xffffff) / 16777216.0f; p = { std::cos (a), std::sin (a) }; }
     }
-    std::vector<float> m;
-    std::vector<std::complex<float>> Z; std::array<double, 8> etS {}, eoS {};
-    /** Y += w * (carrier's spectrum, shaped to the envelope layer's envelope). The gain per bin is bounded (a carrier
-        that is nearly silent somewhere must not be blown up into spikes), and the frame takes the envelope layer's
-        energy, so the imprint plays at the level of the sound whose envelope it wears. */
-    void imprintInto (const std::vector<std::complex<float>>& carrier, const std::vector<float>& envC, const std::vector<float>& envE,
-                      const std::vector<std::complex<float>>& envelopeLayer, float w, int slot)
+    /** the spectral envelope: the power spectrum averaged over about a third of an octave (never under 7 bins, wider
+        than the partials of a note, so it is the envelope and not the partials) */
+    void envelope (const std::vector<float>& p, std::vector<float>& env)
     {
-        const int n = (int) carrier.size(); Z.resize ((size_t) n);
-        double meanC = 0; for (int k = 0; k < n; ++k) meanC += envC[(size_t) k]; meanC /= n;
-        const float floorC = (float) (0.05 * meanC) + 1e-9f;
-        double eo = 0, et = 0;
-        for (int k = 0; k < n; ++k)
+        cum[0] = 0; for (int k = 0; k < K; ++k) cum[(size_t) k + 1] = cum[(size_t) k] + p[(size_t) k];
+        for (int k = 0; k < K; ++k)
         {
-            const float g = std::min (8.0f, envE[(size_t) k] / std::max (envC[(size_t) k], floorC));
-            Z[(size_t) k] = carrier[(size_t) k] * g;
-            eo += std::norm (Z[(size_t) k]); et += std::norm (envelopeLayer[(size_t) k]);
+            const int hw = std::max (1, (int) (0.12f * (float) k + 0.5f)), lo = std::max (0, k - hw), hi = std::min (K - 1, k + hw);
+            env[(size_t) k] = (float) ((cum[(size_t) hi + 1] - cum[(size_t) lo]) / (hi - lo + 1));
         }
-        // matched over ~80 ms, not per frame: a pulse or a click in the carrier keeps its size against its surroundings
-        // (per frame, every frame that holds a pulse would be pushed up to the envelope layer's energy)
-        auto& sT = etS[(size_t) slot]; auto& sO = eoS[(size_t) slot];
-        if (sO <= 0) { sT = et; sO = eo; } else { sT += 0.064 * (et - sT); sO += 0.064 * (eo - sO); }
-        const float gn = sO > 1e-20 ? (float) std::min (3.0, std::sqrt (sT / sO)) : 0.0f;
-        for (int k = 0; k < n; ++k) Y[(size_t) k] += w * gn * Z[(size_t) k];
     }
-    void smoothEnv (const std::vector<std::complex<float>>& S, std::vector<float>& env)
+    /** Y += w * (the carrier's detail, wearing the envelope layer's spectral envelope).
+        Both envelopes are power spectra smoothed over a third of an octave. The carrier is whitened by its own envelope
+        (bounded: kRangeDb) and coloured with the envelope layer's, the gain smoothed once more across frequency (in dB)
+        and from frame to frame (at once down, slowly up: a carrier's onset is never met by the large gain its quiet
+        tail had); where the carrier has nothing left to give, noise voices the envelope. The frame follows the
+        carrier's own dynamics, at the envelope layer's level over about 150 ms (bounded: +-6 dB). */
+    void imprintInto (const std::vector<std::complex<float>>& carrier, const std::vector<std::complex<float>>& envelopeLayer, float w, int slot)
     {
-        // envelope: moving average of the magnitude over ±8 bins
-        const int n = (int) S.size(); double acc = 0; int cnt = 0;
-        m.resize ((size_t) n); for (int k = 0; k < n; ++k) m[(size_t) k] = std::abs (S[(size_t) k]);
-        for (int k = 0; k < n; ++k)
+        double lc = 0, le = 0;
+        for (int k = 0; k < K; ++k) { pC[(size_t) k] = std::norm (carrier[(size_t) k]); pE[(size_t) k] = std::norm (envelopeLayer[(size_t) k]); lc += pC[(size_t) k]; le += pE[(size_t) k]; }
+        auto& sE = slowE[(size_t) slot]; auto& sC = slowC[(size_t) slot];
+        if (sE <= 0 && sC <= 0) { sE = le; sC = lc; } else { sE += 0.035 * (le - sE); sC += 0.035 * (lc - sC); }
+        if (lc < 1e-14 || le < 1e-14) return;   // nothing to carry, or no envelope to wear: silence
+        envelope (pC, envC); envelope (pE, envE);
+        double sc = 0, se = 0; float mx = 0, mxE = 0;
+        for (int k = 0; k < K; ++k) { sc += envC[(size_t) k]; se += envE[(size_t) k]; mx = std::max (mx, envC[(size_t) k]); mxE = std::max (mxE, envE[(size_t) k]); }
+        const float ic = (float) (1.0 / sc), ie = (float) (1.0 / se), fl = mx * ic * std::pow (10.0f, -kRangeDb / 10);
+        const float flE = mxE * ie * std::pow (10.0f, -kFillDb / 10), eFl = mxE * ie * std::pow (10.0f, -kFloorDb / 10);
+        const float kDecayed = std::pow (10.0f, -kDecayDb / 10);
+        const float ratio = (float) std::clamp (sE / std::max (sC, 1e-20), 0.25, 4.0);   // (+-6 dB: a sparse carrier is not blown up to a dense envelope's level)
+        const float toUnit = 1.0f / std::sqrt ((float) lc);
+        auto& gc = gC[(size_t) slot]; auto& gn = gN[(size_t) slot]; auto& ch = cHold[(size_t) slot];
+        const bool first = fresh[(size_t) slot]; fresh[(size_t) slot] = false;
+        for (int k = 0; k < K; ++k)
         {
-            const int lo = std::max (0, k - 8), hi = std::min (n - 1, k + 8);
-            if (k == 0) { acc = 0; for (int j = lo; j <= hi; ++j) acc += m[(size_t) j]; cnt = hi - lo + 1; }
-            else { if (k + 8 < n) { acc += m[(size_t) (k + 8)]; ++cnt; } if (k - 9 >= 0) { acc -= m[(size_t) (k - 9)]; --cnt; } }
-            env[(size_t) k] = (float) (acc / std::max (1, cnt));
+            const float c = envC[(size_t) k] * ic;
+            auto& es = eHold[(size_t) slot][(size_t) k];   // (the envelope glides: a pulsed envelope layer must not flutter the carrier's partials)
+            es = first ? envE[(size_t) k] * ie : es + kEnvGlide * (envE[(size_t) k] * ie - es);
+            const float e = es + eFl;
+            ch[(size_t) k] = first ? c : std::max (c, ch[(size_t) k] * kHoldDecay);
+            // noise stands in where the carrier has nothing (more than kRangeDb down), or where its detail has died away
+            // since it last sounded there (a struck carrier's ringing tail: the envelope it wears still asks for that band)
+            const float gone = std::clamp (1.0f - c / (kDecayed * ch[(size_t) k] + 1e-30f), 0.0f, 1.0f);
+            const float absent = fl / (c + fl), fillFrac = std::max (absent, gone);
+            tgC[(size_t) k] = 0.5f * std::log (e * (1 - fillFrac) / (kWhitenHeld * ch[(size_t) k] + (1 - kWhitenHeld) * c + fl) + 1e-30f);
+            tgN[(size_t) k] = std::sqrt (e * std::max (kFillPow * absent, gone) * e / (e + flE));
         }
+        // the carrier's gain is smoothed across frequency once more (in dB, over the same third of an octave): a gain
+        // that jumps from bin to bin is a long filter, and a long filter on a short frame folds onsets round into clicks
+        cum[0] = 0; for (int k = 0; k < K; ++k) cum[(size_t) k + 1] = cum[(size_t) k] + tgC[(size_t) k];
+        double ez = 0;
+        for (int k = 0; k < K; ++k)
+        {
+            const int hw = std::max (1, (int) (0.12f * (float) k + 0.5f)), lo = std::max (0, k - hw), hi = std::min (K - 1, k + hw);
+            const float tc = std::exp ((float) ((cum[(size_t) hi + 1] - cum[(size_t) lo]) / (hi - lo + 1))), tn = tgN[(size_t) k];
+            if (first) { gc[(size_t) k] = tc; gn[(size_t) k] = tn; }
+            else
+            {
+                gc[(size_t) k] += (tc < gc[(size_t) k] ? 1.0f : 0.15f) * (tc - gc[(size_t) k]);
+                gn[(size_t) k] += (tn < gn[(size_t) k] ? 1.0f : 0.15f) * (tn - gn[(size_t) k]);
+            }
+            rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+            Z[(size_t) k] = carrier[(size_t) k] * (toUnit * gc[(size_t) k]) + phasors[(size_t) (rng & 4095u)] * (noiseK * gn[(size_t) k]);
+            ez += std::norm (carrier[(size_t) k] * (toUnit * gc[(size_t) k])) + (double) gn[(size_t) k] * gn[(size_t) k];
+        }
+        // the frame follows the carrier's own dynamics, at the envelope layer's level over ~150 ms (the energy as it will
+        // come out: the noise is written noiseK louder, since it comes back from the inverse transform that much quieter)
+        // (at most +6 dB onto what the gains give: while they glide up after an onset the frame may come out a little
+        // quiet, never lifted as a whole onto the few bins whose gains are still high)
+        const float amp = std::sqrt ((float) (lc * ratio / std::max (ez, 0.25)));
+        for (int k = 0; k < K; ++k) Y[(size_t) k] += (w * amp) * Z[(size_t) k];
     }
     /** push one sample per layer; returns the combined sample (latency N). weights: per-layer, sum to 1.
-        mode 0 = merge (a weighted power mean of the magnitudes, p = 1/2, phase of the strongest; each frame keeps the layers'
-        weighted energy),
+        mode 0 = merge (a weighted power mean of the magnitudes, p = 2, phase of the strongest; each frame keeps the
+        layers' weighted energy),
         1 = imprint (layer 0's envelope on the others), 2 = two-way imprint of layers 0 and 1: w[0] puts 0's envelope on 1,
         w[1] puts 1's envelope on 0 */
     float process (const float* x, const float* w, int mode)
@@ -1305,44 +1409,43 @@ struct SpectralCombiner
             }
             if (mode == 0)
             {
-                for (int k = 0; k <= N / 2; ++k)
+                for (int k = 0; k < K; ++k)
                 {
-                    // a power mean (p = 1/2) of the magnitudes: what the layers share is reinforced, and what only one layer
-                    // has is softened but kept (a geometric mean would cancel it: four different engines share little)
+                    // a power mean of the magnitudes (kMergeP): what only one layer has is kept as clearly as in a stack
+                    // (a geometric mean would cancel it: four different engines share little)
                     double sm = 0; float best = -1; std::complex<float> ph (1, 0);
                     for (int l = 0; l < L; ++l)
                     {
                         if (w[l] <= 0) continue;
                         const float m = std::abs (X[(size_t) l][(size_t) k]);
-                        sm += w[l] * std::sqrt ((double) m);
+                        if constexpr (kMergeP == 2.0f) sm += w[l] * (double) m * m;
+                        else if (m > 1e-20f) sm += w[l] * std::pow ((double) m, (double) kMergeP);
                         if (m * w[l] > best) { best = m * w[l]; ph = m > 1e-12f ? X[(size_t) l][(size_t) k] / m : std::complex<float> (1, 0); }
                     }
-                    Y[(size_t) k] = (float) (sm * sm) * ph;
+                    if constexpr (kMergeP == 2.0f) Y[(size_t) k] = (float) std::sqrt (sm) * ph;
+                    else Y[(size_t) k] = (float) std::pow (sm, 1.0 / kMergeP) * ph;
                 }
-                // a geometric mean sinks where the spectra do not overlap: keep the layers' weighted energy
+                // the mean sinks where the spectra do not overlap: keep the layers' weighted energy
                 double et = 0, eo = 0;
-                for (int l = 0; l < L; ++l) if (w[l] > 0) { double e = 0; for (int k = 0; k <= N / 2; ++k) e += std::norm (X[(size_t) l][(size_t) k]); et += w[l] * e; }
-                for (int k = 0; k <= N / 2; ++k) eo += std::norm (Y[(size_t) k]);
-                if (eo > 1e-20) { const float g = (float) std::min (8.0, std::sqrt (et / eo)); for (auto& y : Y) y *= g; }
+                for (int l = 0; l < L; ++l) if (w[l] > 0) { double e = 0; for (int k = 0; k < K; ++k) e += std::norm (X[(size_t) l][(size_t) k]); et += w[l] * e; }
+                for (int k = 0; k < K; ++k) eo += std::norm (Y[(size_t) k]);
+                if (eo > 1e-20) { const float g = (float) std::min (8.0, std::sqrt (et / eo)); for (auto& v : Y) v *= g; }
             }
             else if (mode == 2)
             {
-                smoothEnv (X[0], envA); smoothEnv (X[1], envB);
                 std::fill (Y.begin(), Y.end(), std::complex<float> (0, 0));
-                if (w[0] > 0) imprintInto (X[1], envB, envA, X[0], w[0], 0);   // the first's envelope on the second
-                if (w[1] > 0) imprintInto (X[0], envA, envB, X[1], w[1], 1);   // the second's on the first
+                if (w[0] > 0) imprintInto (X[1], X[0], w[0], 0); else fresh[0] = true;   // the first's envelope on the second
+                if (w[1] > 0) imprintInto (X[0], X[1], w[1], 1); else fresh[1] = true;   // the second's on the first
             }
             else
             {
-                smoothEnv (X[0], envA);
                 std::fill (Y.begin(), Y.end(), std::complex<float> (0, 0));
                 double ws = 0; for (int l = 1; l < L; ++l) if (w[l] > 0) ws += (double) w[l] * w[l];
                 const float wn = ws > 0 ? (float) (1.0 / std::sqrt (ws)) : 0.0f;   // (several carriers: their power sums to one)
                 for (int l = 1; l < L; ++l)
                 {
-                    if (w[l] <= 0) continue;
-                    smoothEnv (X[(size_t) l], envB);
-                    imprintInto (X[(size_t) l], envB, envA, X[0], w[l] * wn, 2 + l);
+                    if (w[l] <= 0) { fresh[(size_t) (2 + l)] = true; continue; }
+                    imprintInto (X[(size_t) l], X[0], w[l] * wn, 2 + l);
                 }
             }
             fft.inverse (Y.data(), frame.data());
@@ -1372,6 +1475,7 @@ struct Synth
     struct Layer { int mode = 0; bool on = false; float level = 1, pan = 0, character = 0.3f; };
     std::array<Layer, kLayers> layers;
     std::array<std::vector<float>, kLayers> bufL, bufR;
+    static constexpr float kMergeFloor = 0.6f;   // merge, three or four layers: the least weight a live layer has against the leading one
     SpectralCombiner specL, specR;
     float lastW[kLayers] {}, lastShown[kLayers] {};
     float layerPeak[kLayers] {};       // each layer's peak this block, after its level (the gain page)
@@ -1380,9 +1484,16 @@ struct Synth
     // dynamics. Only moves while there is sound to match (decays ring out on their own); never boosts near-silence.
     bool matchLevels = true;
     float targetDb = -60, layerMs[kLayers] {}, corrDb[kLayers] {}, corrGain[kLayers] {}, sampleRate = 48000;
+    // (1.3) the correction is remembered per engine: switching a layer's engine used to keep the old engine's
+    // correction (up to +18 dB for a quiet one) on the new one — measured: a +31 dB jump in 100 ms, then a 300 ms
+    // slide back. Now a layer takes the correction it last had with that engine (or starts 12 dB down with one it has
+    // not played), measures the new engine fast for its first 150 ms, and always lets an overshoot fall in 100 ms.
+    int lastMode[kLayers] { -1, -1, -1, -1 }; bool wasLive[kLayers] {};
+    float memoDb[kLayers][(int) Mode::Count] {}; bool memoSet[kLayers][(int) Mode::Count] {};
+    int fastLeft[kLayers] {};
     void prepare (float sr, int maxBlock, Corpus* corpus)
     {
-        sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; }
+        sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; lastMode[l] = -1; wasLive[l] = false; fastLeft[l] = 0; }
         for (auto* e : all) e->prepare (sr);
         grains.corpus = mosaic.corpus = tape.corpus = corpus;
         for (auto& b : bufL) b.assign ((size_t) maxBlock, 0); for (auto& b : bufR) b.assign ((size_t) maxBlock, 0);
@@ -1394,8 +1505,20 @@ struct Synth
         for (int k = 0; k < l; ++k) if (layers[(size_t) k].on && layers[(size_t) k].mode == layers[(size_t) l].mode) return false;
         return true;
     }
-    void setControl (const Control& c)
+    /** (1.3) a control frame with a non-finite value is mended before any engine sees it: an engine's state that
+        once took a NaN (a filter, a waveguide, a phase) kept it, and that layer was silent for the rest of the session */
+    static void sanitise (Control& c)
     {
+        auto fix = [] (float* v, int n, float def) { for (int i = 0; i < n; ++i) if (! std::isfinite (v[i])) v[i] = def; };
+        fix (c.mel, kMel, -80); fix (c.chroma, kChroma, 0); fix (c.harm, kHarm, 0); fix (c.noise, kNoise, -80); fix (c.z, kZ, 0);
+        if (! std::isfinite (c.f0) || c.f0 <= 0) c.f0 = 220;
+        fix (&c.voicing, 1, 0); fix (&c.loud, 1, -60); if (! std::isfinite (c.centroid) || c.centroid <= 0) c.centroid = 1000;
+        fix (&c.flatness, 1, 0.1f); fix (&c.flux, 1, 0); fix (&c.gate, 1, 1); fix (&c.earF0, 1, 0); fix (&c.earGlideMs, 1, 40);
+    }
+    uint64_t engineResets = 0;   // (1.3) health: engines restarted after producing a non-finite sample
+    void setControl (const Control& in)
+    {
+        Control c = in; sanitise (c);
         targetDb = c.loud;
         for (int l = 0; l < kLayers; ++l) if (layerLive (l)) all[layers[(size_t) l].mode]->setControl (c, layers[(size_t) l].character);
     }
@@ -1403,26 +1526,67 @@ struct Synth
     void renderLayer (int l, int n)
     {
         std::fill (bufL[(size_t) l].begin(), bufL[(size_t) l].begin() + n, 0.0f); std::fill (bufR[(size_t) l].begin(), bufR[(size_t) l].begin() + n, 0.0f);
-        if (! layerLive (l)) return;
+        if (! layerLive (l)) { wasLive[l] = false; return; }
+        {
+            const int md = std::clamp (layers[(size_t) l].mode, 0, (int) Mode::Count - 1);
+            if (md != lastMode[l] || ! wasLive[l])
+            {
+                if (lastMode[l] >= 0 && wasLive[l]) { memoDb[l][lastMode[l]] = corrDb[l]; memoSet[l][lastMode[l]] = true; }
+                corrDb[l] = memoSet[l][md] ? memoDb[l][md] : (matchLevels ? -12.0f : 0.0f);
+                corrGain[l] = 0;          // (no glide from the old engine's gain: the new one starts where it should)
+                layerMs[l] = 0;           // its loudness is measured afresh
+                fastLeft[l] = (int) (0.15f * sampleRate);
+                lastMode[l] = md;
+            }
+            wasLive[l] = true;
+        }
         all[layers[(size_t) l].mode]->render (bufL[(size_t) l].data(), bufR[(size_t) l].data(), n);
+        {   // (1.3) an engine that produced a non-finite sample starts again (prepare resets its state; the buffers it
+            // keeps are already the right size, so nothing is allocated) and this segment is silent
+            bool ok = true; for (int i = 0; i < n && ok; ++i) ok = std::isfinite (bufL[(size_t) l][(size_t) i]) && std::isfinite (bufR[(size_t) l][(size_t) i]);
+            if (! ok)
+            {
+                all[layers[(size_t) l].mode]->prepare (sampleRate); ++engineResets;
+                std::fill (bufL[(size_t) l].begin(), bufL[(size_t) l].begin() + n, 0.0f); std::fill (bufR[(size_t) l].begin(), bufR[(size_t) l].begin() + n, 0.0f);
+            }
+            if (! std::isfinite (layerMs[l]) || ! std::isfinite (corrDb[l]) || ! std::isfinite (corrGain[l])) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; }
+        }
         double e = 0;
         for (int i = 0; i < n; ++i) e += 0.5 * (bufL[(size_t) l][(size_t) i] * bufL[(size_t) l][(size_t) i] + bufR[(size_t) l][(size_t) i] * bufR[(size_t) l][(size_t) i]);
-        const float a = 1 - std::exp (-(float) n / (0.3f * sampleRate));
-        layerMs[l] += a * ((float) (e / std::max (1, n)) - layerMs[l]);
+        const bool fast = fastLeft[l] > 0; fastLeft[l] = std::max (0, fastLeft[l] - n);
+        const float msBefore = layerMs[l];   // (the layer's own recent level, before this block)
+        bool burstRamp = false;
+        const float a = 1 - std::exp (-(float) n / ((fast ? 0.04f : 0.3f) * sampleRate));
+        layerMs[l] += (layerMs[l] <= 0 ? 1.0f : a) * ((float) (e / std::max (1, n)) - layerMs[l]);
         if (! matchLevels) corrDb[l] = 0;
         const float levelDb = 10 * std::log10 (layerMs[l] + 1e-20f);
         if (matchLevels && targetDb > -50 && levelDb > -90)
         {
-            const float want = std::clamp (targetDb - levelDb, -24.0f, 18.0f);
-            corrDb[l] += (want - corrDb[l]) * std::min (1.0f, (float) n / (0.3f * sampleRate));
+            float want = std::clamp (targetDb - levelDb, -24.0f, 18.0f);
+            // (1.3) an engine more than 30 dB under the target is silent or ringing out (modal, membrane and voice wait
+            // for an excitation): no boost is built up on it — measured, that boost let the next strike out up to 31 dB
+            // too loud
+            if (levelDb < targetDb - 30) want = std::min (want, corrDb[l]);
+            const float tc = fast ? 0.05f : want < corrDb[l] ? 0.1f : 0.3f;   // down quickly, up gently
+            corrDb[l] += (want - corrDb[l]) * std::min (1.0f, (float) n / (tc * sampleRate));
+        }
+        if (matchLevels && targetDb > -50 && e > 0 && (float) (e / std::max (1, n)) > 4.0f * msBefore)   // (the engine itself jumped 6 dB+: a strike, not a change of target)
+        {
+            // and a burst is caught in the block it happens: this block more than 6 dB over the target after the
+            // correction takes the excess off at once
+            const float blockDb = 10 * std::log10 ((float) (e / std::max (1, n)) + 1e-20f) + corrDb[l];
+            // only the boost is taken back (never below 0 dB of correction): an impulsive engine (pulsar, tape's dust)
+            // jumps over its own average all the time and is left as it plays; the danger was a boost built on silence
+            if (blockDb > targetDb + 6 && corrDb[l] > 0) { corrDb[l] = std::max (0.0f, corrDb[l] - (blockDb - (targetDb + 6))); burstRamp = true; }   // (over 2 ms: a glide across the whole block let the strike's start through at the old gain; a step clicks)
         }
         // the gain glides across the segment from where the last one left it (a step per segment is a click)
         const float g1 = dbToGain (corrDb[l]), g0 = corrGain[l] > 0 ? corrGain[l] : g1;
         corrGain[l] = g1;
         if (std::abs (g1 - 1) > 1e-4f || std::abs (g0 - 1) > 1e-4f)
         {
-            const float dg = (g1 - g0) / (float) std::max (1, n);
-            for (int i = 0; i < n; ++i) { const float g = g0 + dg * (float) (i + 1); bufL[(size_t) l][(size_t) i] *= g; bufR[(size_t) l][(size_t) i] *= g; }
+            const int ramp = burstRamp ? std::min (n, std::max (1, (int) (0.002f * sampleRate))) : n;
+            const float dg = (g1 - g0) / (float) std::max (1, ramp);
+            for (int i = 0; i < n; ++i) { const float g = i < ramp ? g0 + dg * (float) (i + 1) : g1; bufL[(size_t) l][(size_t) i] *= g; bufR[(size_t) l][(size_t) i] *= g; }
         }
     }
     /** morph weights: equal-power crossfade along the live layers at position m (0..1) */
@@ -1433,6 +1597,19 @@ struct Synth
         if (n == 1) { w[live[0]] = 1; return; }
         const float p = std::clamp (m, 0.0f, 1.0f) * (n - 1); const int i = std::min (n - 2, (int) p); const float f = p - i;
         w[live[i]] = std::cos (f * (float) M_PI * 0.5f); w[live[i + 1]] = std::sin (f * (float) M_PI * 0.5f);
+    }
+    /** merge weights (sum 1) for the live layers at morph position m: every live layer takes part, always; the morph
+        tilts the balance along them (at 0.5 they count about equally; at an end that layer leads, and with three or
+        four layers the farthest still counts at least kMergeFloor of the leader: clearly heard, never left out) */
+    static void mergeWeights (const bool* live, float m, float* ww)
+    {
+        int idx[kLayers]; int nl = 0; for (int l = 0; l < kLayers; ++l) { ww[l] = 0; if (live[l]) idx[nl++] = l; }
+        const float pos = std::clamp (m, 0.0f, 1.0f) * (float) std::max (0, nl - 1);
+        const float sg = nl <= 2 ? 0.8f : 0.6f * (float) nl, den = 2 * sg * sg;   // (two layers: a steeper tilt, four: a gentle one)
+        const float fl = kMergeFloor * (float) std::clamp (nl - 2, 0, 2) / 2;      // (two layers: the plain tilt; four: the full floor)
+        float s = 0;
+        for (int j = 0; j < nl; ++j) { const float d = (float) j - pos; ww[idx[j]] = fl + (1 - fl) * std::exp (-d * d / den); s += ww[idx[j]]; }
+        for (int l = 0; l < kLayers; ++l) ww[l] = s > 0 ? ww[l] / s : 0;
     }
     /** render n samples into outL/outR (added). latency of the spectral modes: SpectralCombiner::N samples */
     void render (float* outL, float* outR, int n, Combine mode, float morph)
@@ -1490,13 +1667,8 @@ struct Synth
         }
         else if (mode == Combine::Merge)
         {
-            // every live layer takes part, always; the morph tilts the balance along them (at 0.5 they count about
-            // equally; at an end that layer leads and the farthest still has about a quarter of its say)
-            float ww[4] {}; { int live[kLayers]; int nl = 0; for (int l = 0; l < kLayers; ++l) if (layerLive (l)) live[nl++] = l;
-              float s = 0; const float pos = std::clamp (morph, 0.0f, 1.0f) * (float) std::max (0, nl - 1);
-              const float sg = std::max (0.9f, 0.6f * (float) nl), den = 2 * sg * sg;
-              for (int j = 0; j < nl; ++j) { const float d = (float) j - pos; ww[live[j]] = std::exp (-d * d / den); s += ww[live[j]]; }
-              for (int l = 0; l < kLayers; ++l) ww[l] = s > 0 ? ww[l] / s : 0;
+            float ww[4] {}; { bool live[kLayers]; for (int l = 0; l < kLayers; ++l) live[l] = layerLive (l);
+              mergeWeights (live, morph, ww);
               // (the layer rows show how much each layer counts: the leading one full)
               float mx = 0; for (int l = 0; l < kLayers; ++l) mx = std::max (mx, ww[l]);
               for (int l = 0; l < kLayers; ++l) w[l] = mx > 0 ? ww[l] / mx : 0; }
@@ -1532,7 +1704,11 @@ struct Synth
         else morphWeights (morph, w);
         for (int l = 0; l < kLayers; ++l)
         {
-            const float g = w[l] * layers[(size_t) l].level;
+            // the gain page's meter: each layer's peak after its level, as render() measures it
+            float pk = 0; const float lv = layers[(size_t) l].level;
+            if (layerLive (l)) for (int i = 0; i < n; ++i) pk = std::max (pk, std::max (std::abs (bufL[(size_t) l][(size_t) i]), std::abs (bufR[(size_t) l][(size_t) i])) * lv);
+            layerPeak[l] = pk;
+            const float g = w[l] * lv;
             if (g <= 0) continue;
             for (int i = 0; i < n; ++i) { Ls[l][i] = bufL[(size_t) l][(size_t) i] * g; Rs[l][i] = bufR[(size_t) l][(size_t) i] * g; }
         }

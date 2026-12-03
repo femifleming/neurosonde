@@ -1,6 +1,6 @@
 # neurosonde
 
-An **audio effect** for macOS (VST3, app), Windows (VST3, app) and Linux (VST3, LV2, app): it goes on an audio
+An **audio effect** for macOS (VST3, app), Windows (VST3, app) and Linux (VST3, app): it goes on an audio
 track, learns from the audio that passes through it (live, or from files), and resynthesises generative sound from
 what it has learned. No MIDI: audio in, audio out. Plus **neurogrande** (formerly *neurosonde space*), the same
 instrument rendered into space, placed by networks that learn the stereo image and the room of what it hears.
@@ -69,9 +69,9 @@ instrument rendered into space, placed by networks that learn the stereo image a
     units** (Cov_x E_q[z_u] > 0.01, Burda et al. 2016: the posterior-collapse check) and, for the spatial network, the
     held-out NLL and the **coverage** of its ±1σ interval (68% when calibrated; tested ≈71%),
   - **memories**: named snapshots to go back to (Empty Set built tracks from earlier, rougher stages).
-- **patch notes**: hashed character n-grams (fastText-style, random projection) + 8 lexicon axes
-  (bright warm dense motion rough wide wet dream, with negation) → a 32-d vector that conditions the network, names
-  the stars, and steers the sound directly. The journal is shared by every instance and the app.
+- **patch notes**: hashed character n-grams (fastText-style, random projection) and the lexicon's 35 axes of meaning
+  (see *the words*) → a 32-d vector that conditions the network and names the stars; the words also steer the
+  sound's parameters directly. The journal is shared by every instance and the app.
 - **synthesis**: four layers, each one of 18 engines, all driven by what the network decodes every 10 ms (the
   spectral envelope, the harmonic distribution, the noise bands, pitch, loudness, brightness, noisiness, onsets and
   the latent itself). `character` is each engine's own extra dimension.
@@ -134,8 +134,10 @@ header, F11, or ctrl-cmd-f; on macOS also the green button). The layout scales t
 smallest canvas, and a wider or taller window gives the pages more room. The size is kept with the session.
 
 - **constellation** (the main page): layers and dream on the left (the dream panel shows the 16 latent dimensions
-  as 8-bit binary cells), overview and learning on the right, the hud at the bottom: four sliders,
-  lucidity | temperature over drift | gravity. In the middle, what the network has learned, drawn as it is: the **self-organising map** (Kohonen) that
+  as 8-bit binary cells), overview and learning on the right, the hud at the bottom (1.3: three columns, mirror-
+  symmetric): lucidity | **network speed** | temperature, drift | **master drift** | gravity, **dream speed** | drift
+  period | drift behaviour, then drift direction | freeze drift | seed (see *network health, speeds and master
+  drift*). In the middle, what the network has learned, drawn as it is: the **self-organising map** (Kohonen) that
   tiles the 16-d latent space with 16 × 16 nodes, each at its true grid position (node at row r, column c sits at
   (c / 15, r / 15), the same coordinates the probe uses).
   - cell shade: the **U-matrix**, the mean latent distance from a node's codebook vector to its four neighbours
@@ -207,12 +209,74 @@ thread under its own lock; ui/LabView.h draws it). Seven panels:
 - **latent → synthesis**: how z was made — z = λ z_in + (1 − λ) z_dream, then z += g (z_probe − z), then z += drift
   (an Ornstein–Uhlenbeck step) — with λ, g, the drift amount and the size of each part; the 16 dimensions of z with
   z_in and z_dream marked; and what the decoder sends to the engines: the harmonic distribution (48, to the additive
-  engine), the noise bands (32, dB), f0 and where it comes from (network, input or keys), voicing, loudness,
+  engine), the noise bands (32, dB), f0 and where it comes from (network or input), voicing, loudness,
   centroid and flatness. Until step 200 the engines follow the analysis; after that the network drives them.
 - **held-out frame**: a frame never trained on, through the encoder's mean and the decoder: the 64 mel bands x vs x̂,
   the 48 harmonics (target vs softmax), the 32 noise bands, the 8 scalars, its latent μ ± σ, the KL per latent
   dimension (batch EMA), and the squared error per output (84 features | 48 harmonics | 32 noise, batch EMA, log
   scale): which parts of the sound it has learned.
+
+## network health, speeds and master drift (1.3)
+
+**Why the network used to go dead.** In 1.2 the network went dark after a long session: black cells in the dream
+panel, silence from the processing models, until the plug-in was reloaded. The cause, measured: the echo-state
+reservoir learns its readout by recursive least squares with a forgetting factor (λ = 0.9995). Its inverse-correlation
+matrix P is divided by λ every frame, and in every direction the input does not excite (a held note, a drone,
+silence, and most of a reservoir's 257 correlated dimensions) nothing pulls it back, so it grows as e^(0.0005 n): past
+the range of a float after **20–30 minutes** of learning at 100 frames a second. The readout became NaN; the NaN
+reached the dream (reservoir or both engines) and from there stayed for good in the audio side's GRU memory, the
+reservoir state, the drift and the previous latent, none of which was ever reset. A NaN reaching the output's DC
+filter silenced it permanently too, and one reaching the auto gain froze it. The 1.2 crash (the app quitting on the
+synthesis page) was the convolution view drawing the network's NaN response with a dashed line.
+
+**What 1.3 does about it.**
+- The RLS update is done in double, P kept symmetric, its trace bounded (constant-trace RLS, Lozano 1983). Tested: 40
+  minutes of a constant latent and of a held note stay finite; a well-excited reservoir learns exactly as before.
+- Every state carried from hop to hop is checked each hop and reset only where it fails; the decoder's output, the
+  control frame and every engine's output are checked (an engine that produces a non-finite sample restarts); the DC
+  filter and auto gain recover; the host's input is cleared of non-finite samples before anything hears it.
+- The trainer refuses non-finite frames, repairs a non-finite SOM node from its neighbours, restarts a non-finite
+  statistic, and **never publishes a model that is not all finite** (the audio keeps the last good one while it is
+  repaired). The brain file is never written with a non-finite value, and a damaged brain.nsb is never loaded or
+  overwritten: it is kept beside it as `brain-damaged-<time>.nsb` and a fresh brain starts.
+- `HealthCheck` plays 40 minutes of audio (a slowly changing drone, the reservoir dreaming, the parameters changed
+  every 5 s) faster than real time and checks every minute for sound and finite latents; injects NaN frames, NaN /
+  inf input and a poisoned model; loads and unloads 12 instances on one brain; and damages the brain file.
+
+**network health.** The header shows the network's state on every page: *network ok* (filled square), *network ok
+(recovered)* (hollow), *no updates*, *brain replaced* (hollow) or *model invalid* / *training stalled* (crossed).
+Click it for the health panel: training (learning, consolidating, or off), steps, the last training step and its
+duration, frames seen and learned, the last frame, the last weights sent to the audio, the last save, whether every
+weight is finite, replay and held-out sizes; inference (running every 10 ms or idle), the audio thread's load (its
+processing time over the block's duration, average and peak), blocks processed, the process's resident memory, the
+brain's structures (an estimate summed from their sizes: the only estimate on the panel, and labelled so), non-finite
+input samples silenced, convolution responses refused, the brain file's state; then every recovery by kind and the
+last failures from the training log, with what to do about each state.
+
+**speeds.** *network speed* (×0.001 to ×4, ×1 in the middle of the slider) is how fast the latent itself moves: at
+×0.01 it goes a hundredth of the way to where lucidity, gravity and the dream pull it each hop, and the drift and the
+autopilot slow with it. *dream speed* (same range) is how often the dreamer (GRU and reservoir) takes a step: at ×1 a
+step every 10 ms as before, at ×0.001 one every 10 s, gliding in between; above ×1 up to four steps each hop. Learning
+speed is *plasticity*. The audio's sample rate never changes. Tested: the latent travels 0.2 times as far or less in
+10 s at ×0.01, and less again at ×0.001.
+
+**master drift.** The instrument wanders by itself. *master drift* (0 = off) is how far: at full, half a control's
+travel either way. *drift period* (3 s to 4 h) is how slowly. *drift behaviour*: random walk (reflected at the ends),
+brownian (an Ornstein–Uhlenbeck walk with a pull back to the knob), correlated (three shared slow walks that every
+control follows with its own fixed weights, so the controls move together). *drift direction*: both ways, upward only,
+downward only. *freeze drift* holds the drift where it is; release to go on. *seed* makes it repeat: the same seed
+drifts the same way. It moves only the musical controls (the ones the words may move: never the gain, mix, ceiling,
+learning, timeline or radio), never takes temperature past 1.5, and fades out over a few seconds when turned to 0.
+Right-click any control: *master drift moves this* excludes it or lets it back (kept with the session). The ghost
+marks on the controls show where the drift has taken them.
+
+**gain staging (1.3).** Measured with `GainCheck` (scenarios in 100 ms windows): switching a layer's engine kept the
+old engine's level correction (up to +18 dB for a quiet one) on the new one, a +31 dB jump; engines that wait for an
+excitation (modal, membrane, voice) had a boost built up on their silence that let the next strike out 14–31 dB too
+loud. Now the correction is remembered per engine, a new engine starts 12 dB down and is measured fast for 150 ms, no
+boost is built on a layer more than 30 dB under its target, an overshoot falls in 100 ms, and a block more than 6 dB
+over the target is brought down in that block. Tested: no burst over 9 dB above the input in any scenario, never more
+than 12 dB over the input for more than 300 ms, all 19 engine changes in a row.
 
 ## the words
 The notes are read by a lexicon of **5,217 words** (Source/words: generated from tools/words; every content word of the
@@ -396,7 +460,19 @@ sharing the same brain.
 - **decoding**: AmbiX passthrough (the order follows the bus); stereo, quad, 5.1 and 7.1.4 by a max-rE sampling
   decoder (Zotter & Frank). Binaural uses virtual speakers on a Fibonacci sphere, each through the Brown & Duda (1998)
   structural model: Woodworth ITD as a fractional delay, the one-pole/one-zero head shadow and an elevation-dependent
-  pinna notch. Tested: ILD ±7 dB at ±90°, ITD 0.52 ms, level steady within 3.6 dB round the head.
+  pinna notch. Tested (pink noise): ILD ±7.8 dB at ±90°, ITD 0.52 ms, level steady within 2.2 dB round the head
+  below 1.5 kHz (above 3 kHz 6.7 dB: the head-shadow model's own lateral boost is 5.5 dB).
+- **levels**: a source in front, at the default distance (2 m), plays at the level it was given, so the engines sit
+  where they do in neurosonde; nearer is louder and farther quieter (1/r, the room keeping its balance with them).
+  Each side of a source's pair carries half (the same signal on both sides is a point source of it: AmbiX W = the
+  signal, SN3D); stereo puts a front source on each speaker at unity, quad / 5.1 / 7.1.4 give it the stereo pair's
+  power; binaural is at unity in the lows and has a high shelf fitted to the decoder's own front response (spectral
+  equalisation as Ben-Hur et al. 2017: the virtual speakers' differing delays cost 13 to 25 dB above about 2 kHz,
+  more at higher orders). Tested: within 0.1 dB (stereo, speakers, AmbiX) and ±2 dB to 2 kHz, the 3–12 kHz average
+  within 1 dB (binaural, orders 2–7). The dry / wet mix leaves the input as it is: at 0 the output is the input,
+  delayed only by the limiter (bit-exact on stereo, binaural and the speakers' front pair); in AmbiX the dry input is
+  encoded plainly as a stereo pair at ±30° in front. Auto gain measures what the scene makes of the synthesis
+  (distance, room and decoder included), so the output comes to the input's loudness.
 - **recording**: rec writes every output channel (64 for 7th-order AmbiX; the file name gives format, order, ACN/SN3D).
 - **the room network** (1.2): the input's room is measured blind every 10 ms (dsp/Room.h): RT60 broadband, below
   500 Hz and above 2 kHz from free decays (the lower envelope, so tonal beating does not cut them short), EDT,
@@ -442,6 +518,9 @@ sharing the same brain.
   moon against the NWS, every API response parsed, a local MP3 stream end to end), the room and wander checks in
   `SpatialCheck` / `CoreCheck`, and the scenes, journal, words and convolution checks in `NeuroTest`. `NeuroTest
   --radio-live dir` runs the radio, match mode, the solar feed, the weather and the weather radio live.
+- 1.3: `HealthCheck` (the network never goes dead: 40 minutes, faults injected, many instances, a damaged brain
+  file; `NS_HEALTH_MINUTES` sets the length), `GainCheck` (levels against the input across silence, level steps,
+  lucidity, every engine change, the combine modes), and master drift / speeds in `NeuroTest`.
 - ASan fuzz (`NS_FUZZ=1`); the component checks below; every check runs on macOS, Windows and
   Linux in CI on every push.
 - pluginval (Tracktion) can be run on the installed bundles as well:
@@ -458,8 +537,8 @@ Download from the [releases page](https://github.com/femifleming/neurosonde/rele
   `.vst3` to `~/Library/Audio/Plug-Ins/VST3` and the apps to `/Applications`.
 - **Windows** 10 or later (x64): `Neurosonde-Windows.zip`; copy the `.vst3` folders to
   `C:\Program Files\Common Files\VST3`, run the `.exe` apps from anywhere.
-- **Linux** (x64, glibc 2.35 or later): `Neurosonde-Linux.tar.gz`; copy the `.vst3` folders to `~/.vst3` and the
-  `.lv2` folders to `~/.lv2`.
+- **Linux** (x64, glibc 2.35 or later): `Neurosonde-Linux.tar.gz`; copy the `.vst3` folders to `~/.vst3` and run
+  the apps from anywhere.
 
 The shared brain lives in the user's application data folder: `~/Library/Application Support/Neurosonde` on the
 Mac, `%APPDATA%\Neurosonde` on Windows, `~/.config/Neurosonde` on Linux (brain.nsb, the journal, memories, presets,

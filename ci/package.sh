@@ -28,7 +28,7 @@ product() {   # folder target file-name
             cp "$A/Standalone/$file.exe" "$P/" ;;
         Linux)
             cp "$A/Standalone/$file" "$P/"
-            [ -d "$A/LV2/$file.lv2" ] && cp -R "$A/LV2/$file.lv2" "$P/" ;;
+            ;;
     esac
 }
 

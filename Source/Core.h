@@ -26,8 +26,16 @@ struct Params
     float morph = 0.0f; int morphSource = 0;  // 0 manual, 1 network (latent), 2 constellation x, 3 lfo
     float morphRate = 0.05f;
     float lucid = 0.7f, temperature = 0.5f, drift = 0.1f; int dreamEngine = 0;   // 0 gru, 1 reservoir, 2 both
+    // (1.3) speeds, separate: how fast the latent itself moves (the network's evolution: input following, drift, the
+    // autopilot), and how often the dreamer takes a step. 1 = as before; down to 0.001 (a step every 10 s, the latent
+    // moving a thousandth as fast: near-geological). The audio rate never changes. Learning speed is plasticity.
+    float netSpeed = 1, dreamSpeed = 1;
     float gravity = 0.0f, probeX = 0.5f, probeY = 0.5f; bool route = false; float routeSpeed = 4.0f;  // stars / minute
     bool learn = true, listen = true; float gateDb = -58, inGainDb = 0;
+    // (1.3) learning gates: what the network may learn from (silence, bleed, room tone kept out of the brain).
+    // 0 = that gate off. Voicing 0..1; activity = spectral flux over its own 10 s average, 0..2; transients 0 any,
+    // 1 only near onsets (100 ms after), 2 never near onsets (50 ms after); open = the trigger (host / MIDI-learnable)
+    float learnVoicing = 0, learnActivity = 0; int learnTransient = 0; bool learnOpen = true;
     float ceilingDb = -1.0f; int limiter = 0; bool autoGain = false; bool matchLevels = true;     // gain staging: Limiter::Mode
     float mix = 1.0f, outDb = 0, transpose = 0; int pitchSource = 0; bool keysOnly = false;    // pitch: 0 input, 1 network, 2 keys
     float attack = 0.02f, release = 0.6f, glide = 0.05f;
@@ -172,8 +180,9 @@ public:
         for (auto& b : layR) b.assign ((size_t) std::max (maxBlock, 2048), 0.0f);
         dryL.assign ((size_t) std::max (maxBlock, 2048), 0.0f); dryR = dryL;
         wetL.assign ((size_t) std::max (maxBlock, 2048), 0); wetR = wetL; mono = wetL;
+        for (auto& b : safeIn) b.assign ((size_t) std::max (maxBlock, 2048), 0.0f);
         std::fill (gruH, gruH + kGruH, 0.0f); esnS.assign (EchoState::N, 0.0f);
-        std::fill (zPrev, zPrev + kZ, 0.0f); std::fill (driftV, driftV + kZ, 0.0f);
+        std::fill (zPrev, zPrev + kZ, 0.0f); std::fill (driftV, driftV + kZ, 0.0f); std::fill (zDNext, zDNext + kZ, 0.0f); std::fill (zDCur, zDCur + kZ, 0.0f); std::fill (zEvo, zEvo + kZ, 0.0f); dreamPhase = 0;
         stargate.sr = sr; hopCount = 0; presence = 0; held.reserve (128);
         limiter.prepare (sr, ambi::kCh); meters.reset(); autoGainDb = 0; inPowSlow = wetPowSlow = 0;
         synth.setControl (ctl);
@@ -213,6 +222,19 @@ public:
     void process (const float* inL, const float* inR, float* outL, float* outR, int n, const std::vector<MidiEv>& midi = {},
                   const float* anaL = nullptr, const float* anaR = nullptr)
     {
+        // (1.3) a non-finite input sample is silenced before the analysis, the corpus or any filter hears it (it used
+        // to stay in their states for good); the input is only copied when there is one
+        {
+            auto bad = [n] (const float* p) { if (! p) return false; for (int k = 0; k < n; ++k) if (! std::isfinite (p[k])) return true; return false; };
+            const float* src[4] = { inL, inR, anaL, anaR };
+            for (int c = 0; c < 4; ++c) if (bad (src[c]) && n <= (int) safeIn[(size_t) c].size())
+            {
+                float* d = safeIn[(size_t) c].data();
+                for (int k = 0; k < n; ++k) d[k] = std::isfinite (src[c][k]) ? src[c][k] : 0.0f;
+                ++recoveries;
+                if (c == 0) inL = d; else if (c == 1) inR = d; else if (c == 2) anaL = d; else anaR = d;
+            }
+        }
         if (notesChanged.load()) { std::unique_lock<std::mutex> l (notesLock, std::try_to_lock); if (l.owns_lock()) { cond = pendingCond; notesChanged = false; } }
         if (routeChanged.load()) { std::unique_lock<std::mutex> l (routeLock, std::try_to_lock); if (l.owns_lock()) { route = pendingRoute; routeChanged = false; } }
         for (int l = 0; l < Synth::kLayers; ++l)
@@ -281,8 +303,11 @@ public:
             for (int k = 0; k < seg; ++k)
             {
                 float l = wetL[(size_t) k] * og, r = wetR[(size_t) k] * og;
-                dcL += 0.0005f * (l - dcL); dcR += 0.0005f * (r - dcR); l -= dcL; r -= dcR;
+                // (1.3) checked before the DC filter: a single NaN used to make its state NaN, after which every sample
+                // was zeroed — the output fell silent for good
                 if (! std::isfinite (l)) l = 0; if (! std::isfinite (r)) r = 0;
+                if (! std::isfinite (dcL) || ! std::isfinite (dcR)) { dcL = dcR = 0; ++recoveries; }
+                dcL += 0.0005f * (l - dcL); dcR += 0.0005f * (r - dcR); l -= dcL; r -= dcR;
                 meters.wetPeak = std::max (meters.wetPeak, std::max (std::abs (l), std::abs (r)));
                 const float dl = inL[i + k], dr = inR[i + k];
                 outL[i + k] = dl * (1 - mx) + l * mx + (dryAddGain > 0 ? dryAddGain * dryAddL[i + k] : 0.0f);
@@ -368,8 +393,9 @@ private:
             c.diffuse = std::clamp (c.diffuse + std::clamp (params.wxSpace, 0.0f, 1.0f) * 0.4f * params.wxCloud, 0.0f, 0.9f);
             c.send = 0.2f + 0.6f * (f * predDiff + (1 - f) * 0.4f);
         }
-        auto& dry = srcCtl[4]; dry.az = 0; dry.el = 0; dry.width = (float) M_PI / 3; dry.dist = 1.5f; dry.diffuse = 0; dry.send = 0.15f;
-        rotateDir (dry.az, dry.el);
+        // the dry input: not rendered by the scene (renderSpatial adds it as it is, or plainly encoded at the front for
+        // AmbiX: the stereo pair at ±30°); shown at the front
+        auto& dry = srcCtl[4]; dry.az = 0; dry.el = 0; dry.width = (float) M_PI / 3; dry.dist = 1; dry.diffuse = 0; dry.send = 0;
     }
 
     /** the convolution's settings for this block; false when it is off (mix 0) */
@@ -417,10 +443,8 @@ private:
         placeSources ((float) seg / sr);
         float* Ls[4]; float* Rs[4]; for (int k = 0; k < 4; ++k) { Ls[k] = layL[(size_t) k].data(); Rs[k] = layR[(size_t) k].data(); }
         synth.renderLayers (Ls, Rs, seg, (Combine) std::clamp (params.combine, 0, 3), morphNow);
-        {   // auto gain from the sum of the layers (what the stereo build calls the wet signal)
-            for (int s2 = 0; s2 < seg; ++s2) { float a = 0, b = 0; for (int k = 0; k < 4; ++k) { a += Ls[k][s2]; b += Rs[k][s2]; } wetL[(size_t) s2] = a; wetR[(size_t) s2] = b; }
-            autoGainStep (inL, inR, wetL.data(), wetR.data(), seg);
-        }
+        // the layers' sum: what the neural convolution hears
+        for (int s2 = 0; s2 < seg; ++s2) { float a = 0, b = 0; for (int k = 0; k < 4; ++k) { a += Ls[k][s2]; b += Rs[k][s2]; } wetL[(size_t) s2] = a; wetR[(size_t) s2] = b; }
         const float og = dbToGain (params.outDb + autoGainDb) * params.mix;
         // the neural convolution in first-order ambisonics (W Y Z X): a diffuse field written by the network
         scene.extFoaGain = 0;
@@ -434,17 +458,51 @@ private:
         }
         for (int k = 0; k < 4; ++k) for (int s2 = 0; s2 < seg; ++s2) { Ls[k][s2] *= og; Rs[k][s2] *= og; if (params.keysOnly) { const float g = gate.next(); Ls[k][s2] *= g; Rs[k][s2] *= g; } }
         for (int k = 0; k < 4; ++k) for (int s2 = 0; s2 < seg; ++s2) meters.wetPeak = std::max (meters.wetPeak, std::max (std::abs (Ls[k][s2]), std::abs (Rs[k][s2])));
-        for (int s2 = 0; s2 < seg; ++s2) { dryL[(size_t) s2] = inL[s2] * (1 - params.mix); dryR[(size_t) s2] = inR[s2] * (1 - params.mix); }
         std::array<const float*, SpatialScene::kSources> l {}, r {};
         for (int k = 0; k < 4; ++k) { const bool live = synth.layerLive (k) || (k == 0 && (params.combine >= 2)); l[(size_t) k] = live ? Ls[k] : nullptr; r[(size_t) k] = live ? Rs[k] : nullptr; }
-        l[4] = params.mix < 0.999f ? dryL.data() : nullptr; r[4] = params.mix < 0.999f ? dryR.data() : nullptr;
         float* outs[ambi::kCh]; const int nOut = std::min (spatialN, ambi::kCh);
         for (int c = 0; c < nOut; ++c) outs[c] = spatialOut[c] + offset;
         scene.process (l, r, srcCtl, outs, nOut, seg);
+        for (int c = 0; c < nOut; ++c) for (int s2 = 0; s2 < seg; ++s2) if (! std::isfinite (outs[c][s2])) outs[c][s2] = 0;
+        const auto fmt = (OutFormat) std::clamp (params.format, 0, 5);
+        const bool ambix = fmt == OutFormat::Ambix;
+        // auto gain: the loudness of what the scene makes of the synthesis (room, distance and decoder included), at
+        // unity output gain — W for AmbiX, the pair for stereo and binaural, half the total power over speakers
+        // (a front source has the stereo pair's power there); held while the mix is 0
+        if (! params.autoGain) autoGainStep (inL, inR, wetL.data(), wetR.data(), seg);
+        else if (og > 1e-4f)
+        {
+            const float inv = 1.0f / og;
+            for (int s2 = 0; s2 < seg; ++s2)
+            {
+                float p = 0;
+                if (ambix) p = outs[0][s2] * outs[0][s2];
+                else if (fmt == OutFormat::Stereo || fmt == OutFormat::Binaural) p = 0.5f * (outs[0][s2] * outs[0][s2] + outs[1][s2] * outs[1][s2]);
+                else { for (int c = 0; c < nOut; ++c) p += outs[c][s2] * outs[c][s2]; p *= 0.5f; }
+                wetL[(size_t) s2] = wetR[(size_t) s2] = std::sqrt (p) * inv;
+            }
+            autoGainStep (inL, inR, wetL.data(), wetR.data(), seg);
+        }
+        // the dry input, as it is: on the first pair (stereo, binaural, the speakers' front left / right) — at mix 0 the
+        // output is the input, delayed only by the limiter — or, for AmbiX, plainly encoded as a stereo pair at ±30°
+        // in front (each side at half: W = the input's mid), with no distance, room or air
+        if (const float dw = 1 - params.mix; dw > 0)
+        {
+            if (ambix)
+            {
+                const int nc = std::min (nOut, scene.channels());
+                const auto yl = ambi::sh ((float) M_PI / 6, 0, scene.ord()), yr = ambi::sh (-(float) M_PI / 6, 0, scene.ord());
+                for (int c = 0; c < nc; ++c)
+                {
+                    const float gl = 0.5f * dw * yl[(size_t) c], gr = 0.5f * dw * yr[(size_t) c];
+                    for (int s2 = 0; s2 < seg; ++s2) outs[c][s2] += gl * inL[s2] + gr * inR[s2];
+                }
+            }
+            else for (int s2 = 0; s2 < seg; ++s2) { outs[0][s2] += dw * inL[s2]; outs[1][s2] += dw * inR[s2]; }
+        }
         // the radio, dry: on the first pair (stereo, binaural, speakers), or into W (ambix)
         if (dryAddGain > 0)
         {
-            const bool ambix = (OutFormat) std::clamp (params.format, 0, 5) == OutFormat::Ambix;
             for (int s2 = 0; s2 < seg; ++s2)
             {
                 if (ambix) outs[0][s2] += dryAddGain * 0.5f * (dryAddL[offset + s2] + dryAddR[offset + s2]);
@@ -465,6 +523,10 @@ private:
         if (! params.autoGain) { autoGainDb = 0; return; }
         double pi = 0, pw = 0;
         for (int k = 0; k < seg; ++k) { pi += 0.5 * (inL[k] * inL[k] + inR[k] * inR[k]); pw += 0.5 * (wL[k] * wL[k] + wR[k] * wR[k]); }
+        // (1.3) a non-finite block is skipped, and a non-finite average starts again: a NaN in either used to freeze
+        // the auto gain where it was for the rest of the session
+        if (! std::isfinite (pi) || ! std::isfinite (pw)) return;
+        if (! std::isfinite (inPowSlow) || ! std::isfinite (wetPowSlow) || ! std::isfinite (autoGainDb)) { inPowSlow = wetPowSlow = 0; autoGainDb = 0; ++recoveries; }
         const float a = 1 - std::exp (-(float) seg / (3.0f * sr));
         inPowSlow += a * ((float) (pi / seg) - inPowSlow); wetPowSlow += a * ((float) (pw / seg) - wetPowSlow);
         if (inPowSlow > 1e-5f && wetPowSlow > 1e-9f)      // input above about -50 dBFS
@@ -525,7 +587,20 @@ private:
         FeedItem it; toFeatures (raw, it.x);
         std::copy (raw.harm, raw.harm + kHarm, it.harm); std::copy (raw.noise, raw.noise + kNoise, it.noise);
         std::copy (cond.begin(), cond.end(), it.cond); it.voiced = raw.voicing;
-        it.learn = params.learn && present && params.listen;
+        // (1.3) the learning gates, and why it is (not) learning, for the header
+        fluxAvg += (raw.flux - fluxAvg) * 0.001f;   // ~10 s
+        sinceOnset = raw.onset ? 0 : sinceOnset + 1;
+        int why = 0;
+        if (! params.learn) why = 1;
+        else if (! params.listen) why = 2;
+        else if (! present) why = 3;
+        else if (! params.learnOpen) why = 7;
+        else if (params.learnVoicing > 0.001f && raw.voicing < params.learnVoicing) why = 4;
+        else if (params.learnActivity > 0.001f && raw.flux < params.learnActivity * fluxAvg) why = 5;
+        else if (params.learnTransient == 1 && sinceOnset > 10) why = 6;
+        else if (params.learnTransient == 2 && sinceOnset <= 5) why = 6;
+        learnWhy.store (why, std::memory_order_relaxed);
+        it.learn = why == 0;
         it.hasSpat = stereoIn && present;
         std::copy (spatNow.begin(), spatNow.end(), it.spat);
         it.hasRoom = params.spatial && roomValid && present;
@@ -538,18 +613,40 @@ private:
         const Snapshot& S = brain->acquire();
         float xs[kFeat]; S.feat.apply (it.x, xs); for (auto& v : xs) v = std::clamp (v, -6.0f, 6.0f);
         float zIn[kZ]; S.vae.encode (xs, cond.data(), zIn);
-        // dream forward
+        // (1.3) every state carried from hop to hop is checked: one non-finite value used to stay in the GRU's memory,
+        // the reservoir, the drift and the previous latent for good — the network went dead (black cells, silence)
+        // until the plug-in was reloaded. Now it is reset where it appears and counted on the health panel.
+        auto finiteN = [] (const float* v, int n) { for (int i = 0; i < n; ++i) if (! std::isfinite (v[i])) return false; return true; };
+        bool recovered = false;
+        if (! finiteN (zPrev, kZ) || ! finiteN (driftV, kZ)) { std::fill (zPrev, zPrev + kZ, 0.0f); std::fill (driftV, driftV + kZ, 0.0f); recovered = true; }
+        if (! finiteN (gruH, kGruH)) { std::fill (gruH, gruH + kGruH, 0.0f); recovered = true; }
+        if (! finiteN (zIn, kZ)) { std::fill (zIn, zIn + kZ, 0.0f); recovered = true; }
+        // dream forward: the dreamer steps each time its phase passes 1 (dream speed; up to 4 steps a hop), each step
+        // fed the last; between steps the dream glides to where it stepped (at speed 1: one step a hop, no glide, as before)
         float zG[kZ], zE[kZ], zD[kZ];
-        S.gru.step (zPrev, cond.data(), gruH, zG, params.temperature, rng);
-        float ein[EchoState::I]; std::copy (zPrev, zPrev + kZ, ein); std::copy (cond.begin(), cond.end(), ein + kZ);
-        if (! S.esn.W.empty()) { S.esn.advance (esnS.data(), ein); S.esn.readout (esnS.data(), zE); }
-        else std::copy (zPrev, zPrev + kZ, zE);
         std::normal_distribution<float> nd;
-        for (int j = 0; j < kZ; ++j)
+        if (! finiteN (zDNext, kZ) || ! finiteN (zDCur, kZ)) { std::copy (zPrev, zPrev + kZ, zDNext); std::copy (zPrev, zPrev + kZ, zDCur); recovered = true; }
+        const float dsp = std::clamp (params.dreamSpeed, 0.0005f, 4.0f);
+        dreamPhase += dsp;
+        for (int st = 0; dreamPhase >= 1 && st < 4; ++st)
         {
-            zE[j] += params.temperature * 0.3f * nd (rng);
-            zD[j] = params.dreamEngine == 0 ? zG[j] : params.dreamEngine == 1 ? zE[j] : 0.5f * (zG[j] + zE[j]);
+            const float* from = st == 0 ? zPrev : zDNext;
+            S.gru.step (from, cond.data(), gruH, zG, params.temperature, rng);
+            if (! finiteN (zG, kZ) || ! finiteN (gruH, kGruH)) { std::fill (gruH, gruH + kGruH, 0.0f); std::copy (from, from + kZ, zG); recovered = true; }
+            float ein[EchoState::I]; std::copy (from, from + kZ, ein); std::copy (cond.begin(), cond.end(), ein + kZ);
+            if (! S.esn.W.empty()) { S.esn.advance (esnS.data(), ein); S.esn.readout (esnS.data(), zE); }
+            else std::copy (from, from + kZ, zE);
+            if (! finiteN (zE, kZ) || ! finiteN (esnS.data(), (int) esnS.size())) { std::fill (esnS.begin(), esnS.end(), 0.0f); std::copy (zG, zG + kZ, zE); recovered = true; }
+            for (int j = 0; j < kZ; ++j)
+            {
+                zE[j] += params.temperature * 0.3f * nd (rng);
+                zDNext[j] = params.dreamEngine == 0 ? zG[j] : params.dreamEngine == 1 ? zE[j] : 0.5f * (zG[j] + zE[j]);
+            }
+            dreamPhase -= 1;
         }
+        dreamPhase = std::min (dreamPhase, 1.0f);
+        { const float g = std::min (1.0f, dsp); for (int j = 0; j < kZ; ++j) { zDCur[j] += g * (zDNext[j] - zDCur[j]); zD[j] = zDCur[j]; } }
+        const float evo = std::clamp (params.netSpeed, 0.0005f, 4.0f);
         // lucidity: how much the input steers (only when there is input); the notes' "dream" axis leans away from it
         const float lucid = std::clamp (params.lucid - 0.3f * axis (TextEmbed::Dream), 0.0f, 1.0f) * presence;
         float z[kZ];
@@ -558,7 +655,7 @@ private:
         float zp[kZ]; bool havePull = false;
         if (params.route && route.size() >= 2)
         {
-            routePos += params.routeSpeed / 60.0f * analyser.hopSize() / sr;
+            routePos += evo * params.routeSpeed / 60.0f * analyser.hopSize() / sr;
             const int segN = (int) route.size();
             const float p = std::fmod (routePos, (float) segN); const int a = (int) p; const float f = p - a;
             const int na = route[(size_t) a], nb = route[(size_t) ((a + 1) % segN)];
@@ -573,11 +670,21 @@ private:
         labLucid = lucid; labGrav = havePull ? grav : 0.0f; labHavePull = havePull;
         // drift: an Ornstein–Uhlenbeck walk through latent space
         const float dr = std::clamp (params.drift + 0.3f * axis (TextEmbed::Motion), 0.0f, 1.0f);
-        for (int j = 0; j < kZ; ++j) { driftV[j] = 0.97f * driftV[j] + dr * 0.12f * nd (rng); z[j] = std::clamp (z[j] + driftV[j], -5.0f, 5.0f); labDrift[j] = driftV[j]; }
+        const float dDecay = std::pow (0.97f, evo), dStep = dr * 0.12f * std::sqrt (evo);
+        for (int j = 0; j < kZ; ++j) { driftV[j] = dDecay * driftV[j] + dStep * nd (rng); z[j] = std::clamp (z[j] + driftV[j], -5.0f, 5.0f); labDrift[j] = driftV[j]; }
         labDriftMix = dr;
+        if (! finiteN (z, kZ)) { std::fill (z, z + kZ, 0.0f); std::fill (driftV, driftV + kZ, 0.0f); std::fill (gruH, gruH + kGruH, 0.0f); recovered = true; }
+        // the network's evolution speed: the latent moves toward where it is pulled by at most `evo` of the way a hop
+        if (evo < 0.999f) { if (! finiteN (zEvo, kZ)) std::copy (z, z + kZ, zEvo); for (int j = 0; j < kZ; ++j) { zEvo[j] += evo * (z[j] - zEvo[j]); z[j] = zEvo[j]; } }
+        else std::copy (z, z + kZ, zEvo);
         std::copy (z, z + kZ, zPrev);
         // decode
         float out[kOut]; S.vae.decode (z, cond.data(), out);
+        const bool decodedOk = finiteN (out, kOut);
+        if (! decodedOk) { std::fill (out, out + kOut, 0.0f); recovered = true; }   // (the analysis drives the engines this hop)
+        if (recovered) { ++recoveries; brain->stats.health.audioRecoveries++; }
+        lastHopMs = ml::Stats::nowMs();
+        engineResetCount.store (synth.engineResets, std::memory_order_relaxed);
         float feat[kFeat]; S.feat.undo (out, feat);
         float noiseDb[kNoise]; S.noise.undo (out + kFeat + kHarm, noiseDb);
         const int bmu = S.som.bmu (z), inBmu = S.som.bmu (zIn);
@@ -628,7 +735,7 @@ private:
             }
             else { roomPredNow = roomNow; roomSdNow.fill (0); }
         }
-        const bool trained = S.steps > 200;
+        const bool trained = S.steps > 200 && decodedOk;
 
         // ---- control frame
         Control c;
@@ -651,7 +758,10 @@ private:
         f0 *= std::pow (2.0f, params.transpose / 12.0f);
         c.f0 = std::clamp (f0, 25.0f, 4000.0f);
         c.voicing = std::clamp (trained ? feat[kVoicing] : raw.voicing, 0.0f, 1.0f);
-        c.loud = std::clamp (trained ? feat[kLoud] : raw.loud, -80.0f, 0.0f);
+        // the loudness: the decoded one, drawn to the input's own by lucidity (a lucid network follows the input's
+        // dynamics, which the decoder alone squeezes; a dream keeps what it decodes). Loudness is what a listener hears
+        // first, so it follows sooner than the timbre does: by the square root of the lucidity
+        c.loud = std::clamp (trained ? feat[kLoud] + std::sqrt (lucid) * (raw.loud - feat[kLoud]) : raw.loud, -80.0f, 0.0f);
         if (! held.empty() && params.keysOnly) c.loud = std::max (c.loud, -24.0f) + 6 * (noteVel - 0.7f);
         c.centroid = 1000.0f * std::pow (2.0f, feat[kCentroid]);
         c.flatness = std::pow (10.0f, std::clamp (feat[kFlatness], -4.0f, 0.0f)) + 0.2f * std::max (0.0f, axis (TextEmbed::Rough));
@@ -718,7 +828,7 @@ private:
             // that the unit currently maps to (keeps keys on the same manifold as the dream)
             auto& u = corpus.units[(size_t) refreshIdx];
             const int b = S.som.bmu (u.z.data());
-            for (int j = 0; j < kZ; ++j) u.z[(size_t) j] += 0.02f * (S.som.w[(size_t) b * kZ + j] - u.z[(size_t) j]);
+            for (int j = 0; j < kZ; ++j) { const float t = S.som.w[(size_t) b * kZ + j]; if (std::isfinite (t)) u.z[(size_t) j] += 0.02f * (t - u.z[(size_t) j]); }
         }
 
         // ---- telemetry
@@ -779,7 +889,24 @@ public:
 private:
     std::array<float, kCond> cond {}, pendingCond {}; std::atomic<bool> notesChanged { false }; std::mutex notesLock; std::vector<std::string> noteWords;
     std::vector<int> route, pendingRoute; std::atomic<bool> routeChanged { false }; std::mutex routeLock; float routePos = 0;
+    std::array<std::vector<float>, 4> safeIn;   // (1.3) the input with non-finite samples silenced, when needed
     float gruH[kGruH] {}; std::vector<float> esnS; float zPrev[kZ] {}, driftV[kZ] {};
+    float zDNext[kZ] {}, zDCur[kZ] {}, zEvo[kZ] {}, dreamPhase = 0;
+    float fluxAvg = 0; int sinceOnset = 1000;   // (1.3) the dream's step and glide; the evolving latent
+public:
+    std::atomic<uint64_t> recoveries { 0 }, lastHopMs { 0 };
+    /** why the network is or is not learning from this instance now: 0 learning, 1 learning off / offline, 2 listen off,
+        3 under the loudness gate, 4 voicing under its gate, 5 activity under its gate, 6 the transient rule,
+        7 the learn gate closed */
+    std::atomic<int> learnWhy { 0 };
+    static const char* learnWhyText (int w)
+    {
+        static const char* t[] = { "learning", "not learning: learning off", "not learning: listen off", "not learning: under the gate",
+                                   "not learning: not voiced enough", "not learning: too still", "not learning: transient rule", "not learning: learn gate closed" };
+        return t[std::clamp (w, 0, 7)];
+    }
+    std::atomic<uint64_t> engineResetCount { 0 };   // (mirrors synth.engineResets for the UI)   // (1.3) health: this instance's own recoveries, its last hop
+private:
     float presence = 0, morphNow = 0, lfo = 0, outLoud = -100, dcL = 0, dcR = 0, bend = 0, noteVel = 0.8f;
     std::vector<int> held; std::mt19937 rng { 7 };
     Control ctl; int refreshIdx = 0;

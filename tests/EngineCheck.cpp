@@ -250,6 +250,116 @@ int main()
                    "the layer rows show who takes part: merge at 0 %.2f / %.2f, at 0.5 %.2f / %.2f; imprint %.2f / %.2f", mg0[0], mg0[1], mg5[0], mg5[1], im0[0], im0[1]);
         }
     }
+    // ---- merge and imprint, measured as a listener would (regressions from the acceptance suite, 2026-11-30)
+    {
+        const float sr = 48000;
+        // third-octave band levels (dB, 125 Hz .. 8 kHz) of a signal, Welch 4096
+        auto bands = [&] (const std::vector<float>& x)
+        {
+            RealFFT f; const int N = 4096; f.init (N); std::vector<float> fr (N), pw (N / 2 + 1); std::vector<double> P (N / 2 + 1, 0.0);
+            for (size_t at = 0; at + N <= x.size(); at += N / 2) { for (int i = 0; i < N; ++i) fr[(size_t) i] = x[at + (size_t) i] * (0.5f - 0.5f * std::cos (kTwoPi * i / N)); f.power (fr.data(), pw.data()); for (int k = 0; k <= N / 2; ++k) P[(size_t) k] += pw[(size_t) k]; }
+            std::vector<double> b;
+            for (double lo = 125; lo < 8000; lo *= std::pow (2.0, 1.0 / 3)) { double e = 0; for (int k = (int) (lo * N / sr); k < (int) (lo * std::pow (2.0, 1.0 / 3) * N / sr); ++k) e += P[(size_t) k]; b.push_back (10 * std::log10 (e + 1e-30)); }
+            return b;
+        };
+        auto rms = [] (const std::vector<float>& x) { double e = 0; for (float v : x) e += v * v; return 10 * std::log10 (e / std::max<size_t> (1, x.size()) + 1e-20); };
+        // merge, four layers (four tones), with the synth's own morph weights: at either end of the morph the farthest
+        // layer is still clearly there (it was 13.6 dB under the leader at morph 0, and the acceptance suite heard it missing)
+        {
+            const float hz[4] = { 300, 700, 1500, 3100 };
+            auto tones = [&] (float morph, double* lvl)
+            {
+                const bool live[4] = { true, true, true, true }; float ww[4]; Synth::mergeWeights (live, morph, ww);
+                SpectralCombiner sc; sc.prepare(); std::vector<float> y;
+                for (int i = 0; i < 48000; ++i) { float x[4]; for (int l = 0; l < 4; ++l) x[l] = 0.25f * std::sin (kTwoPi * hz[l] * i / sr); const float o = sc.process (x, ww, 0); if (i > 4096) y.push_back (o); }
+                for (int l = 0; l < 4; ++l) { double re = 0, im = 0; for (size_t i = 0; i < y.size(); ++i) { const double ph = kTwoPi * hz[l] * (i + 4097) / sr; re += y[i] * std::cos (ph); im += y[i] * std::sin (ph); }
+                                              lvl[l] = 20 * std::log10 (2 * std::sqrt (re * re + im * im) / y.size() + 1e-12); }
+            };
+            double a0[4], a1[4]; tones (0.0f, a0); tones (1.0f, a1);
+            CHECK (a0[3] > a0[0] - 8 && a0[0] > a0[3] + 1 && a1[0] > a1[3] - 8 && a1[3] > a1[0] + 1,
+                   "merge, four layers, the synth's weights: every layer clearly in at the ends of the morph, the near one leading (morph 0: %.1f %.1f %.1f %.1f dB; 1: %.1f %.1f %.1f %.1f)",
+                   a0[0], a0[1], a0[2], a0[3], a1[0], a1[1], a1[2], a1[3]);
+        }
+        // imprint: a steep envelope (noise low-passed at 1.5 kHz, falling 24 dB an octave above) onto white noise: the
+        // output wears that envelope over its whole range, ~55 dB (the old per-bin gain cap of 18 dB flattened it), at
+        // the layers' level
+        {
+            std::vector<float> e0, c0, y; uint32_t r = 99, q = 7; SVF lp, lp2; lp.set (1500, 0.7f, sr); lp2.set (1500, 0.7f, sr);
+            SpectralCombiner sc; sc.prepare();
+            for (int i = 0; i < 4 * 48000; ++i)
+            {
+                r = r * 1664525u + 1013904223u; q = q * 22695477u + 1u;
+                const float ne = lp2.lp (lp.lp (0.4f * ((float) (r >> 8) / 8388608.0f - 1))), nc = 0.1f * ((float) (q >> 8) / 8388608.0f - 1);
+                float x[4] = { ne, nc, 0, 0 }; const float w[4] = { 1, 0, 0, 0 };
+                const float o = sc.process (x, w, 2);
+                if (i >= 48000) { e0.push_back (x[0]); c0.push_back (x[1]); }
+                if (i >= 48000 + SpectralCombiner::N) y.push_back (o);
+            }
+            const auto be = bands (e0), by = bands (y);
+            double me = 0, my = 0; for (size_t i = 0; i < be.size(); ++i) { me += be[i]; my += by[i]; } me /= be.size(); my /= be.size();
+            double d = 0, lo = 1e9, hi = -1e9; for (size_t i = 0; i < be.size(); ++i) { d += std::abs ((be[i] - me) - (by[i] - my)); lo = std::min (lo, be[i]); hi = std::max (hi, be[i]); }
+            d /= be.size(); if (std::getenv ("NS_BANDS")) { for (size_t i = 0; i < be.size(); ++i) std::printf (" %5.1f/%5.1f", be[i] - me, by[i] - my); std::printf ("\n"); }
+            CHECK (d < 2 && hi - lo > 40 && std::abs (rms (y) - 0.5 * (rms (e0) + rms (c0))) < 4,
+                   "imprint, a steep envelope (%.0f dB deep, 125 Hz - 8 kHz) on noise: worn %.1f dB (mean third-octave) from it; level %.1f dB, layers %.1f / %.1f", hi - lo, d, rms (y), rms (e0), rms (c0));
+        }
+        // imprint: an envelope where the carrier has nothing (noise under 1 kHz onto a 3 kHz tone) still comes back at the
+        // layers' level, and the envelope is voiced (the acceptance suite heard -30 dB)
+        {
+            std::vector<float> e0, c0, y; uint32_t r = 5; SVF lp; lp.set (600, 0.7f, sr); double ph = 0;
+            SpectralCombiner sc; sc.prepare();
+            for (int i = 0; i < 4 * 48000; ++i)
+            {
+                r = r * 1664525u + 1013904223u; const float nz = lp.lp (0.5f * ((float) (r >> 8) / 8388608.0f - 1));
+                float x[4] = { nz, (float) (0.1 * std::sin (ph)), 0, 0 }; ph += kTwoPi * 3000 / sr; const float w[4] = { 1, 0, 0, 0 };
+                const float o = sc.process (x, w, 2);
+                if (i >= 48000) { e0.push_back (x[0]); c0.push_back (x[1]); }
+                if (i >= 48000 + SpectralCombiner::N) y.push_back (o);
+            }
+            const auto be = bands (e0), by = bands (y);
+            double r2 = 0, ma = 0, mb = 0; for (size_t i = 0; i < be.size(); ++i) { ma += be[i]; mb += by[i]; } ma /= be.size(); mb /= be.size();
+            double sab = 0, saa = 0, sbb = 0; for (size_t i = 0; i < be.size(); ++i) { sab += (be[i] - ma) * (by[i] - mb); saa += (be[i] - ma) * (be[i] - ma); sbb += (by[i] - mb) * (by[i] - mb); } r2 = sab / std::sqrt (saa * sbb + 1e-30);
+            CHECK (std::abs (rms (y) - rms (e0)) < 4 && r2 > 0.8, "imprint where the carrier is silent: at the envelope layer's level (%.1f dB against %.1f) and wearing its envelope (r %.2f)", rms (y), rms (e0), r2);
+        }
+        // imprint onto struck engines (the harmonic engine's envelope on modal, gendy, tape, bowed): no clicks the two
+        // layers stacked do not have (the acceptance suite counted 7-31 after the onsets), peaks bounded
+        {
+            const int hop = 480; Corpus cc; cc.prepare (sr, 60);
+            { std::vector<float> a ((size_t) (20 * sr)); for (size_t i = 0; i < a.size(); ++i) { const double t = i / sr; a[i] = (float) (0.3 * std::sin (2 * M_PI * 220 * std::pow (2.0, ((int) (t * 3) % 7) / 12.0) * t) * std::exp (-std::fmod (t, 0.333) * 4)); }
+              cc.write (a.data(), (int) a.size());
+              for (int64_t s0 = 0; s0 + 7680 < (int64_t) a.size(); s0 += 7680) { Unit u; u.start = s0; u.len = 7680; u.loud = -20; u.f0 = 220; for (int j = 0; j < kZ; ++j) u.z[(size_t) j] = std::sin (s0 * 1e-4f + j); cc.add (u); } }
+            auto clicks = [] (const std::vector<float>& x)
+            {
+                const size_t N = x.size(); std::vector<float> d (N, 0.0f); for (size_t i = 2; i < N; ++i) d[i] = std::abs (x[i] - 2 * x[i - 1] + x[i - 2]);
+                const int W = 480; double acc = 0; for (size_t i = 0; i < N && i < (size_t) (2 * W); ++i) acc += d[i] * d[i];
+                int c = 0; int64_t last = -100000;
+                for (size_t i = W; i + W < N; ++i) { const double local = std::sqrt (acc / (2 * W)) + 1e-5; if (d[i] > 12 * local && d[i] > 0.02f && (int64_t) i - last > 480) { ++c; last = (int64_t) i; } acc += d[i + W] * d[i + W] - d[i - W] * d[i - W]; if (acc < 0) acc = 0; }
+                return c;
+            };
+            std::string bad; int worst = 0;
+            for (int m : { (int) Mode::Modal, (int) Mode::Gendy, (int) Mode::Tape, (int) Mode::Bowed, (int) Mode::Membrane })
+            {
+                auto run = [&] (int comb, float morph, float* peak)
+                {
+                    auto s2 = std::make_unique<Synth>(); s2->prepare (sr, hop, &cc); s2->layers = {};
+                    s2->layers[0] = { m, true, 1.0f, 0.0f, 0.3f }; s2->layers[1] = { (int) Mode::Harmonic, comb >= 0, 1.0f, 0.0f, 0.3f };
+                    if (comb < 0) comb = 0;   // (the struck engine alone: its own attacks)
+                    std::vector<float> L (hop), R (hop), out; *peak = 0;
+                    for (int h = 0; h < (int) (4 * sr / hop); ++h)
+                    {
+                        auto c = makeControl (220.0f * std::pow (2.0f, (float) ((h / 50) % 5) / 12.0f), false, -18, h); c.onset = h % 50 == 0;
+                        s2->setControl (c); std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                        s2->render (L.data(), R.data(), hop, (Combine) comb, morph);
+                        if (h > 50) { for (int i = 0; i < hop; ++i) { out.push_back (0.5f * (L[(size_t) i] + R[(size_t) i])); *peak = std::max (*peak, std::abs (L[(size_t) i])); } }
+                    }
+                    return out;
+                };
+                float pkS, pkI, pkA; const auto st = run (0, 0, &pkS), im = run (3, 1.0f, &pkI), alone = run (-1, 0, &pkA);
+                const int cs = std::max (clicks (st), clicks (alone)), ci = clicks (im); worst = std::max (worst, ci - cs);
+                if (ci > cs + 1 || pkI > 2 * pkS + 0.05f) { char b[200]; std::snprintf (b, sizeof b, "  %s: %d clicks (stacked %d, alone %d), peak %.2f (stacked %.2f)", modeName (m), ci, clicks (st), clicks (alone), pkI, pkS); bad += b; }
+            }
+            CHECK (bad.empty(), "imprint of the harmonic engine's envelope on struck engines: no clicks beyond the stack's or the engine's own (worst %+d)%s", worst, bad.c_str());
+        }
+    }
     // ---- every engine through every combine mode: with the harmonic engine both ways round, and the newer engines
     // with each other: finite, at the layers' level, no clicks the layers do not have, peaks bounded
     {
@@ -398,14 +508,114 @@ int main()
         };
         const float fast = after (10), slow = after (400);
         CHECK (fast > 390 && slow < 300, "glide: 50 ms after a jump to 400 Hz, 10 ms glide is at %.1f Hz, 400 ms glide at %.1f Hz", fast, slow);
-        // nothing to track: silent
-        c.earF0 = 0; c.earInterval = 0; settle (e, c, 400);
-        std::vector<float> l (4800), r (4800); e.setControl (c, 0.4f); e.render (l.data(), r.data(), 4800);
-        float pk = 0; for (float v : l) pk = std::max (pk, std::abs (v));
-        CHECK (pk < 1e-3f, "tracking with no pitch to track: silent (peak %.5f)", pk);
+        // no confident pitch to track (noise, speech, the radio; or released with hold off): the network's f0 stands in
+        // and the ear tones still sound, from the first frame (a fresh engine, nothing ever tracked) and after a release
+        for (int fresh = 1; fresh >= 0; --fresh)
+        {
+            EarToneEngine g; g.prepare (sr); EarToneEngine& x = fresh ? g : e;
+            Control k = c; k.earF0 = 0; k.earInterval = 0; k.f0 = 260; k.loud = -24; k.earMode = fresh ? 1 : 2; settle (x, k, 400);
+            std::vector<float> l (4800), r (4800); x.setControl (k, 0.4f); x.render (l.data(), r.data(), 4800);
+            double e2 = 0; for (float v : l) e2 += (double) v * v; const double db = 10 * std::log10 (e2 / l.size() + 1e-20);
+            CHECK (db > -40 && std::abs (x.differenceTone() - 260) < 0.5f, "tracking with no confident pitch (%s, %s): falls back to the network's f0 (difference %.2f Hz for 260) and sounds (%.1f dBFS)",
+                   fresh ? "never tracked" : "released", fresh ? "track" : "track + harmonies", x.differenceTone(), db);
+        }
         // "follow the pitch source" still follows f0
         c.earMode = 0; c.f0 = 330; c.earF0 = 100; settle (e, c, 400);
         CHECK (std::abs (e.differenceTone() - 330) < 0.5f, "pitch source mode follows the control's f0: %.2f Hz", e.differenceTone());
+    }
+    // ---- membrane and bowed play the decoded pitch at every level (-40 .. -6 dBFS), with and without strikes; the
+    // membrane's partial at f0 is (about) its strongest. YIN, the median over 10 windows of the last 2 s.
+    {
+        const float sr = 48000;
+        auto yin = [&] (const std::vector<float>& x, size_t from) -> double
+        {
+            const size_t n = 4096; const int tauMax = (int) (sr / 50), tauMin = (int) (sr / 1500), W = (int) n - tauMax;
+            if (from + n > x.size()) return 0;
+            std::vector<double> d ((size_t) tauMax + 1, 0.0), cm ((size_t) tauMax + 1, 1.0);
+            for (int tau = 1; tau <= tauMax; ++tau) { double s = 0; for (int i = 0; i < W; ++i) { const double q = x[from + (size_t) i] - x[from + (size_t) (i + tau)]; s += q * q; } d[(size_t) tau] = s; }
+            double run = 0; for (int tau = 1; tau <= tauMax; ++tau) { run += d[(size_t) tau]; cm[(size_t) tau] = d[(size_t) tau] * tau / (run + 1e-20); }
+            for (int tau = tauMin; tau < tauMax; ++tau)
+                if (cm[(size_t) tau] < 0.2)
+                {
+                    while (tau + 1 < tauMax && cm[(size_t) tau + 1] < cm[(size_t) tau]) ++tau;
+                    const double a = cm[(size_t) tau - 1], b = cm[(size_t) tau], q = cm[(size_t) tau + 1], den = a - 2 * b + q;
+                    return sr / (tau + (std::abs (den) > 1e-12 ? 0.5 * (a - q) / den : 0));
+                }
+            return 0;
+        };
+        auto goertzel = [&] (const std::vector<float>& x, double hz)
+        {
+            double re = 0, im = 0; const size_t N = std::min<size_t> (x.size(), 16384);
+            for (size_t i = 0; i < N; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * M_PI * i / N), p = 2 * M_PI * hz * i / sr; re += x[i] * w * std::cos (p); im += x[i] * w * std::sin (p); }
+            return std::sqrt (re * re + im * im);
+        };
+        for (int m : { (int) Mode::Membrane, (int) Mode::Bowed })
+        {
+            float worst = 0, worstRel = 0; int runs = 0, bad = 0; char where[160] = "";
+            for (float f0 : { 110.0f, 220.0f, 440.0f, 880.0f })
+                for (float loud : { -40.0f, -30.0f, -20.0f, -12.0f, -6.0f })
+                    for (float ch : { 0.0f, 0.5f, 1.0f })
+                        for (bool strikes : { false, true })
+                        {
+                            if (m == (int) Mode::Bowed && strikes) continue;
+                            auto synth = std::make_unique<Synth>(); synth->prepare (sr, hop, &corpus);
+                            synth->layers = {}; synth->layers[0] = { m, true, 1.0f, 0.0f, ch };
+                            std::vector<float> L (hop), R (hop), rec;
+                            for (int h = 0; h < 400; ++h)
+                            {
+                                auto c = makeControl (f0, false, loud, h); c.onset = strikes ? h % 40 == 0 : h == 0;
+                                synth->setControl (c);
+                                std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                                synth->render (L.data(), R.data(), hop, Combine::Stack, 0);
+                                if (h >= 200) for (int i = 0; i < hop; ++i) rec.push_back (0.5f * (L[(size_t) i] + R[(size_t) i]));
+                            }
+                            std::vector<double> fs; for (size_t at = 8000; at + 5000 < rec.size(); at += 9000) fs.push_back (yin (rec, at));
+                            std::sort (fs.begin(), fs.end()); const double p = fs[fs.size() / 2];
+                            const float cents = p > 0 ? (float) std::abs (1200 * std::log2 (p / f0)) : 9999.0f;
+                            float rel = 0;
+                            if (m == (int) Mode::Membrane)
+                            {
+                                double mx = 0; for (double hz = 60; hz < 2500; hz += 4) mx = std::max (mx, goertzel (rec, hz));
+                                double a = 0; for (double hz = f0 - 3; hz <= f0 + 3; hz += 1) a = std::max (a, goertzel (rec, hz));
+                                rel = (float) (20 * std::log10 (a / (mx + 1e-20) + 1e-20));
+                            }
+                            ++runs; if (cents >= 50 || rel < -6) { ++bad; std::snprintf (where, sizeof where, " (e.g. f0 %.0f, %.0f dBFS, character %.1f%s: %.1f Hz, f0 partial %+.1f dB)", f0, loud, ch, strikes ? ", struck every 400 ms" : "", p, rel); }
+                            worst = std::max (worst, cents); worstRel = std::min (worstRel, rel);
+                        }
+            CHECK (bad == 0, "%-9s plays f0 at -40 .. -6 dBFS, 110 .. 880 Hz, character 0 / 0.5 / 1: %d / %d runs off (worst %.1f cents%s)%s", modeName (m), bad, runs, worst,
+                   m == (int) Mode::Membrane ? (std::string (", f0 partial at worst ") + std::to_string ((int) std::lround (worstRel)) + " dB under the strongest").c_str() : "", where);
+        }
+    }
+    // ---- the spatial path (Synth::renderLayers, stack / morph) meters every playing layer for the gain page, as render() does
+    {
+        const float sr = 48000;
+        for (int comb : { (int) Combine::Stack, (int) Combine::Morph })
+        {
+            auto a = std::make_unique<Synth>(), b = std::make_unique<Synth>();
+            a->prepare (sr, hop, &corpus); b->prepare (sr, hop, &corpus);
+            a->layers = {}; a->layers[0] = { (int) Mode::Harmonic, true, 0.8f, 0.0f, 0.3f }; a->layers[1] = { (int) Mode::Gendy, true, 0.5f, 0.0f, 0.3f };
+            b->layers = a->layers;
+            std::vector<std::vector<float>> Lb (Synth::kLayers, std::vector<float> (hop)), Rb = Lb; std::vector<float> L (hop), R (hop);
+            float* Ls[Synth::kLayers]; float* Rs[Synth::kLayers]; for (int l = 0; l < Synth::kLayers; ++l) { Ls[l] = Lb[(size_t) l].data(); Rs[l] = Rb[(size_t) l].data(); }
+            float worst = 0; bool live = true;
+            for (int h = 0; h < 100; ++h)
+            {
+                const auto c = makeControl (220, false, -18, h);
+                a->setControl (c); b->setControl (c);
+                std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+                a->render (L.data(), R.data(), hop, (Combine) comb, 0.5f);
+                b->renderLayers (Ls, Rs, hop, (Combine) comb, 0.5f);
+                if (h > 20)
+                    for (int l = 0; l < 2; ++l)
+                    {
+                        live = live && b->layerPeak[l] > 1e-3f;
+                        worst = std::max (worst, std::abs (20 * std::log10 ((b->layerPeak[l] + 1e-9f) / (a->layerPeak[l] + 1e-9f))));
+                    }
+                for (int l = 2; l < Synth::kLayers; ++l) live = live && b->layerPeak[l] == 0.0f;
+            }
+            CHECK (live && worst < 0.01f, "renderLayers (%s) meters each playing layer (and only those) for the gain page, as render() does (worst %.3f dB apart; last l1 %.1f, l2 %.1f dBFS)",
+                   combineName (comb), worst, 20 * std::log10 (b->layerPeak[0] + 1e-9f), 20 * std::log10 (b->layerPeak[1] + 1e-9f));
+        }
     }
     std::printf (fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;

@@ -249,3 +249,10 @@ Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how lon
 
 75. "if a radio station takes too long to load or doesnt load, jsut go to the next working one in the list ... i need an indicator to tell me it wont load"
     → A receiver that does not answer, is full, or sends no audio in 8 s is left for the next working one; a banner says what is happening; failed stations are marked in the list.
+
+76. "in all neurosonde apps and vsts, after a while of use the dream section is blank and the processing models dont work." / "and it jusr crashed for some random reason." / "also the gainstaging is weird sometimes, test everything once youve completed the steps." (with the long brief: "Phase 1: Critical stability and reliability ... The network must never silently enter a permanently dead state ... network health display")
+    → Found and fixed: the reservoir's RLS overflowed after 20–30 minutes of learning and its NaN stayed in the audio side's states for good; the DC filter and auto gain latched a NaN; the crash was the convolution view drawing the NaN response. Every state is checked and recovered now, the model is never published or saved non-finite, a damaged brain file is set aside. Header health word + health panel. Gain: engine changes no longer jump (per-engine level memory, burst catch). HealthCheck (40 minutes) and GainCheck.
+
+77. "Master Drift ... slowly changes the parameters throughout the system" / "The network currently seems to run too quickly. Add a prominent speed slider to the HUD ... extremely slow evolution through fast network activity ... Separate the controls"
+    → master drift (amount, period 3 s to 4 h, random walk / brownian / correlated, direction, freeze, seed, right-click exclusion) and network speed / dream speed (×0.001 to ×4) in the hud; learning speed is plasticity.
+

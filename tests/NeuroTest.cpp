@@ -723,7 +723,7 @@ int main (int argc, char** argv)
             auto randomise = [&]
             {
                 for (int i = 0; i < (int) meta.size(); ++i) if (meta[(size_t) i].captured) P.getParameters()[i]->setValueNotifyingHost (rnd.nextFloat());
-                setReal ("notesinf", 0); setReal ("wxon", 0);   // (so the words and the weather add nothing on top)
+                setReal ("notesinf", 0); setReal ("wxon", 0); setReal ("mdamt", 0);   // (so the words, the weather and the master drift add nothing on top)
             };
             setReal ("tlon", 0); silentBlocks (1);
             const auto saved = P.knobs();
@@ -987,9 +987,12 @@ int main (int argc, char** argv)
         P.setNotes ("static hiss over the radio, a storm of glass and metal machines rushing through dark water, bells ringing in a vast stone cathedral, "
                     "a choir of voices, slow drones, sleep, then fast pulses, swirling smoke rising to the stars, wooden strings plucked, a skipping cd, dust");
         play (0.1);
-        for (auto& pi : P.wordParams()) { const int i = P.paramIndex (pi.id.c_str()); if (i < 0 || ! P.sceneEngine().params()[(size_t) i].morphable) continue;
-            ++total; if (std::abs (P.effectiveValue (i) - P.apvts.getParameter (juce::String (pi.id))->getValue()) > 0.005f) ++moved; }
-        check (moved >= total * 0.6, "words: a dense paragraph moves " + juce::String (moved) + " of " + juce::String (total) + " sound parameters");
+        juce::StringArray stillIds;
+        static const juce::StringArray otherPages { "ingain", "out", "mix", "nrwpm", "nrwin", "pmorph", "pmglide", "tllen", "rdlevel", "rddry", "swfollow", "swjump" };   // (only with "reach every page")
+        for (auto& pi : P.wordParams()) { const int i = P.paramIndex (pi.id.c_str()); if (i < 0 || ! P.sceneEngine().params()[(size_t) i].morphable || otherPages.contains (juce::String (pi.id))
+                                          || juce::String (pi.id).startsWith ("md") || juce::String (pi.id).startsWith ("lg") || pi.id == "netspeed" || pi.id == "dreamspeed") continue;   // (1.3: the drift, gates and speeds steer the instrument; the words do not move them)
+            ++total; if (std::abs (P.effectiveValue (i) - P.apvts.getParameter (juce::String (pi.id))->getValue()) > 0.005f) ++moved; else stillIds.add (juce::String (pi.id)); }
+        check (moved >= total * 0.6, "words: a dense paragraph moves " + juce::String (moved) + " of " + juce::String (total) + " sound parameters (still: " + stillIds.joinIntoString (" ") + ")");
         setReal ("notesinf", 0.0f); play (0.05);
         bool none = true; for (int i = 0; i < (int) P.wordParams().size(); ++i) if (P.sceneEngine().params()[(size_t) i].morphable && std::abs (P.effectiveValue (i) - P.getParameters()[i]->getValue()) > 1e-6f) none = false;
         check (none, "words: influence 0 leaves every knob as it is");
@@ -1145,6 +1148,14 @@ int main (int argc, char** argv)
             check (os.openedOk() && juce::PNGImageFormat().writeImageToStream (img, os), "screenshot " + f.getFileName());
         };
         live (*proc, 2, "live-page2", 1280, 800);
+        {   // (1.3) the network health panel, open over the main page
+            ns::Editor ed (*proc); ed.setSize (1280, 800); ed.setPage (0); ed.showHealth (true);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+            const auto img = ed.createComponentSnapshot (ed.getLocalBounds(), true, ns::Editor::shotScale());
+            const auto f = shots.getChildFile ("live-health.png"); f.deleteFile();
+            juce::FileOutputStream os (f);
+            check (os.openedOk() && juce::PNGImageFormat().writeImageToStream (img, os), "screenshot " + f.getFileName());
+        }
         if (NS_SPATIAL) live (*proc, 5, "live-page5", 1280, 800);
         {
             juce::MemoryBlock st; proc->getStateInformation (st);
@@ -1157,6 +1168,78 @@ int main (int argc, char** argv)
             for (int k = 0; k < 48000 * 3 / 512; ++k) { for (int i = 0; i < 512; ++i) { const float x = 0.2f * std::sin ((float) (k * 512 + i) * 0.03f); sb.setSample (0, i, x); sb.setSample (1, i, x * 0.6f); } app->processBlock (sb, midi); }
             live (*app, 0, "app-full", 1280, 800);
             live (*app, 2, "app-wide", 1920, 1080);
+        }
+    }
+    // ---- (1.3) master drift and the speeds ----------------------------------------------------------------------
+    {
+        std::cout << "master drift, network / dream speed\n";
+        auto mk = [] { auto p = std::make_unique<ns::Processor>(); p->setPlayConfigDetails (2, 2, 48000, 512); p->prepareToPlay (48000, 512); return p; };
+        auto setN = [] (ns::Processor& p, const char* id, float plain) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (plain)); };
+        auto play = [] (ns::Processor& p, double secs, std::vector<std::vector<float>>* trace = nullptr, const std::vector<int>& watch = {})
+        {
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+            for (int k = 0; k < (int) (secs * 48000 / 512); ++k)
+            {
+                for (int i = 0; i < 512; ++i) { const float x = 0.2f * std::sin ((float) (k * 512 + i) * 0.031f); b.setSample (0, i, x); b.setSample (1, i, x); }
+                p.processBlock (b, m);
+                if (trace) { std::vector<float> row; for (int w : watch) row.push_back (p.effectiveValue (w)); trace->push_back (row); }
+            }
+        };
+        auto A = mk(), B = mk();
+        for (auto* p : { A.get(), B.get() }) { setN (*p, "mdamt", 0.8f); setN (*p, "mdperiod", 0.05f); setN (*p, "mdmode", 1); setN (*p, "mdseed", 42); setN (*p, "temp", 1.4f); }
+        A->setDriftExcluded ("gravity", true); B->setDriftExcluded ("gravity", true);
+        const std::vector<int> watch { A->paramIndex ("lucid"), A->paramIndex ("drift"), A->paramIndex ("morph"), A->paramIndex ("temp"), A->paramIndex ("gravity"), A->paramIndex ("out"), A->paramIndex ("mix") };
+        std::vector<std::vector<float>> ta, tb;
+        play (*A, 20, &ta, watch); play (*B, 20, &tb, watch);
+        auto knob = [] (ns::Processor& p, int i) { return p.getParameters()[i]->getValue(); };
+        float moved = 0; for (int w = 0; w < 3; ++w) moved = std::max (moved, std::abs (ta.back()[(size_t) w] - knob (*A, watch[(size_t) w])));
+        float maxDev = 0; for (auto& r : ta) for (int w = 0; w < 3; ++w) maxDev = std::max (maxDev, std::abs (r[(size_t) w] - knob (*A, watch[(size_t) w])));
+        check (maxDev > 0.05f, "master drift moves the musical controls (largest move " + juce::String (maxDev, 3) + " of the travel in 20 s)");
+        bool inRange = true; for (auto& r : ta) for (float v : r) inRange = inRange && v >= 0 && v <= 1;
+        check (inRange, "every drifted value stays inside its control's range");
+        bool exclOk = true, gainOk = true, tempOk = true;
+        for (auto& r : ta) { exclOk = exclOk && std::abs (r[4] - knob (*A, watch[4])) < 1e-5f; gainOk = gainOk && std::abs (r[5] - knob (*A, watch[5])) < 1e-5f && std::abs (r[6] - knob (*A, watch[6])) < 1e-5f; tempOk = tempOk && r[3] <= std::max (0.75f, knob (*A, watch[3])) + 1e-5f; }
+        check (exclOk, "a control excluded by right-click is never drifted (gravity)");
+        check (gainOk, "the output gain and the mix are never drifted");
+        check (tempOk, "the drift never takes temperature past 1.5 (stability)");
+        bool same = ta.size() == tb.size(); for (size_t k = 0; same && k < ta.size(); ++k) same = ta[k] == tb[k];
+        check (same, "the same seed drifts the same way (two instances, identical trajectories over 20 s)");
+        setN (*A, "mdfreeze", 1); play (*A, 3); std::vector<std::vector<float>> tf; play (*A, 5, &tf, watch);
+        float frozenMove = 0; for (auto& r : tf) for (int w = 0; w < 3; ++w) frozenMove = std::max (frozenMove, std::abs (r[(size_t) w] - tf.front()[(size_t) w]));
+        check (frozenMove < 1e-3f, "frozen, the drift holds where it is (" + juce::String (frozenMove, 5) + ")");
+        { juce::MemoryBlock st; A->getStateInformation (st); auto C = mk(); C->setStateInformation (st.getData(), (int) st.getSize());
+          check (C->driftExcluded ("gravity") && ! C->driftExcluded ("lucid"), "the exclusions come back with the session"); }
+        setN (*A, "mdamt", 0); play (*A, 10); std::vector<std::vector<float>> t0; play (*A, 1, &t0, watch);
+        float rest = 0; for (int w = 0; w < 3; ++w) rest = std::max (rest, std::abs (t0.back()[(size_t) w] - knob (*A, watch[(size_t) w])));
+        check (rest < 0.01f, "turned to 0 the drift fades out and the knobs play again (" + juce::String (rest, 4) + ")");
+        // speeds: how far the latent travels in 10 s
+        auto travel = [&] (float netSpeed, float dreamSpeed)
+        {
+            auto p = mk(); setN (*p, "netspeed", netSpeed); setN (*p, "dreamspeed", dreamSpeed); setN (*p, "lucid", 0.0f); setN (*p, "drift", 0.3f);
+            play (*p, 2); double d = 0; auto prev = p->instance().telemetry();
+            juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m;
+            for (int k = 0; k < 48000 * 10 / 512; ++k) { for (int i = 0; i < 512; ++i) { b.setSample (0, i, 0.1f * std::sin ((float) (k * 512 + i) * 0.02f)); b.setSample (1, i, b.getSample (0, i)); } p->processBlock (b, m);
+                                                    auto t = p->instance().telemetry(); double e = 0; for (int j = 0; j < ns::kZ; ++j) e += (t.z[j] - prev.z[j]) * (t.z[j] - prev.z[j]); d += std::sqrt (e); prev = t; }
+            return d;
+        };
+        const double fast = travel (1, 1), slow = travel (0.01f, 0.01f), glacial = travel (0.001f, 0.001f);
+        check (slow < fast * 0.2 && glacial < slow, "network / dream speed slow the latent: travel in 10 s " + juce::String (fast, 2) + " (x1), " + juce::String (slow, 3) + " (x0.01), " + juce::String (glacial, 4) + " (x0.001)");
+        // learning gates: noise is never voiced; a closed gate learns nothing; open, a tone is learned
+        {
+            auto p = mk(); auto& st = p->brain().stats;
+            auto feed = [&] (bool noise, double secs)
+            {
+                juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; juce::Random r (5);
+                for (int k = 0; k < (int) (secs * 48000 / 512); ++k)
+                { for (int i = 0; i < 512; ++i) { const float x = noise ? 0.2f * (r.nextFloat() * 2 - 1) : 0.25f * std::sin ((float) (k * 512 + i) * 0.0288f); b.setSample (0, i, x); b.setSample (1, i, x); } p->processBlock (b, m); }
+                p->brain().trainFor (2);
+            };
+            setN (*p, "lgvoice", 0.8f); feed (true, 1); auto f0 = st.framesLearned.load(); feed (true, 2);
+            check (p->instance().learnWhy.load() == 4 && st.framesLearned.load() == f0, "learn only voiced: noise is kept out of the brain (" + juce::String (ns::Instance::learnWhyText (p->instance().learnWhy.load())) + ", +" + juce::String ((juce::int64) (st.framesLearned.load() - f0)) + " frames)");
+            setN (*p, "lgvoice", 0); setN (*p, "lgopen", 0); feed (false, 1); f0 = st.framesLearned.load(); feed (false, 2);
+            check (p->instance().learnWhy.load() == 7 && st.framesLearned.load() == f0, "the learn gate closed: nothing learned (+" + juce::String ((juce::int64) (st.framesLearned.load() - f0)) + " frames)");
+            setN (*p, "lgopen", 1); feed (false, 1); f0 = st.framesLearned.load(); feed (false, 2);
+            check (p->instance().learnWhy.load() == 0 && st.framesLearned.load() > f0 + 100, "open, a tone is learned (+" + juce::String ((juce::int64) (st.framesLearned.load() - f0)) + " frames)");
         }
     }
     std::cout << (fails ? juce::String (fails) + " FAILED" : juce::String ("all passed")) << "\n";

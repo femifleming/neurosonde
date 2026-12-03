@@ -56,8 +56,11 @@ static std::vector<ParamInfo> pluginParams()
 }
 static const std::vector<ParamInfo> PARAMS = pluginParams();
 static int pidx (const std::string& id) { for (size_t i = 0; i < PARAMS.size(); ++i) if (PARAMS[i].id == id) return (int) i; return -1; }
-static const char* NEVER[] = { "learnmode", "epochs", "listen", "plastic", "sleep", "betamax", "gate", "ingain", "mix", "out", "ceiling", "limiter", "autogain",
-                               "match", "notesinf", "sformat", "sorder", "pmamount", "pmslot", "tlpos", "tlplay", "rdmix", "rdband", "nrwpm", "nrread" };
+// never steered by the words, whatever the text: learning, the format, safety (ceiling, limiter), the words' own influence,
+// the transports. (Input gain, output, dry / wet, reading speed, the preset morph, the radio level ... ARE mapped now, and the
+// processor holds them back unless "reach every page": tested in NeuroTest.)
+static const char* NEVER[] = { "learnmode", "epochs", "listen", "plastic", "sleep", "betamax", "gate", "ceiling", "limiter", "autogain",
+                               "match", "notesinf", "sformat", "sorder", "pmamount", "pmslot", "tlpos", "tlplay", "rdmix", "rdband", "nrread" };
 
 struct Out { std::vector<float> off, conf, axes; std::vector<int> ch; };
 static Out eval (const Compiled& c, double pos = -1, float window = 12, float influence = 1, EvalState* st = nullptr)
@@ -159,6 +162,7 @@ int main()
         // id, word, expected sign (+1/-1) for floats; for choices the expected option
         struct F { const char* id; const char* text; float sign; };
         const F floats[] = {
+            { "ingain", "loud thunder", 1 }, { "out", "loud fire", 1 }, { "mix", "wet distant dream", 1 }, { "nrwpm", "fast racing", 1 },
             { "l1level", "loud thunder drum", 1 }, { "l2level", "bells and drums and voices and tape", 1 }, { "l1pan", "right", 1 }, { "l2pan", "left", -1 },
             { "l3pan", "vast", 1 }, { "l4pan", "left", 1 }, { "l1char", "rough", 1 }, { "l2char", "bright", 1 }, { "l3char", "wet dream", 1 }, { "l4char", "fear", 1 },
             { "l3level", "bells and drums and voices and tape", 1 }, { "l4level", "bells and drums and voices and tape and bees", 1 },
@@ -212,7 +216,7 @@ int main()
             auto o = eval (*c, pos);
             for (auto* n : NEVER) { const int i = pidx (n); if (o.off[(size_t) i] != 0 || o.ch[(size_t) i] != -1) clean = false; }
         }
-        CHECK (clean, "never-steer ids (learnmode … mix, out, ceiling, sformat, pm*/tl*/rd*/nr*) always 0 / -1");
+        CHECK (clean, "never-steer ids (learning, ceiling, limiter, format, the words' influence, transports) always 0 / -1");
     }
 
     std::printf ("sentences move the sound the right way\n");

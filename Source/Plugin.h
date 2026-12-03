@@ -165,6 +165,9 @@ public:
     bool matchWanted() const;                    // a layer plays the shortwave engine
     int radioAudioSamples() const { return radioGot.load(); }
     float radioPeakNow() const { return radioPeak.load(); }
+    // (1.3) health: the audio thread's load (processing time / the block's duration, smoothed and peak), blocks
+    // processed, and how many non-finite input samples the host has handed over
+    std::atomic<float> cpuLoad { 0 }, cpuPeak { 0 }; std::atomic<uint64_t> blocks { 0 }, inputNonFinite { 0 };
     const float* radioLastBlock() const { return radioL.data(); }   // (tests: what the radio played in the last block)   // the radio's (shortwave or weather) last block, peak
 
     // ---- live weather (created when something needs it: the mapping, the weather page, the weather radio)
@@ -193,6 +196,9 @@ public:
     void deleteSpaceSnapshot (int index);
 
     // ---- what the instrument plays: every parameter, normalised, after scenes and words (for the ghost marks)
+    // (1.3) master drift: which controls it may move, the user's exclusions (kept with the session), its offset now
+    bool driftEligible (const juce::String& id) const; bool driftExcluded (const juce::String& id) const;
+    void setDriftExcluded (const juce::String& id, bool excluded); float driftOffset (int paramIndex) const;
     float effectiveValue (int paramIndex) const { return juce::isPositiveAndBelow (paramIndex, nParams) ? eff[(size_t) paramIndex].load() : 0.0f; }
     int paramIndex (const juce::String& id) const { auto it = pindex.find (id.toStdString()); return it == pindex.end() ? -1 : it->second; }
     int paramIndex (const char* id) const { return paramIndex (std::string_view (id)); }
@@ -247,6 +253,9 @@ private:
     void housekeep();
     juce::int64 radioBadSinceMs = 0, wfBadSinceMs = 0; juce::StringArray radioTried;   // the receiver fallback                            // message thread, 10 Hz: the radio on / off, match mode and its options
     void applyWeather (int numSamples);
+    void applyDrift (int numSamples); void initDrift();
+    std::vector<int> mdEligible; std::vector<float> mdOff, mdShown, mdW; std::array<float, 3> mdLat {}; std::mt19937 mdRng; int mdSeedNow = -1, idxTemp = -1;
+    std::unique_ptr<std::atomic<bool>[]> mdExcluded; std::unique_ptr<std::atomic<float>[]> mdOffAll;
     std::array<std::atomic<int>, kWxSlots> wxSource {}, wxTarget {}; std::array<juce::String, kWxSlots> wxTargetId;
     // the word engine: compiled on the message thread, handed over under a spin lock; the message thread keeps the last
     // few alive so the audio thread never frees one

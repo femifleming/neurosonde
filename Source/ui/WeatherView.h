@@ -380,7 +380,7 @@ private:
                 for (auto& p : s->pts) { if (p.t < t0 || p.t > t1 || ! std::isfinite (p.v)) continue; if (! started) { path.startNewSubPath (X (p.t), Y (p.v)); started = true; } else path.lineTo (X (p.t), Y (p.v)); }
                 g.setColour (juce::Colours::white.withAlpha (style == 0 ? 0.95f : 0.6f));
                 if (style == 0) g.strokePath (path, juce::PathStrokeType (1.2f));
-                else { juce::Path d2; const float da[] = { style == 1 ? 4.0f : 1.0f, 3 }; juce::PathStrokeType (1).createDashedStroke (d2, path, da, 2); g.fillPath (d2); }
+                else { juce::Path d2; const float da[] = { style == 1 ? 4.0f : 1.0f, 3 }; dashedStroke (juce::PathStrokeType (1), d2, path, da, 2); g.fillPath (d2); }
             }
             // wind direction ticks on the wind strip
             if (k == 2) if (const auto* dir = om.h ("wind_direction_10m"))
@@ -421,7 +421,7 @@ private:
             }
         }
         g.setColour (juce::Colours::white); g.strokePath (pt, juce::PathStrokeType (1.3f));
-        { juce::Path d2; const float da[] = { 3, 3 }; juce::PathStrokeType (1).createDashedStroke (d2, pd, da, 2); g.setColour (juce::Colours::white.withAlpha (0.7f)); g.fillPath (d2); }
+        { juce::Path d2; const float da[] = { 3, 3 }; dashedStroke (juce::PathStrokeType (1), d2, pd, da, 2); g.setColour (juce::Colours::white.withAlpha (0.7f)); g.fillPath (d2); }
         // the table
         r.removeFromLeft (6); g.setFont (mono (8.5f));
         g.setColour (C::muted); g.drawText ("hpa   t    td   m/s  m", r.removeFromTop (11), juce::Justification::centredLeft);

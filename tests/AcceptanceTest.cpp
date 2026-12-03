@@ -537,6 +537,9 @@ static std::vector<float> readWavMono (const juce::File& f, double* sr = nullptr
 // the parameters a user can set freely without starting the network (the radio / weather inputs stay off)
 static bool networkParam (const juce::String& id) { return id == "rdin" || id == "wxon" || id.startsWith ("wx") || id == "wxspace"; }
 static bool timelineParam (const juce::String& id) { return id.startsWith ("tl") || id.startsWith ("pm"); }
+// (1.3) the controls over the network's behaviour (master drift, learning gates, speeds): a random value would drift every
+// other control, close the learning or slow the network to a crawl under every other check; they have their own checks
+static bool metaParam (const juce::String& id) { return id.startsWith ("md") || id.startsWith ("lg") || id == "netspeed" || id == "dreamspeed"; }
 static bool continuous (juce::RangedAudioParameter* r) { return r && ! dynamic_cast<juce::AudioParameterChoice*> (r) && ! dynamic_cast<juce::AudioParameterBool*> (r) && r->getNumSteps() > 100; }
 
 static std::map<juce::String, float> randomKnobs (Host& H, uint32_t seed, bool includeNonSound)
@@ -547,7 +550,7 @@ static std::map<juce::String, float> randomKnobs (Host& H, uint32_t seed, bool i
         if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p))
         {
             const auto id = r->paramID;
-            if (networkParam (id) || timelineParam (id)) continue;
+            if (networkParam (id) || timelineParam (id) || metaParam (id)) continue;
             if (! includeNonSound && (id == "learnmode" || id == "listen" || id == "epochs" || id.startsWith ("nr") || id == "sformat" || id == "sorder")) continue;
             float x = u (rng);
             if (id.endsWith ("mode") && id.startsWith ("l")) x = (float) (rng() % 18) / 18.0f;                 // never the shortwave engine (network)
@@ -599,7 +602,10 @@ static void learning()
     Host H; auto& st = H.P->brain().stats;
     const auto s0 = st.vaeSteps.load(), f0 = st.framesSeen.load();
     const float val0 = st.valRecon.load();
-    H.render (20.0, melody (0.3f), true);   // twenty seconds, in real time, like playing a track
+    // twenty seconds, in real time, like playing a track (second by second: the first held-out evaluation is taken as
+    // early as there is one, before the network has learned the melody)
+    float valEarly = val0 > 0 ? val0 : 0;
+    for (int k = 0; k < 20; ++k) { H.render (1.0, melody (0.3f), true); if (valEarly <= 0 && st.valRecon.load() > 0) valEarly = st.valRecon.load(); }
     const auto s1 = st.vaeSteps.load(), f1v = st.framesSeen.load();
     check ("req 1", "the network trains on the audio passing through (optimiser steps rise while playing)", s1 > s0 + 100, "steps " + juce::String ((juce::int64) s0) + " -> " + juce::String ((juce::int64) s1));
     check ("req 1", "it takes in what it hears (analysis frames every 10 ms reach the brain)", f1v - f0 > 1500, juce::String ((juce::int64) (f1v - f0)) + " frames in 20 s");
@@ -613,9 +619,10 @@ static void learning()
         check ("req 1", "the output is a resynthesis, not the dry input (waveform correlation with the input < 0.9)", std::abs (sampleCorr) < 0.9, "waveform corr " + f2 (sampleCorr) + ", spectral-shape corr " + f2 (c));
     }
     // held-out evaluation: error on frames never trained on falls (req 32 / the lab's eval)
-    float valFirst = val0 > 0 ? val0 : 0;
-    for (int k = 0; k < 8; ++k) { H.render (5.0, melody (0.3f), true); if (valFirst <= 0) valFirst = st.valRecon.load(); }
-    const float val1 = st.valRecon.load(), tr1 = st.trainRecon.load();
+    float valFirst = valEarly; std::vector<float> lastVals;
+    for (int k = 0; k < 8; ++k) { H.render (5.0, melody (0.3f), true); if (valFirst <= 0) valFirst = st.valRecon.load(); lastVals.push_back (st.valRecon.load()); }
+    // the end: the mean of the last three evaluations (a single one is as noisy as the improvement once learned)
+    const float val1 = (lastVals[5] + lastVals[6] + lastVals[7]) / 3.0f, tr1 = st.trainRecon.load();
     check ("req 32", "the held-out (never trained on) reconstruction error is measured and falls with listening", valFirst > 0 && val1 < valFirst, "held-out " + f3 (valFirst) + " (first evaluation) -> " + f3 (val1) + " after 40 s more, train " + f3 (tr1));
     {
         const auto& lab = H.P->brain().lab; std::lock_guard<std::mutex> l (lab.m);
@@ -983,7 +990,7 @@ static void words()
     type (kDense);
     int moved = 0, sound = 0; juce::StringArray forbidden;
     const juce::StringArray never { "nebula", "decay", "cvmix", "cvlen", "cvrate", "cvpre", "cvfreeze" };
-    const juce::StringArray pagesOff { "ingain", "out", "mix", "ceiling", "limiter", "autogain", "match", "pmon", "pmorph", "pmglide", "tlon", "tlmode", "tlsync", "tlplay", "tllen", "tlbpm",
+    const juce::StringArray pagesOff { "ingain", "out", "mix", "ceiling", "limiter", "autogain", "match", "pmon", "pmorph", "pmglide", "tlon", "tlmode", "tlsync", "tlplay", "tllen", "tlbpm", "tlaudio",
                                        "nrmode", "nrwpm", "nrwin", "nrloop", "notesinf", "nrall", "epochs", "rdin", "rdlevel", "rddry", "learnmode", "listen" };
     for (auto* p : H.P->getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p))
     {
@@ -1004,8 +1011,8 @@ static void words()
     {
         U.press (t); type (kDense);
         juce::StringArray mv, bad;
-        for (auto& id : pagesOff) if (std::abs (H.effN (id) - H.knobN (id)) > 0.005f) mv.add (id);
-        for (auto& id : never) if (std::abs (H.effN (id) - H.knobN (id)) > 0.005f) bad.add (id);
+        for (auto& id : pagesOff) if (H.P->paramIndex (id) >= 0 && std::abs (H.effN (id) - H.knobN (id)) > 0.005f) mv.add (id);
+        for (auto& id : never) if (H.P->paramIndex (id) >= 0 && std::abs (H.effN (id) - H.knobN (id)) > 0.005f) bad.add (id);
         check ("req 61", "'reach every page' lets the words move those pages too", ! mv.isEmpty(), "switch " + juce::String (H.knob ("nrall") > 0.5f ? "on" : "off") + ", moved: " + mv.joinIntoString (", "));
         check ("req 56", "even with 'reach every page' the nebula and the convolution stay put", bad.isEmpty(), "moved: " + bad.joinIntoString (", "));
         U.press (t);
@@ -1510,8 +1517,11 @@ static void window()
         check ("req 20", "every page tab can be clicked to change the page", dead.isEmpty(), "tabs that did not switch: " + dead.joinIntoString (", "));
         U.page (0);
         auto bars = U.all<ns::ui::ParamBar>(); int bottom = 0; juce::StringArray names;
-        for (auto* b : bars) { auto r = U.inEditor (b); if (r.getY() > 600 && r.getCentreX() > 380 && r.getCentreX() < 900) { ++bottom; names.add (b->name); } }
-        check ("req 23", "the main page's four controls at the bottom are sliders (lucidity, temperature, drift, gravity)", bottom == 4 && U.all<ns::ui::RingGauge>().empty(), names.joinIntoString (", "));
+        // (1.3: the hud grew to three by four, centred at the bottom: the four 1.1 controls are still sliders there,
+        // with network speed and master drift added as the brief asked)
+        for (auto* b : bars) { auto r = U.inEditor (b); if (r.getY() > 520 && r.getCentreX() > 300 && r.getCentreX() < 980) { ++bottom; names.add (b->name); } }
+        bool all = true; for (auto* want : { "lucidity", "temperature", "drift", "gravity", "network speed", "master drift" }) all = all && names.contains (want);
+        check ("req 23", "the main page's controls at the bottom are sliders (lucidity, temperature, drift, gravity; 1.3: network speed, master drift)", all && U.all<ns::ui::RingGauge>().empty(), names.joinIntoString (", "));
         // black and white only
         juce::StringArray coloured;
         for (int pg : ns::Editor::tabOrder())

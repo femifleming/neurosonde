@@ -244,7 +244,7 @@ struct Editor::NetView : juce::Component
                     const float y = curves.getBottom() - 8 - juce::jlimit (0.0f, 1.0f, h[(e0 + i) % 128] / 0.6f) * (curves.getHeight() - 30);
                     if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
                 }
-                if (dashed) { const float d[] = { 3, 3 }; juce::Path q; juce::PathStrokeType (1.0f).createDashedStroke (q, p, d, 2); g.setColour (c); g.fillPath (q); }
+                if (dashed) { const float d[] = { 3, 3 }; juce::Path q; dashedStroke (juce::PathStrokeType (1.0f), q, p, d, 2); g.setColour (c); g.fillPath (q); }
                 else { g.setColour (c.withAlpha (0.6f)); g.strokePath (p, juce::PathStrokeType (1.0f)); }
             };
             evplot (st.evTrainHist, juce::Colours::white, false);
@@ -452,13 +452,17 @@ struct ImpulseView : juce::Component
                     + (frozen ? "   FROZEN" : ""), head, juce::Justification::centredLeft, true);
         g.setColour (juce::Colours::white.withAlpha (0.1f)); g.drawRect (r, 1.0f);
         if (nCh == 0 || env[0].empty()) { g.setColour (C::muted); g.drawText ("the network has not written one yet", r, juce::Justification::centred); return; }
-        auto Y = [&] (float db) { return r.getBottom() - 2 - (r.getHeight() - 4) * juce::jlimit (0.0f, 1.0f, (db + 90) / 90); };
+        // (1.3) a non-finite value is drawn at the floor: jlimit passes NaN through, and a dashed stroke through NaN
+        // points crashed the app in 1.2
+        auto Y = [&] (float db) { return r.getBottom() - 2 - (r.getHeight() - 4) * (std::isfinite (db) ? juce::jlimit (0.0f, 1.0f, (db + 90) / 90) : 0.0f); };
+        nCh = std::min (nCh, (int) env.size());
         for (int c = nCh; --c >= 0;)
         {
             juce::Path p; const auto& e = env[(size_t) c];
+            if (e.size() < 2) continue;
             for (size_t i = 0; i < e.size(); ++i) { const float x = r.getX() + r.getWidth() * (float) i / (float) (e.size() - 1); if (i == 0) p.startNewSubPath (x, Y (e[i])); else p.lineTo (x, Y (e[i])); }
             g.setColour (juce::Colours::white.withAlpha (c == 0 ? 0.95f : 0.45f));
-            if (c == 0) g.strokePath (p, juce::PathStrokeType (1)); else { juce::Path d; const float da[] = { 2, 3 }; juce::PathStrokeType (1).createDashedStroke (d, p, da, 2); g.fillPath (d); }
+            if (c == 0) g.strokePath (p, juce::PathStrokeType (1)); else { juce::Path d; const float da[] = { 2, 3 }; dashedStroke (juce::PathStrokeType (1), d, p, da, 2); g.fillPath (d); }
         }
     }
     Processor& proc;
@@ -527,7 +531,7 @@ struct OfflineView : juce::Component
             juce::Path p; const float* c = pass == 0 ? o.trainCurve : o.valCurve;
             for (int i = 0; i < ne; ++i) { if (i == 0) p.startNewSubPath (X (i), Y (c[i])); else p.lineTo (X (i), Y (c[i])); }
             if (pass == 0) { g.setColour (juce::Colours::white.withAlpha (0.7f)); g.strokePath (p, juce::PathStrokeType (1.0f)); }
-            else { const float d[] = { 3, 3 }; juce::Path q; juce::PathStrokeType (1.2f).createDashedStroke (q, p, d, 2); g.setColour (C::red); g.fillPath (q); }
+            else { const float d[] = { 3, 3 }; juce::Path q; dashedStroke (juce::PathStrokeType (1.2f), q, p, d, 2); g.setColour (C::red); g.fillPath (q); }
             for (int i = 0; i < ne; ++i) { g.setColour (pass == 0 ? juce::Colours::white : C::red); g.fillRect (X (i) - 1, Y (c[i]) - 1, 2.0f, 2.0f); }
         }
         const int be = o.bestEpoch.load() - 1;
@@ -582,10 +586,19 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         make<ParamToggle> (pg, P ("route"), "autopilot", C::good);
         make<ParamBar> (pg, P ("routespeed"), "speed", C::good);
         latent = make<LatentView> (pg, proc);
+        // the hud (1.3: three by four, mirror-symmetric; network speed and master drift in the middle column)
         make<ParamBar> (pg, P ("lucid"), "lucidity");
+        make<ParamBar> (pg, P ("netspeed"), "network speed");
         make<ParamBar> (pg, P ("temp"), "temperature");
         make<ParamBar> (pg, P ("drift"), "drift");
+        make<ParamBar> (pg, P ("mdamt"), "master drift");
         make<ParamBar> (pg, P ("gravity"), "gravity");
+        make<ParamBar> (pg, P ("dreamspeed"), "dream speed");
+        make<ParamBar> (pg, P ("mdperiod"), "drift period");
+        make<ChoiceRow> (pg, P ("mdmode"), "");
+        make<ChoiceRow> (pg, P ("mdpol"), "");
+        make<ParamToggle> (pg, P ("mdfreeze"), "freeze drift");
+        make<ParamBar> (pg, P ("mdseed"), "seed");
         scan = make<ScanList> (pg, proc);
     }
     // ---- network
@@ -598,6 +611,11 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         make<ParamBar> (pg, P ("sleep"), "sleep (replay when quiet)");
         make<ParamBar> (pg, P ("betamax"), juce::String::fromUTF8 ("kl weight β"));
         make<ParamBar> (pg, P ("gate"), "listen above");
+        // (1.3) learning gates
+        make<ParamBar> (pg, P ("lgvoice"), "learn only voiced above");
+        make<ParamBar> (pg, P ("lgact"), "learn only moving above");
+        make<ChoiceRow> (pg, P ("lgtrans"), "transients");
+        make<ParamToggle> (pg, P ("lgopen"), "learn gate open (trigger)");
         memories = make<MemoryList> (pg, proc);
         auto* rem = make<CutButton> (pg, "remember"); rem->onClick = [this] { proc.brain().remember (proc.notes.upToFirstOccurrenceOf ("\n", false, false).substring (0, 60).toStdString()); memories->refresh(); };
         auto* rec = make<CutButton> (pg, "recall"); rec->onClick = [this] { memories->recallSelected(); };
@@ -684,9 +702,9 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
             return v;
         };
         auto sel = [this]() -> juce::int64 { return juce::isPositiveAndBelow (journalList->selected, (int) journalCache.size()) ? journalCache[(size_t) journalList->selected].id : 0; };
-        journalList->onActivate = [this, sel] (int) { if (auto id = sel()) proc.journalRecall (id); };
+        journalList->onActivate = [this, sel] (int) { if (auto id = sel()) { proc.journalRecall (id); notesChangedExternally(); } };
         auto* save = make<CutButton> (pg, "save"); save->onClick = [this] { proc.journalSave(); journalList->refresh(); journalList->select (0); memories->refresh(); };
-        auto* recall = make<CutButton> (pg, "recall"); recall->onClick = [this, sel] { if (auto id = sel()) proc.journalRecall (id); };
+        auto* recall = make<CutButton> (pg, "recall"); recall->onClick = [this, sel] { if (auto id = sel()) { proc.journalRecall (id); notesChangedExternally(); } };
         auto* over = make<CutButton> (pg, "overwrite"); over->onClick = [this, sel] { if (auto id = sel()) { proc.journalOverwrite (id); journalList->refresh(); } };
         auto* del = make<CutButton> (pg, "delete", C::danger);
         del->onClick = [this, sel]
@@ -696,7 +714,7 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
                           .withMessage (journalCache[(size_t) journalList->selected].title).withButton ("Delete", 1).withButton ("Cancel", 0);
             juce::AlertWindow::showAsync (opts, [this, id] (int r) { if (r == 1) { proc.journalDelete (id); journalList->refresh(); } });
         };
-        auto* init = make<CutButton> (pg, "init"); init->onClick = [this] { proc.journalInit(); journalList->select (-1); };
+        auto* init = make<CutButton> (pg, "init"); init->onClick = [this] { proc.journalInit(); notesChangedExternally(); journalList->select (-1); };
     }
     // ---- corpus
     {
@@ -904,6 +922,7 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         else m.addSubMenu (existing >= 0 ? "change the weather source" : "map live weather here", src);
         if (existing >= 0) m.addItem (2, "remove the weather map (slot " + juce::String (existing + 1) + ")");
         m.addItem (3, "open the weather page");
+        if (pr.driftEligible (id)) { m.addSeparator(); m.addItem (4, "master drift moves this", true, ! pr.driftExcluded (id)); }
         juce::Component::SafePointer<juce::Component> safe (&c);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&c), [ed, id, existing, safe] (int r)
         {
@@ -919,15 +938,23 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
             }
             else if (r == 2) p2.setWeatherMap (existing, -1, {});
             else if (r == 3) ed->setPage (kWeather);
+            else if (r == 4) p2.setDriftExcluded (id, ! p2.driftExcluded (id));
             ed->refreshBadges();
         });
     };
     refreshBadges();
+    // (1.3) the health panel: over every page, opened from the header's health word
+    healthView = std::make_unique<ui::HealthView> (proc);
+    healthView->onClose = [this] { healthView->setVisible (false); };
+    addChildComponent (*healthView);
+    // the size kept with the session: read it before anything resizes (setting the limits resizes, and resized() stores)
+    const int wantW = std::clamp (proc.editorW.load(), 800, 7680), wantH = std::clamp (proc.editorH.load(), 500, 4320);
     built = true;
     setResizable (true, true);
     setResizeLimits (800, 500, 7680, 4320);
     setWantsKeyboardFocus (true);
-    setSize (std::clamp (proc.editorW.load(), 800, 7680), std::clamp (proc.editorH.load(), 500, 4320));
+    sizeKnown = true;
+    setSize (wantW, wantH);
     setPage (0);
     startTimerHz (20);
 }
@@ -995,7 +1022,7 @@ void Editor::resized()
     // scale: the window's shorter fit against 1280 x 800; the other side of the canvas grows with the window's shape
     uiScale = std::max (0.25f, std::min (getWidth() / 1280.0f, getHeight() / 800.0f));
     vw = std::max (1280, juce::roundToInt (getWidth() / uiScale)); vh = std::max (800, juce::roundToInt (getHeight() / uiScale));
-    if (getWidth() >= 640 && getHeight() >= 400) { proc.editorW = getWidth(); proc.editorH = getHeight(); }
+    if (sizeKnown && getWidth() >= 640 && getHeight() >= 400) { proc.editorW = getWidth(); proc.editorH = getHeight(); }
     auto body = vBounds().withTrimmedTop (40).withTrimmedBottom (26).reduced (10, 0);
     for (auto& pp : panels) for (auto& r : pp) r = {};
     auto place = [] (std::vector<juce::Component*>& v, size_t& i, juce::Rectangle<int>& area, int h, int gap = 4) { if (i < v.size()) v[i++]->setBounds (area.removeFromTop (h)); area.removeFromTop (gap); };
@@ -1020,13 +1047,19 @@ void Editor::resized()
         place (v, i, a, 22, 6);
         auto rowA = a.removeFromTop (26); v[i++]->setBounds (rowA.removeFromLeft (92)); rowA.removeFromLeft (8); v[i++]->setBounds (rowA);
         a.removeFromTop (8); v[i++]->setBounds (a.withTrimmedBottom (6));
-        auto hud = juce::Rectangle<int> (0, 0, 440, 124).withCentre ({ vWidth() / 2, vHeight() - 28 - 70 });
+        auto hud = juce::Rectangle<int> (0, 0, 660, 202).withCentre ({ vWidth() / 2, vHeight() - 30 - 101 });
         panels[0][3] = hud; panelTitle[0][3] = "hud";
-        // four sliders, two by two (lucidity | temperature / drift | gravity)
+        // three by three sliders (lucidity | network speed | temperature / drift | master drift | gravity /
+        // dream speed | drift period | drift behaviour), then direction | freeze | seed
         auto hr = hud.reduced (10, 0).withTrimmedTop (30);
-        const int cw = (hr.getWidth() - 16) / 2;
-        for (int k = 0; k < 4; ++k)
-            v[i++]->setBounds (hr.getX() + (k % 2) * (cw + 16), hr.getY() + (k / 2) * 44, cw, 38);
+        const int cw = (hr.getWidth() - 32) / 3;
+        for (int k = 0; k < 9; ++k)
+        {
+            const int col = k % 3, row = k / 3;
+            const int h = k == 8 ? 26 : 38, y = hr.getY() + row * 44 + (k == 8 ? 12 : 0);
+            v[i++]->setBounds (hr.getX() + col * (cw + 16), y, cw, h);
+        }
+        for (int k = 0; k < 3; ++k) v[i++]->setBounds (hr.getX() + k * (cw + 16), hr.getY() + 3 * 44, cw, k == 2 ? 38 : 26);
         panels[0][4] = right.removeFromTop (346); panelTitle[0][4] = "overview";
         v[i++]->setBounds (panels[0][4].reduced (8, 0).withTrimmedTop (26).withTrimmedBottom (6));
         right.removeFromTop (8);
@@ -1045,6 +1078,10 @@ void Editor::resized()
         place (v, i, a, 24, 6);
         auto tg = a.removeFromTop (28); v[i++]->setBounds (tg.removeFromLeft (110)); a.removeFromTop (8);
         for (int k = 0; k < 4; ++k) place (v, i, a, 40, 2);
+        a.removeFromTop (8);
+        for (int k = 0; k < 2; ++k) place (v, i, a, 40, 2);
+        place (v, i, a, 24, 6);
+        { auto tg2 = a.removeFromTop (28); v[i++]->setBounds (tg2.removeFromLeft (220)); }
         panels[1][2] = right; panelTitle[1][2] = "memories";
         a = right.reduced (8, 0).withTrimmedTop (30);
         auto btns = a.removeFromBottom (34).withTrimmedBottom (6);
@@ -1230,7 +1267,7 @@ void Editor::resized()
         right.removeFromTop (10); panels[5][2] = right; panelTitle[5][2] = "input image";
         v[i++]->setBounds (panels[5][2].reduced (8, 0).withTrimmedTop (28).withTrimmedBottom (6));
         v[i++]->setBounds (panels[5][3].reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (8));
-        auto snapCol = lower.removeFromRight (std::min (230, lower.getWidth() / 3)); lower.removeFromRight (10);
+        auto snapCol = lower.removeFromRight ((lower.getWidth() - 10) / 2); lower.removeFromRight (10);   // (two equal halves: mirror-symmetric)
         panels[5][5] = lower; panelTitle[5][5] = "room acoustics";
         v[i++]->setBounds (lower.reduced (10, 0).withTrimmedTop (30).withTrimmedBottom (6));
         panels[5][6] = snapCol; panelTitle[5][6] = "spatial snapshots";
@@ -1278,6 +1315,7 @@ void Editor::resized()
         place (v, i, a, 24, 10); place (v, i, a, 24, 12);
         for (int k = 0; k < 5; ++k) place (v, i, a, 38, 2);
     }
+    if (healthView) healthView->setBounds (vBounds().withTrimmedTop (31).withTrimmedBottom (23));
     const auto tf = juce::AffineTransform::scale (uiScale);
     for (auto* c : getChildren()) c->setTransform (c == resizableCorner.get() ? juce::AffineTransform() : tf);   // (JUCE places its corner in window coordinates)
 }
@@ -1320,7 +1358,7 @@ void Editor::paintPanels (juce::Graphics& g)
     if (page == 4)
     {
         auto z = panels[4][0].reduced (10, 0).withTrimmedTop (72).withHeight (140).toFloat();
-        juce::Path p; p.addRectangle (z); const float dash[] = { 6, 4 }; juce::Path d; juce::PathStrokeType (1).createDashedStroke (d, p, dash, 2);
+        juce::Path p; p.addRectangle (z); const float dash[] = { 6, 4 }; juce::Path d; dashedStroke (juce::PathStrokeType (1), d, p, dash, 2);
         g.setColour (dragOver ? C::accent : C::edge.brighter (0.4f)); g.fillPath (d);
         if (dragOver) { g.setColour (C::accent.withAlpha (0.08f)); g.fillRect (z); }
         g.setColour (C::text2); g.setFont (font (15, 1)); g.drawText ("drop audio files or folders here", z.withTrimmedBottom (40), juce::Justification::centred);
@@ -1393,10 +1431,12 @@ void Editor::paintOverChildren (juce::Graphics& g)
     }
     auto& st = proc.brain().stats;
     g.setFont (mono (10)); g.setColour (C::text2);
-    const juce::String status = juce::String (st.sleeping ? "sleeping" : "learning") + "  /  " + juce::String ((juce::int64) st.vaeSteps.load()) + " steps  /  "
+    const int why = proc.instance().learnWhy.load();
+    const juce::String status = juce::String (why != 0 ? Instance::learnWhyText (why) : st.sleeping ? "sleeping" : "learning") + "  /  " + juce::String ((juce::int64) st.vaeSteps.load()) + " steps  /  "
                               + juce::String ((juce::int64) st.framesLearned.load()) + " frames";
     g.drawText (status, h.reduced (14, 0), juce::Justification::centredRight);
-    g.setColour (st.sleeping ? C::muted : juce::Colours::white); g.fillRect ((float) vWidth() - 14 - textWidth (mono (10), status) - 12, 12.0f, 5.0f, 5.0f);
+    const float statusX = (float) vWidth() - 14 - textWidth (mono (10), status) - 12;
+    g.setColour (st.sleeping || why != 0 ? C::muted : juce::Colours::white); g.fillRect (statusX, 12.0f, 5.0f, 5.0f);
 
     // footer: data line
     auto f = vBounds().removeFromBottom (22);
@@ -1416,6 +1456,20 @@ void Editor::paintOverChildren (juce::Graphics& g)
     g.drawText (juce::String (proc.brain().folder()).replace (juce::File::getSpecialLocation (juce::File::userHomeDirectory).getFullPathName(), "~"),
                 f.reduced (12, 0).withTrimmedRight ((int) textWidth (mono (9.5f), outS) + 24), juce::Justification::centredRight);
 
+    {   // (1.3) the network's health, centred in the footer on every page: click for the panel. A filled square:
+        // working; hollow: recovered or needs attention; crossed: not working
+        const auto hs = ui::healthStatus (proc);
+        const juce::String w = hs.word + (hs.level == 1 ? " (recovered)" : "");
+        const float ww = textWidth (mono (9.5f), w);
+        healthArea = juce::Rectangle<int> ((int) ((float) vWidth() / 2 - (ww + 16) / 2), f.getY() + 2, (int) ww + 18, f.getHeight() - 3);
+        g.setFont (mono (9.5f)); g.setColour (hs.level >= 2 ? juce::Colours::white : C::text2);
+        g.drawText (w, healthArea.withTrimmedLeft (14), juce::Justification::centredLeft);
+        const juce::Rectangle<float> m ((float) healthArea.getX() + 2, (float) healthArea.getCentreY() - 3, 6.0f, 6.0f);
+        g.setColour (juce::Colours::white);
+        if (hs.level == 0) g.fillRect (m); else g.drawRect (m, 1.0f);
+        if (hs.level == 3) { g.drawLine (m.getX(), m.getY(), m.getRight(), m.getBottom()); g.drawLine (m.getRight(), m.getY(), m.getX(), m.getBottom()); }
+        if (healthView && healthView->isVisible()) { g.setColour (juce::Colours::white.withAlpha (0.5f)); g.fillRect ((float) healthArea.getX(), (float) healthArea.getY(), (float) healthArea.getWidth(), 1.0f); }
+    }
     // "stargate jump" after recalling a memory
     if (memories && memories->jumped > 0.01f)
     {
@@ -1430,6 +1484,7 @@ void Editor::mouseDown (const juce::MouseEvent& e)
 {
     const auto pos = (e.position / uiScale).toInt();
     for (int k : tabOrder()) if (tabArea[k].contains (pos)) { setPage (k); return; }
+    if (healthView && healthArea.contains (pos)) { healthView->setVisible (! healthView->isVisible()); if (healthView->isVisible()) healthView->toFront (false); repaint(); return; }
 }
 
 void Editor::filesDropped (const juce::StringArray& files, int, int)
@@ -1456,6 +1511,9 @@ void Editor::timerCallback()
     if (page == kTime) { timeline->repaint(); snapStrip->repaint(); }
     if (page == 2 && tick % 4 == 0) { repaintV (panels[2][2]); if (impulseView) impulseView->repaint(); }
     if (page == kRadio && radioView) radioView->repaint();
+    if (tick % 20 == 0) refreshBadges();   // (a weather map set from anywhere shows on its control)
+    if (healthView && healthView->isVisible() && tick % 4 == 0) healthView->repaint();
+    if (tick % 10 == 0) repaintV (healthArea.expanded (4));
     if (page == 3 && storyView && tick % 2 == 0) storyView->repaint();
     for (auto& gh : ghosts)
     {

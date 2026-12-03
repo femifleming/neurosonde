@@ -1,17 +1,26 @@
 // Neurogrande — the spatial renderer.
 //   encoding   each source is a stereo pair (two points ± width/2 around its direction) in Ambisonics (ACN / SN3D,
-//              up to 7th order, Ambi.h), with distance gain (1/r beyond 1 m), air absorption (a one-pole whose cut
+//              up to 7th order, Ambi.h), with distance gain (1/r, unity at 2 m), air absorption (a one-pole whose cut
 //              falls with distance) and a near-field spread (higher orders faded as a source gets close / diffuse)
 //   room       first-order early reflections of a shoebox (image-source method, Allen & Berkley 1979): six images
 //              per source, delayed by their path length, absorbed, encoded from their direction (order ≤ 3);
 //              a late tail from an 8-line feedback delay network whose lines are encoded from the cube's corners
+//   level      a source's pair carries half of each side, so a pair playing the same signal on both sides is a point
+//              source of that signal (SN3D: W = the mono signal), and the room is fed the same mid signal
 //   decoding   AmbiX passthrough; speaker layouts by a sampling decoder with max-rE weights (Zotter & Frank);
 //              binaural through virtual loudspeakers on a Fibonacci sphere, each filtered by the Brown & Duda (1998)
 //              structural HRTF model: Woodworth ITD, the one-pole/one-zero head shadow, an elevation-dependent
 //              pinna notch
+//   calibration a point source at the front plays at the level it was given: stereo, each speaker at unity; speaker
+//              layouts, the same total power as the stereo pair; binaural, unity at each ear in the lows, where the
+//              virtual speakers add up in phase, and above them a high shelf (spectral equalisation of an
+//              order-truncated binaural signal, Ben-Hur et al. 2017), fitted to the decoder's own front response,
+//              that gives back what the virtual speakers' differing delays take away (above ~2 kHz: some 13-18 dB at
+//              orders 1-3, up to 25 dB at higher orders, where more virtual speakers carry a source)
 #pragma once
 #include "Ambi.h"
 #include "Synths.h"
+#include <complex>
 
 namespace ns::dsp
 {
@@ -84,6 +93,7 @@ class SpatialScene
 {
 public:
     static constexpr int kSources = Synth::kLayers + 1;   // the four layers + the dry input
+    static constexpr float kRefDist = 2.0f;               // the distance that plays at unity (the default scene's)
     void prepare (float sampleRate, int maxBlock)
     {
         sr = sampleRate; block = maxBlock;
@@ -102,7 +112,11 @@ public:
             cornerSh[(size_t) k] = ambi::sh (std::atan2 (y, x), std::atan2 (z, std::sqrt (x * x + y * y)), ambi::kMaxOrder);
         }
         reflDirs.reserve (16);
-        setOrder (order, format, true);
+        // the binaural calibration of every order, worked out here, off the audio thread (setOrder then looks it up)
+        const int o0 = order; const OutFormat f0 = format;
+        for (auto& c : binCal) c.valid = false;
+        for (int o = 1; o <= ambi::kMaxOrder; ++o) setOrder (o, OutFormat::Binaural, true);
+        setOrder (o0, f0, true);
     }
     void setOrder (int o, OutFormat f, bool force = false)
     {
@@ -148,14 +162,19 @@ public:
                 dec[s][(size_t) c] = y[(size_t) c] * g[(size_t) n] * std::sqrt (2.0f * n + 1) * norm;
             }
         }
-        // binaural: with many virtual speakers, normalise so a frontal source reaches each ear at about unity —
-        // between the coherent (low-frequency) amplitude sum and the incoherent (high-frequency) energy sum
-        if (format == OutFormat::Binaural)
+        // calibration: a point source at the front plays at the level it was given. Stereo: each speaker at unity
+        // (the decoder alone gives a front source +2.4 to +3 dB at orders 1-3, -2.5 dB at 7th). Speaker layouts: the
+        // same total power as the stereo pair (2 x the source's), shared over the speakers that carry it.
+        // (Binaural is calibrated below, at the ears.)
         {
-            const auto yf = ambi::sh (0, 0, order); double amp = 0, en2 = 0;
-            for (auto& D : dec) { double v = 0; for (int c = 0; c < nCh; ++c) v += D[(size_t) c] * yf[(size_t) c]; amp += v; en2 += v * v; }
-            const float k = (float) (1.0 / std::sqrt (std::max (1e-9, std::abs (amp)) * std::sqrt (en2)));
-            for (auto& D : dec) for (auto& v : D) v *= k;
+            const auto yf = ambi::sh (0, 0, order);
+            std::array<double, 64> v {};   // (at most 64 virtual speakers)
+            for (size_t s = 0; s < std::min<size_t> (speakers.size(), v.size()); ++s) for (int c = 0; c < nCh; ++c) v[s] += dec[s][(size_t) c] * yf[(size_t) c];
+            double k = 1;
+            if (format == OutFormat::Stereo) k = v[0] > 1e-9 ? 1.0 / v[0] : 1.0;
+            else if (format == OutFormat::Quad || format == OutFormat::Surround51 || format == OutFormat::Surround714)
+            { double p = 0; for (size_t s = 0; s < std::min<size_t> (speakers.size(), v.size()); ++s) p += v[s] * v[s]; k = p > 1e-12 ? std::sqrt (2.0 / p) : 1.0; }
+            for (auto& D : dec) for (auto& x : D) x = (float) (x * k);
         }
         decFlat.assign (speakers.size() * (size_t) nCh, 0.0f);
         for (size_t s = 0; s < speakers.size(); ++s) for (int c = 0; c < nCh; ++c) decFlat[s * (size_t) nCh + (size_t) c] = dec[s][(size_t) c];
@@ -183,6 +202,7 @@ public:
                     E.line.prepare (64);
                 }
             }
+            calibrateBinaural();
         }
         for (auto& r : reflections) r.ready = false;
     }
@@ -216,7 +236,9 @@ public:
             if (! L[(size_t) s]) continue;
             const auto& c = ctl[(size_t) s];
             // direct: the pair
-            const float d = std::max (0.3f, c.dist), gain = 1.0f / std::max (1.0f, d);
+            // (each side of the pair at half: the same signal on both sides is a point source of that signal)
+            // (kRefDist: the default distance, 2 m, plays at the input's level; nearer is louder, farther quieter, 1/r)
+            const float d = std::max (0.3f, c.dist), gain = 0.5f * kRefDist / std::max (1.0f, d);
             const float hw = 0.5f * c.width;
             auto yL = ambi::sh (c.az + hw, c.el, order), yR = ambi::sh (c.az - hw, c.el, order);
             // diffuse / near: fade the higher orders (a wider, vaguer image)
@@ -233,7 +255,7 @@ public:
                 airR[(size_t) s] += airK * (R[(size_t) s][i] - airR[(size_t) s]);
                 const float l = air[(size_t) s] * gain, r = airR[(size_t) s] * gain;
                 for (int ch = 0; ch < nCh; ++ch) hoa[(size_t) ch][(size_t) i] += l * yL[(size_t) ch] + r * yR[(size_t) ch];
-                srcDelay[(size_t) s].push (0.5f * (L[(size_t) s][i] + R[(size_t) s][i]));
+                srcDelay[(size_t) s].push (0.25f * (L[(size_t) s][i] + R[(size_t) s][i]));   // (the room hears the pair at the same half)
             }
             // early reflections: the six first-order images of a shoebox (listener at the centre)
             if (early > 0.001f)
@@ -247,7 +269,7 @@ public:
                     const float dist = std::sqrt (x * x + y * y + z * z), az = std::atan2 (y, x), el = std::atan2 (z, std::sqrt (x * x + y * y));
                     if (s == 0) reflDirs.push_back ({ az, el });
                     const float delay = std::min ((float) srcDelay[(size_t) s].capacity() - n - 4, (dist - d) / 343.0f * sr);
-                    const float g = early * 0.7f / std::max (1.0f, dist);
+                    const float g = early * 0.7f * kRefDist / std::max (1.0f, dist);
                     const auto y2 = ambi::sh (az, el, reflOrder);
                     for (int i = 0; i < n; ++i)
                     {
@@ -291,7 +313,7 @@ public:
             const float preSamples = std::clamp (preDelayMs, 0.0f, 75.0f) * 0.001f * sr;
             for (int i = 0; i < n; ++i)
             {
-                float in0 = 0; for (int s = 0; s < kSources; ++s) if (L[(size_t) s]) in0 += 0.5f * (L[(size_t) s][i] + R[(size_t) s][i]) * ctl[(size_t) s].send;
+                float in0 = 0; for (int s = 0; s < kSources; ++s) if (L[(size_t) s]) in0 += 0.25f * (L[(size_t) s][i] + R[(size_t) s][i]) * ctl[(size_t) s].send;
                 preDelay.push (in0);
                 const float in = preSamples >= 1 ? preDelay.read (preSamples) : in0;
                 float o[8]; float sum = 0;
@@ -302,7 +324,7 @@ public:
                 for (int k = 0; k < 8; ++k) fdn[(size_t) k].push ((o[k] - h) * gk[k] + in * 0.7f * inj[k]);
                 for (int k = 0; k < 8; ++k)
                 {
-                    const float x = o[k] * late * 1.6f;
+                    const float x = o[k] * late * 1.6f * kRefDist;   // (the room keeps its balance with the direct sound)
                     for (int ch = 0; ch < nCh; ++ch) hoa[(size_t) ch][(size_t) i] += x * cornerSh[(size_t) k][(size_t) ch];
                 }
             }
@@ -353,10 +375,87 @@ private:
                     for (int i = 0; i < n; ++i) { E.line.push (x[i]); o[i] += E.pinna.process (E.shadow.process (E.line.read (E.delay))); }
                 }
             }
+            for (int e = 0; e < 2; ++e) { auto& q = earEq[(size_t) e]; float* o = out[e]; for (int i = 0; i < n; ++i) o[i] = q.process (o[i]); }
             return;
         }
         for (int s = 0; s < std::min (nOut, S); ++s) std::copy (spk.begin() + (long) s * n, spk.begin() + (long) (s + 1) * n, out[s]);
     }
+
+    /** the binaural decoder's response at one ear to a unit point source at the front, from the filters themselves:
+        sum over the virtual speakers of decoder gain x head shadow x pinna notch x the interpolated delay */
+    std::complex<double> frontResponse (double f, int e) const
+    {
+        const double w = 2 * M_PI * f / sr; const std::complex<double> z1 = std::polar (1.0, -w), z2 = z1 * z1;
+        std::complex<double> h = 0;
+        for (size_t s = 0; s < speakers.size(); ++s)
+        {
+            const double v = frontGain[s];
+            const auto& E = ears[s][(size_t) e];
+            const auto hs = ((double) E.shadow.b0 + (double) E.shadow.b1 * z1) / (1.0 + (double) E.shadow.a1 * z1);
+            const auto hp = ((double) E.pinna.b0 + (double) E.pinna.b1 * z1 + (double) E.pinna.b2 * z2) / (1.0 + (double) E.pinna.a1 * z1 + (double) E.pinna.a2 * z2);
+            const int di = (int) E.delay; const double fr = E.delay - di;
+            const auto hd = std::pow (z1, di) * ((1 - fr) + fr * z1);
+            h += v * hs * hp * hd;
+        }
+        return h;
+    }
+    /** binaural level: unity at the ears for a front source in the lows (60-250 Hz: the virtual speakers add in phase),
+        and a high shelf whose gain brings the average power of the highs (3-12 kHz, where they add out of phase) back to
+        unity, its corner fitted to the fall in between (200 Hz - 3 kHz) */
+    void calibrateBinaural()
+    {
+        auto& cal = binCal[(size_t) order];
+        if (cal.valid && cal.rate == sr)
+        {
+            for (auto& D : dec) for (auto& x : D) x = (float) (x * cal.k);
+            for (size_t s = 0; s < speakers.size(); ++s) for (int c = 0; c < nCh; ++c) decFlat[s * (size_t) nCh + (size_t) c] = dec[s][(size_t) c];
+            shelfGainDb = cal.shelfDb; shelfHz = cal.shelfHz;
+            for (auto& q : earEq) q.setHighShelf (shelfHz, shelfGainDb, sr);
+            return;
+        }
+        const auto yf = ambi::sh (0, 0, order);
+        frontGain.assign (speakers.size(), 0.0);
+        for (size_t s = 0; s < speakers.size(); ++s) for (int c = 0; c < nCh; ++c) frontGain[s] += dec[s][(size_t) c] * yf[(size_t) c];
+        double lo = 0; int nl = 0;
+        for (double f = 60; f <= 250; f *= 1.25) { for (int e = 0; e < 2; ++e) lo += std::norm (frontResponse (f, e)); nl += 2; }
+        lo = std::sqrt (lo / std::max (1, nl));
+        const double k = lo > 1e-9 ? 1.0 / lo : 1.0;
+        for (auto& D : dec) for (auto& x : D) x = (float) (x * k);
+        for (auto& v : frontGain) v *= k;
+        for (size_t s = 0; s < speakers.size(); ++s) for (int c = 0; c < nCh; ++c) decFlat[s * (size_t) nCh + (size_t) c] = dec[s][(size_t) c];
+        // the response on a log grid (both ears' mean power)
+        std::array<double, 160> fq {}, pw {}; std::array<std::complex<double>, 160> zz {}; int n = 0;
+        for (double f = 200; f <= std::min (12000.0, 0.45 * sr) && n < (int) fq.size(); f *= 1.03, ++n)
+        { fq[(size_t) n] = f; zz[(size_t) n] = std::polar (1.0, -2 * M_PI * f / sr); pw[(size_t) n] = 0.5 * (std::norm (frontResponse (f, 0)) + std::norm (frontResponse (f, 1))); }
+        auto shelf2 = [&zz] (const Shelf& q, int i)   // |S(f_i)|²
+        {
+            const std::complex<double> z1 = zz[(size_t) i], z2 = z1 * z1;
+            return std::norm (((double) q.b0 + (double) q.b1 * z1 + (double) q.b2 * z2) / (1.0 + (double) q.a1 * z1 + (double) q.a2 * z2));
+        };
+        double bestErr = 1e30, bestF = 2000, bestG = 0;
+        for (double f0 = 300; f0 <= 5000; f0 *= 1.06)
+        {
+            // the gain: the highs' mean power x the shelf = 1 (bisection; more gain, more power)
+            double g0 = 0, g1 = 30; Shelf q;
+            for (int it = 0; it < 18; ++it)
+            {
+                const double g = 0.5 * (g0 + g1); q.setHighShelf ((float) f0, (float) g, sr);
+                double m = 0; int c = 0; for (int i = 0; i < n; ++i) if (fq[(size_t) i] >= 3000) { m += pw[(size_t) i] * shelf2 (q, i); ++c; }
+                (c > 0 && m / c < 1 ? g0 : g1) = g;
+            }
+            const double g = 0.5 * (g0 + g1); q.setHighShelf ((float) f0, (float) g, sr);
+            double err = 0; for (int i = 0; i < n; ++i) if (fq[(size_t) i] <= 3000) { const double d = 10 * std::log10 (pw[(size_t) i] * shelf2 (q, i) + 1e-30); err += d * d; }
+            if (err < bestErr) { bestErr = err; bestF = f0; bestG = g; }
+        }
+        shelfGainDb = (float) bestG; shelfHz = (float) bestF;
+        for (auto& q : earEq) q.setHighShelf (shelfHz, shelfGainDb, sr);
+        cal = { true, sr, k, shelfGainDb, shelfHz };
+    }
+    struct BinCal { bool valid = false; float rate = 0; double k = 1; float shelfDb = 0, shelfHz = 0; };
+    std::array<BinCal, ambi::kMaxOrder + 1> binCal {};
+public:
+    float shelfGainDb = 0, shelfHz = 0;   // the binaural equaliser (for the tests)
+private:
 
     struct Dir { float az, el; };
     struct Ear { HeadShadow shadow; Notch pinna; Delay line; float delay = 0; };
@@ -365,6 +464,20 @@ private:
     std::array<std::vector<float>, ambi::kCh> hoa;
     std::array<Delay, kSources> srcDelay; std::array<float, kSources> air {}, airR {};
     std::array<Delay, 8> fdn; std::array<float, 8> fdnLen {}, fdnLp {}, fdnBase {}; std::array<ambi::Coefs, 8> cornerSh {}; Delay preDelay;
+    struct Shelf   // RBJ high shelf (S = 1)
+    {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        void setHighShelf (float f, float gainDb, float rate)
+        {
+            const double A = std::pow (10.0, gainDb / 40), w = 2 * M_PI * f / rate, cw = std::cos (w), al = std::sin (w) / 2 * std::sqrt (2.0), sa = 2 * std::sqrt (A) * al;
+            const double a0 = (A + 1) - (A - 1) * cw + sa;
+            b0 = (float) (A * ((A + 1) + (A - 1) * cw + sa) / a0); b1 = (float) (-2 * A * ((A - 1) + (A + 1) * cw) / a0); b2 = (float) (A * ((A + 1) + (A - 1) * cw - sa) / a0);
+            a1 = (float) (2 * ((A - 1) - (A + 1) * cw) / a0); a2 = (float) (((A + 1) - (A - 1) * cw - sa) / a0);
+            z1 = z2 = 0;
+        }
+        float process (float x) { const float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+    };
+    std::array<Shelf, 2> earEq {}; std::vector<double> frontGain;
     std::vector<Dir> speakers; std::vector<std::vector<float>> dec; std::vector<float> decFlat, spk, hoaFlat; std::vector<std::array<Ear, 2>> ears;
     std::array<Refl, 6> reflections; std::vector<std::pair<float, float>> reflDirs;
 };

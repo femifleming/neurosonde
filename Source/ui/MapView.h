@@ -125,7 +125,7 @@ private:
             for (size_t i = 0; i < segs; ++i)
             {
                 juce::Path p; p.startNewSubPath (pos (proc.route[i])); p.lineTo (pos (proc.route[(i + 1) % proc.route.size()]));
-                const float dash[] = { 4, 4 }; juce::Path q; juce::PathStrokeType (1.0f).createDashedStroke (q, p, dash, 2);
+                const float dash[] = { 4, 4 }; juce::Path q; dashedStroke (juce::PathStrokeType (1.0f), q, p, dash, 2);
                 g.setColour (juce::Colours::white.withAlpha (0.7f)); g.fillPath (q);
             }
             for (size_t i = 0; i < proc.route.size(); ++i)
@@ -170,7 +170,7 @@ private:
             {
                 const auto in = toScreen (inputPos);
                 juce::Path l; l.startNewSubPath (in); l.lineTo (out);
-                const float d[] = { 2, 3 }; juce::Path q; juce::PathStrokeType (1.0f).createDashedStroke (q, l, d, 2);
+                const float d[] = { 2, 3 }; juce::Path q; dashedStroke (juce::PathStrokeType (1.0f), q, l, d, 2);
                 g.setColour (juce::Colours::white.withAlpha (0.5f)); g.fillPath (q);
                 g.setColour (juce::Colours::black); g.fillRect (juce::Rectangle<float> (11, 11).withCentre (in));
                 g.setColour (juce::Colours::white); g.drawRect (juce::Rectangle<float> (11, 11).withCentre (in), 1.2f);

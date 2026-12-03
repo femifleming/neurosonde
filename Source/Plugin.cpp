@@ -41,6 +41,16 @@ APVTS::ParameterLayout Processor::layout()
     f ("lucid", "lucidity", 0, 1, 0.7f);
     f ("temp", "temperature", 0, 2, 0.5f);
     f ("drift", "drift", 0, 1, 0.1f);
+    // (1.3) speeds: 1 is the middle of the slider's travel, 0.001 at the bottom (a dream step every 10 s), 4 at the top
+    f ("netspeed", "network speed", 0.001f, 4, 1, 0.31f, "x");
+    f ("dreamspeed", "dream speed", 0.001f, 4, 1, 0.31f, "x");
+    // (1.3) master drift: the whole instrument wanders slowly by itself (see Processor::applyDrift)
+    f ("mdamt", "master drift", 0, 1, 0);
+    f ("mdperiod", "drift period", 0.05f, 240, 10, 0.3f, "min");
+    c ("mdmode", "drift behaviour", { "random walk", "brownian", "correlated" }, 1);
+    c ("mdpol", "drift direction", { "both ways", "upward", "downward" }, 0);
+    b ("mdfreeze", "drift frozen", false);
+    f ("mdseed", "drift seed", 0, 999, 0);
     c ("dream", "dream engine", { "gru", "reservoir", "both" }, 0);
     f ("gravity", "probe gravity", 0, 1, 0);
     f ("probex", "probe x", 0, 1, 0.5f);
@@ -54,6 +64,11 @@ APVTS::ParameterLayout Processor::layout()
     f ("sleep", "sleep", 0, 1, 0.25f);
     f ("betamax", "kl weight", 0.01f, 1, 0.2f, 0.4f);
     f ("gate", "gate", -90, -20, -58, 1, "db");
+    // (1.3) learning gates
+    f ("lgvoice", "learn: voicing", 0, 1, 0);
+    f ("lgact", "learn: activity", 0, 2, 0, 1, "x");
+    c ("lgtrans", "learn: transients", { "any", "onsets", "no onsets" }, 0);
+    b ("lgopen", "learn gate", true);
     f ("ingain", "input gain", -24, 24, 0, 1, "db");
     f ("mix", "dry / wet", 0, 1, 1);
     f ("out", "output", -36, 12, 0, 1, "db");
@@ -224,8 +239,10 @@ void Processor::readParams (Params& p) const
     }
     p.combine = (int) v ("combine"); p.morph = v ("morph"); p.morphSource = (int) v ("morphsrc"); p.morphRate = v ("morphrate");
     p.lucid = v ("lucid"); p.temperature = v ("temp"); p.drift = v ("drift"); p.dreamEngine = (int) v ("dream");
+    p.netSpeed = v ("netspeed"); p.dreamSpeed = v ("dreamspeed");
     p.gravity = v ("gravity"); p.probeX = v ("probex"); p.probeY = v ("probey"); p.route = v ("route") > 0.5f; p.routeSpeed = v ("routespeed");
     p.learn = (int) v ("learnmode") == 0; p.listen = v ("listen") > 0.5f; p.gateDb = v ("gate"); p.inGainDb = v ("ingain");
+    p.learnVoicing = v ("lgvoice"); p.learnActivity = v ("lgact"); p.learnTransient = (int) v ("lgtrans"); p.learnOpen = v ("lgopen") > 0.5f;
     p.mix = v ("mix"); p.outDb = v ("out"); p.ceilingDb = v ("ceiling"); p.limiter = (int) v ("limiter"); p.autoGain = v ("autogain") > 0.5f; p.matchLevels = v ("match") > 0.5f; p.transpose = v ("transpose"); p.pitchSource = (int) v ("pitchsrc"); p.keysOnly = false;
     p.grainSize = v ("grainsize"); p.spray = v ("spray"); p.focus = v ("focus"); p.space = (int) v ("space"); p.playback = (int) v ("playback");
     p.ringSize = v ("ring"); p.pitchFollow = v ("pitchfollow"); p.imprint = v ("imprint"); p.tilt = v ("tilt"); p.notesInfluence = v ("notesinf");
@@ -273,6 +290,7 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
         for (int i = 0; i < nParams; ++i) tlVals[(size_t) i].store (work[(size_t) i], std::memory_order_relaxed);
         applyWords (buf.getNumSamples());
         applyWeather (buf.getNumSamples());
+        applyDrift (buf.getNumSamples());
     }
     for (int i = 0; i < nParams; ++i) eff[(size_t) i].store (work[(size_t) i]);
     readParams (inst->params);
@@ -284,6 +302,26 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
     const bool offline = (int) std::lround (val ("learnmode")) == 1;
     s.frozen = offline;
     const int n = buf.getNumSamples();
+    // (1.3) the host's input: a non-finite sample (an upstream plug-in blowing up) is silenced before anything here
+    // hears it — one used to stay in the analysis, the corpus and the filters' states for good
+    {
+        for (int c = 0; c < buf.getNumChannels(); ++c)
+        {
+            float* d = buf.getWritePointer (c); int bad = 0;
+            for (int k = 0; k < n; ++k) if (! std::isfinite (d[k]) || std::abs (d[k]) > 1.0e4f) { d[k] = 0; ++bad; }
+            if (bad > 0) inputNonFinite.fetch_add ((uint64_t) bad, std::memory_order_relaxed);
+        }
+    }
+    const auto blockStart = std::chrono::steady_clock::now();
+    struct LoadMeter { Processor& p; std::chrono::steady_clock::time_point t0; int n; ~LoadMeter() {
+        const double us = std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t0).count();
+        const double budget = 1.0e6 * n / std::max (1.0, p.sampleRate);
+        const float l = (float) (us / std::max (1.0, budget));
+        p.cpuLoad.store (0.9f * p.cpuLoad.load (std::memory_order_relaxed) + 0.1f * l, std::memory_order_relaxed);
+        // the peak holds and decays over about 10 s (a one-off slow block, the first after prepare, does not stay)
+        const float pk = p.cpuPeak.load (std::memory_order_relaxed) * (float) std::exp (-(double) n / (10.0 * std::max (1.0, p.sampleRate)));
+        p.cpuPeak.store (std::max (pk, l), std::memory_order_relaxed);
+        p.blocks.fetch_add (1, std::memory_order_relaxed); } } loadMeter { *this, blockStart, n };
     auto mainIn = getBusBuffer (buf, true, 0);
     const int nIn = getBus (true, 0) != nullptr && getBus (true, 0)->isEnabled() ? mainIn.getNumChannels() : 0;
     const float* inL = nIn > 0 ? mainIn.getReadPointer (0) : silentIn.getReadPointer (0);
@@ -455,6 +493,7 @@ void Processor::buildParamTable()
     tlVals.reset (new std::atomic<float>[(size_t) nParams]);
     for (int i = 0; i < nParams; ++i) tlVals[(size_t) i].store (plist[(size_t) i]->getValue());
     scenes.init (std::move (meta));
+    initDrift(); idxTemp = paramIndex ("temp");
     for (int k = 0; k < Synth::kLayers && k < 4; ++k)
     {
         int q = 0;
@@ -909,6 +948,7 @@ void Processor::getStateInformation (juce::MemoryBlock& dest)
     st.setProperty ("uiW", editorW.load(), nullptr); st.setProperty ("uiH", editorH.load(), nullptr);
     st.setProperty ("morphA", morphA, nullptr); st.setProperty ("morphB", morphB, nullptr);
     st.setProperty ("song", currentSong, nullptr);
+    { juce::StringArray ex; for (int i = 0; i < nParams; ++i) if (mdExcluded[(size_t) i].load()) ex.add (plist[(size_t) i]->getParameterID()); st.setProperty ("mdexcl", ex.joinIntoString (","), nullptr); }
     auto xml = st.createXml();
     if (! xml) return;
     xml->addChildElement (songToXml().release());          // the snapshots and the timeline live in the session
@@ -945,6 +985,8 @@ void Processor::setStateInformation (const void* d, int size)
         if ((int) st.getProperty ("uiW", 0) >= 640 && (int) st.getProperty ("uiH", 0) >= 400) { editorW = (int) st.getProperty ("uiW"); editorH = (int) st.getProperty ("uiH"); }
         const juce::String a = st.getProperty ("morphA").toString(), b = st.getProperty ("morphB").toString();
         currentSong = st.getProperty ("song").toString();
+        for (int i = 0; i < nParams; ++i) mdExcluded[(size_t) i] = false;
+        for (auto& t : juce::StringArray::fromTokens (st.getProperty ("mdexcl").toString(), ",", "")) setDriftExcluded (t, true);
         for (auto* id : { "notes", "route", "program", "presetName", "morphA", "morphB", "song" }) st.removeProperty (id, nullptr);
         apvts.replaceState (st);
         if (song) songFromXml (*song); else { snapshots.clear(); segments.clear(); publishScenes(); }
@@ -1278,6 +1320,77 @@ void Processor::applyWeather (int)
         work[(size_t) tgt] = juce::jlimit (0.0f, 1.0f, work[(size_t) tgt] + amt * v);
     }
 }
+// ---- master drift (1.3) -----------------------------------------------------------------------------------------------
+/** The parameters the drift may move: the musical ones the words may move (words/Story.h, its first group — never the
+    gain, the mix, the learning, the timeline or the radio), minus temperature's top (capped below), minus what the
+    user excluded (right-click a control). Decided once, in the constructor: nothing is allocated while playing. */
+void Processor::initDrift()
+{
+    mdEligible.clear();
+    for (const auto& d : words::detail::targetDefs())
+        if (d.kind == words::kFloatParam && d.target < words::TInGain)
+            if (const int i = paramIndex (d.id); i >= 0 && std::find (mdEligible.begin(), mdEligible.end(), i) == mdEligible.end()) mdEligible.push_back (i);
+    mdOff.assign (mdEligible.size(), 0.0f); mdShown.assign (mdEligible.size(), 0.0f);
+    mdW.assign (mdEligible.size() * 3, 0.0f);
+    mdExcluded.reset (new std::atomic<bool>[(size_t) nParams]); for (int i = 0; i < nParams; ++i) mdExcluded[(size_t) i] = false;
+    mdOffAll.reset (new std::atomic<float>[(size_t) nParams]); for (int i = 0; i < nParams; ++i) mdOffAll[(size_t) i] = 0;
+}
+bool Processor::driftEligible (const juce::String& id) const { const int i = paramIndex (id); return i >= 0 && std::find (mdEligible.begin(), mdEligible.end(), i) != mdEligible.end(); }
+bool Processor::driftExcluded (const juce::String& id) const { const int i = paramIndex (id); return i >= 0 && mdExcluded[(size_t) i].load(); }
+void Processor::setDriftExcluded (const juce::String& id, bool x) { if (const int i = paramIndex (id); i >= 0) mdExcluded[(size_t) i] = x; }
+float Processor::driftOffset (int index) const { return juce::isPositiveAndBelow (index, nParams) ? mdOffAll[(size_t) index].load() : 0.0f; }
+
+void Processor::applyDrift (int numSamples)
+{
+    const float amt = val ("mdamt");
+    const int seed = (int) std::lround (val ("mdseed"));
+    if (seed != mdSeedNow)
+    {
+        // a seed sets everything the drift does from here: the walk's random numbers and the correlated weights
+        mdSeedNow = seed; mdRng.seed ((uint32_t) (seed * 2654435761u + 17));
+        std::normal_distribution<float> nd;
+        for (auto& w : mdW) w = nd (mdRng);
+        for (size_t k = 0; k < mdOff.size(); ++k) { float n2 = 0; for (int q = 0; q < 3; ++q) n2 += mdW[k * 3 + q] * mdW[k * 3 + q]; const float inv = 1.0f / std::sqrt (std::max (1e-6f, n2)); for (int q = 0; q < 3; ++q) mdW[k * 3 + q] *= inv; }
+        std::fill (mdOff.begin(), mdOff.end(), 0.0f); mdLat = {};
+    }
+    if (amt <= 0.0005f)
+    {
+        // off: the offsets fade out over a few seconds instead of stopping (no jump when the amount is turned down)
+        for (size_t k = 0; k < mdOff.size(); ++k) { mdShown[k] *= 0.98f; work[(size_t) mdEligible[k]] = juce::jlimit (0.0f, 1.0f, work[(size_t) mdEligible[k]] + mdShown[k]); mdOffAll[(size_t) mdEligible[k]].store (mdShown[k], std::memory_order_relaxed); }
+        return;
+    }
+    const double dt = numSamples / std::max (1.0, sampleRate);
+    const float period = 60.0f * std::max (0.05f, val ("mdperiod"));   // seconds
+    const int mode = (int) std::lround (val ("mdmode")), pol = (int) std::lround (val ("mdpol"));
+    const bool frozen = val ("mdfreeze") > 0.5f;
+    std::normal_distribution<float> nd;
+    if (! frozen)
+    {
+        const float a = (float) (dt / period), sd = std::sqrt (2.0f * a);
+        if (mode == 2) for (auto& u : mdLat) u += -a * u + sd * nd (mdRng);   // three shared Ornstein-Uhlenbeck walks
+        for (size_t k = 0; k < mdOff.size(); ++k)
+        {
+            float& o = mdOff[k];
+            if (mode == 0) o += sd * nd (mdRng);                                // random walk, reflected at the ends
+            else if (mode == 1) o += -a * o + sd * nd (mdRng);                  // brownian with a pull home (OU)
+            else o = mdW[k * 3] * mdLat[0] + mdW[k * 3 + 1] * mdLat[1] + mdW[k * 3 + 2] * mdLat[2];   // correlated: they move together
+            if (o > 1) o = 2 - o; if (o < -1) o = -2 - o; o = juce::jlimit (-1.0f, 1.0f, o);
+        }
+    }
+    const float smooth = 1 - std::exp (-(float) dt / 0.5f);   // (no steps, however fast the period)
+    for (size_t k = 0; k < mdOff.size(); ++k)
+    {
+        const int i = mdEligible[k];
+        float o = mdOff[k]; if (pol == 1) o = std::abs (o); else if (pol == 2) o = -std::abs (o);
+        float target = mdExcluded[(size_t) i].load() ? 0.0f : 0.5f * amt * o;   // full amount: half the control's travel either way
+        mdShown[k] += smooth * (target - mdShown[k]);
+        float v = juce::jlimit (0.0f, 1.0f, work[(size_t) i] + mdShown[k]);
+        if (i == idxTemp) v = std::min (v, std::max (work[(size_t) i], 0.75f));   // stability: the drift never takes temperature past 1.5
+        work[(size_t) i] = v;
+        mdOffAll[(size_t) i].store (mdShown[k], std::memory_order_relaxed);
+    }
+}
+
 void Processor::setWeatherMap (int slot, int source, const juce::String& targetId)
 {
     if (! juce::isPositiveAndBelow (slot, kWxSlots)) return;
