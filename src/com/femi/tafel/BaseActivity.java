@@ -59,7 +59,7 @@ public abstract class BaseActivity extends Activity {
         for (int s = 0; s < 15; s++) for (int d = 1; d < 16; d++) {
             if (s == d || d == 13 || d == 14) continue;
             float g = Native.getRoute(s, d);
-            boolean def = (d == Native.MASTER && s > 0 && g > 0.999f) || (s == 0 && Native.exists(d) && Native.takesInput(d) && g > 0.999f);
+            boolean def = (d == Native.MASTER && s > 0 && g > 0.999f) || (s == 0 && Native.exists(d) && Native.takesInput(d) && d != Native.ONEIRO && g > 0.999f); // (oneirophone: the Tap is not routed in by default)
             if (g > 0.001f && !def) sb.append(String.format(java.util.Locale.US, " %d>%d:%.2f", s, d, g));
             if (d == Native.MASTER && s > 0 && Native.exists(s) && Native.isOn(s) && g <= 0.001f) sb.append(" ").append(s).append(">m:off");
         }
