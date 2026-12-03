@@ -36,4 +36,8 @@ $CXX -Ijni/core -Ijni/mods host/convbench.cpp -o host/out/convbench
 $CXX -Ijni/core -Ijni/mods host/harmtest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp" ! -name Neuro.cpp) -o host/out/harmtest
 # loudness under load shedding: host/out/qlevel <id> [--secs=N] [name=value]  (q 1 / 0.75 / 0.5 within +-1.5 dB)
 $CXX -Ijni/core host/qlevel.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/qlevel
+# Spreekbuis low power: the same sentence at low power / full rate compared (loudness, octave bands), and where its
+# instructions go per part of process() (SPREEK_PROF). SPREEK_ROOT=<dir with data/> host/out/spreeklow | spreekprof [--preset=f]
+$CXX -Ijni/core host/spreeklow.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/spreeklow
+$CXX -DSPREEK_PROF -Ijni/core host/spreekprof.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/spreekprof
 echo built

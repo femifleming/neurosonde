@@ -34,6 +34,11 @@ public:
     bool active() const { return running || env > 1.0e-4f; }
     bool finished() const { return ! running; }
     void render (float* out, int n, const VoiceParams& p, VoiceEvents* ev);
+    // Tafel low power: the glottal source, the nasal pair and the formant cascade run at half the rate (22.05 kHz)
+    // and a 4-point half-band interpolator brings them back up; the frication (s, f, ch...) stays at the full rate
+    // so the sibilants keep their top. Can be switched at any time (between render calls).
+    void setHalfRate (bool h);
+    bool halfRate() const { return half; }
 
     // display
     int currentWord() const { return curWord; }
@@ -80,8 +85,18 @@ private:
         void reset() { x1 = x2 = y1 = y2 = 0; }
     };
 
-    double sr = 48000.0;
+    void renderFull (float* out, int n, const VoiceParams& p);
+    void renderHalf (float* out, int pairs, const VoiceParams& p);
+    void setRates();
+
+    double sr = 48000.0;      // the rate the source + cascade run at (srFull, or srFull / 2 at half rate)
+    double srFull = 48000.0;  // the output rate (the frication filters always run here)
     float T = 1.f / 48000.f;
+    bool half = false;
+    float up[4] {};           // half-band interpolator history
+    bool carry = false;       // an odd block length left one output sample over
+    float carryV = 0;
+    float pairBuf[2 * 260] {};
     Utterance utt;
     bool running = false;
     int seg = 0;
@@ -110,7 +125,7 @@ private:
     float n1g = 0, n2g = 0, nby = 0, nasComp = 1;
     float dcX = 0, dcY = 0;
     VoiceEvents* pendingEv = nullptr;
-    int frameOffset = 0;
+    int frameOffset = 0, frameBase = 0;
     float fricLP = 0;
 };
 

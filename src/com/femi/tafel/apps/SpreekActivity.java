@@ -20,6 +20,7 @@ import com.femi.tafel.ui.Fader;
 import com.femi.tafel.ui.Grid;
 import com.femi.tafel.ui.Keys;
 import com.femi.tafel.ui.Seg;
+import com.femi.tafel.ui.SendTo;
 import com.femi.tafel.ui.Surface;
 import com.femi.tafel.ui.TView;
 import com.femi.tafel.ui.Theme;
@@ -218,7 +219,9 @@ public class SpreekActivity extends BaseActivity {
         Keys k = new Keys(this, M);
         k.base = 48;
         k.octaves = 2;
-        g.add(k, 0, 12, 24, 4);
+        g.add(k, 0, 12, 24, 3);
+        // feed the voice into another app (neurosonde, grainfield, openprocess, cassetter ...)
+        g.add(new SendTo(this, M), 0, 15, 24, 1);
     }
 
     void sendText(boolean speakNow) {
@@ -553,7 +556,21 @@ public class SpreekActivity extends BaseActivity {
         g.add(new Fader(this, P("revsize")), 12, 7, 12, 1);
         g.add(new Fader(this, P("space")), 0, 9, 12, 1);
         g.add(new Fader(this, P("master")), 12, 9, 12, 1);
-        g.add(new Levels(this), 0, 11, 24, 5);
+        Btn low = Btn.toggle(this, P("lowpower"), "low power");
+        low.sub = "voice, klinker, vocoder, room at half rate";
+        g.add(low, 0, 10, 12, 1);
+        TView lowNote = new TView(this) {
+            final Paint t = Theme.mono(f.dim, 12, false);
+            int shown = -1;
+            @Override protected void onDraw(Canvas c) {
+                leftText(c, fit(Param.of(M, "lowpower").on() ? "about a third of the old cpu, the same voice" : "everything at 44.1 khz: about 1.5x the cpu of low power", t, getWidth()), 0, getHeight() / 2, t);
+            }
+            @Override public boolean tick() { int v = Param.of(M, "lowpower").on() ? 1 : 0; if (v != shown) { shown = v; return true; } return false; }
+        };
+        g.add(lowNote, 12, 10, 12, 1);
+        // feed spreekbuis into another app; shows what it is sent to now
+        g.add(new SendTo(this, M), 0, 11, 24, 2);
+        g.add(new Levels(this), 0, 13, 24, 3);
     }
 
     class Levels extends TView {
@@ -635,6 +652,12 @@ public class SpreekActivity extends BaseActivity {
                 "spraak antwoordt — the speech computer repeats each item in the answer bars",
                 "wolk — a granular cloud of the lesson's words; hold keys (keys play: woorden) to choose them",
             };
+            case 5: return new String[] {
+                "fx — bitcrush, width, ping-pong echo, reverb; 'the effects take' the speech or everything",
+                "send to — tap an app (neurosonde, grainfield, openprocess, cassetter …) to feed spreekbuis into it; it starts if it was off",
+                "direct — spreekbuis straight to the master too; off = only heard through the apps it is sent to",
+                "low power (on by default) — the voice, klinker, vocoder and room run at half rate: about a third of the cpu, the same voice",
+            };
             case 6: return new String[] {
                 "four lfos, four slots (source → destination × amount), three macros",
                 "tap a source / destination to choose it from the list",
@@ -648,6 +671,7 @@ public class SpreekActivity extends BaseActivity {
                 "trigger auto + rate — it talks by itself on the tempo; trig / gate — the keys start it",
                 "ph.trg / ph.gate — every key press steps to the next phoneme",
                 "keys — the pitch it speaks at (several keys = chords on the classic engine)",
+                "send to (bottom) — feed the voice into another app; direct = also straight to the master (fx page: low power)",
             };
         }
     }

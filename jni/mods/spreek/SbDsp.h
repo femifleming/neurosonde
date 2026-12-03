@@ -37,6 +37,15 @@ struct Svf {
     float hp(float x) { float l, h; process(x, l, h); return h; }
 };
 
+// the same as readS16 on a raw pointer + size (the block renders: no vector bounds per sample)
+inline float readS16p(const int16_t* d, size_t sz, double pos) {
+    if (pos < 0) return 0;
+    const size_t i = (size_t) pos;
+    if (i + 1 >= sz) return i < sz ? d[i] * (1.0f / 32768.0f) : 0.0f;
+    const float f = (float) (pos - (double) i);
+    return ((float) d[i] + (float) (d[i + 1] - d[i]) * f) * (1.0f / 32768.0f);
+}
+
 inline float readS16(const std::vector<int16_t>& d, double pos) {
     if (pos < 0) return 0;
     size_t i = (size_t) pos;
@@ -62,7 +71,83 @@ struct OneShot {
         if (pos >= (double) data->size()) active = false;
         return v;
     }
+    // Tafel: n samples at once, added into L (* gl) and R (* gr; R may be null)
+    void render(float* L, float* R, int n, float gl, float gr) {
+        if (!active) return;
+        const int16_t* dp = data->data();
+        const size_t sz = data->size();
+        const double size = (double) sz;
+        for (int k = 0; k < n; ++k) {
+            const float v = readS16p(dp, sz, pos) * gain;
+            pos += inc;
+            L[k] += v * gl;
+            if (R) R[k] += v * gr;
+            if (pos >= size) { active = false; break; }
+        }
+    }
 };
+
+// Tafel low power: a 4-point half-band interpolator (x0, then (9 (x0 + x1) - (x-1 + x2)) / 16): a stage that runs at
+// half the rate is brought back up to the full rate. run() makes n output samples for any n (an odd n carries one over).
+struct Up2 {
+    static constexpr int kUpMax = 512;   // most half-rate samples per runBuf call
+    float h[4] {};
+    bool carry = false;
+    float cv = 0;
+    void reset() { h[0] = h[1] = h[2] = h[3] = 0; carry = false; cv = 0; }
+    // gen(j): the next half-rate sample, from the input at j (and j + 1 when j + 1 < n)
+    template <class G> void run(float* out, int n, G&& gen) {
+        int j = 0;
+        if (carry && n > 0) { out[j++] = cv; carry = false; }
+        while (j < n) {
+            h[0] = h[1]; h[1] = h[2]; h[2] = h[3]; h[3] = gen(j);
+            const float o = 0.5625f * (h[1] + h[2]) - 0.0625f * (h[0] + h[3]);
+            out[j++] = h[1];
+            if (j < n) out[j++] = o; else { carry = true; cv = o; }
+        }
+    }
+    // the same from a buffer: need(n) half-rate samples, the k-th made from the input at first(n) + 2 k
+    int first() const { return carry ? 1 : 0; }
+    int need(int n) const { return (n - first() + 1) / 2; }
+    void runBuf(float* out, int n, const float* hs) {
+        if (n <= 0) return;
+        int j = 0;
+        if (carry) { out[j++] = cv; carry = false; }
+        const int m = (n - j + 1) / 2;
+        if (m == 0) return;
+        // the window as one array: x[k] = h0 h1 h2 then hs (so every output is a plain function of x: vectorizes)
+        float x[kUpMax + 4];
+        x[0] = h[1]; x[1] = h[2]; x[2] = h[3];
+        for (int k = 0; k < m; ++k) x[k + 3] = hs[k];
+        const int full = (n - j) / 2;
+        float* o = out + j;
+        for (int k = 0; k < full; ++k) {
+            o[2 * k] = x[k + 1];
+            o[2 * k + 1] = 0.5625f * (x[k + 1] + x[k + 2]) - 0.0625f * (x[k] + x[k + 3]);
+        }
+        if (full < m) {   // an odd count left: the even sample now, the odd one next call
+            o[2 * full] = x[full + 1];
+            carry = true;
+            cv = 0.5625f * (x[full + 1] + x[full + 2]) - 0.0625f * (x[full] + x[full + 3]);
+        }
+        h[0] = x[m - 1]; h[1] = x[m]; h[2] = x[m + 1]; h[3] = x[m + 2];
+    }
+    // decimate an input for runBuf: the pair average at first(n) + 2 k (the last one alone when n runs out)
+    void decimate(const float* in, int n, float* hs) const {
+        const int m = need(n), f = first(), full = (n - f) / 2;
+        for (int k = 0; k < full; ++k) hs[k] = 0.5f * (in[f + 2 * k] + in[f + 2 * k + 1]);
+        if (full < m) hs[full] = in[f + 2 * full];
+    }
+};
+
+
+// a Hann window as a table (grains: no cos per grain per sample)
+inline const float* hannTable() {
+    static float t[1026];
+    static bool made = false;
+    if (!made) { for (int i = 0; i < 1026; ++i) t[i] = 0.5f - 0.5f * std::cos(2 * kPi * (float) i / 1024.0f); made = true; }
+    return t;
+}
 
 // Granular cloud grain
 struct Grain {
@@ -73,41 +158,85 @@ struct Grain {
     bool active = false, whisper = false;
     float tick() {
         if (!active) return 0;
-        float ph = (float) age / (float) len;
-        float w = 0.5f - 0.5f * std::cos(2 * kPi * ph);
+        const float ph = (float) age / (float) len * 1024.0f;
+        const int pi = (int) ph;
+        const float* ht = hannTable();
+        const float w = ht[pi] + (ht[pi + 1] - ht[pi]) * (ph - (float) pi);
         float v = readS16(*data, pos) * w * gain;
         pos += inc; ++age;
         if (age >= len || pos < 0 || pos >= (double) data->size()) active = false;
         return v;
     }
+    // Tafel: n samples at once: the panned grain into L / R, or (an English whisper grain) * 0.7 into W
+    void render(float* L, float* R, float* W, int n) {
+        const float* ht = hannTable();
+        const int16_t* dp = data->data();
+        const size_t sz = data->size();
+        const double size = (double) sz;
+        const float step = 1024.0f / (float) len;
+        for (int k = 0; k < n && active; ++k) {
+            const float ph = (float) age * step;
+            const int pi = (int) ph;
+            const float w = ht[pi] + (ht[pi + 1] - ht[pi]) * (ph - (float) pi);
+            const float v = readS16p(dp, sz, pos) * w * gain;
+            pos += inc; ++age;
+            if (age >= len || pos < 0 || pos >= size) active = false;
+            if (whisper) W[k] += v * 0.7f;
+            else { L[k] += v * panL; R[k] += v * panR; }
+        }
+    }
 };
 
-// Noise vocoder: turns any voice into a whisper (band envelopes applied to white noise)
+// Tafel: 4-wide vectors (NEON on the tablet; aligned 4 so no member is over-aligned)
+typedef float F4 __attribute__((vector_size(16), aligned(4)));
+typedef int32_t I4 __attribute__((vector_size(16), aligned(4)));
+typedef uint32_t U4 __attribute__((vector_size(16), aligned(4)));
+
+// Noise vocoder: turns any voice into a whisper (band envelopes applied to white noise). Tafel: the 12 bands run four
+// at a time (the same Svf band-passes and envelopes; each band its own white noise, from a 4-lane xorshift)
 struct Whisperizer {
-    static constexpr int N = 12;
-    std::array<Svf, N> an, sy;
-    std::array<float, N> env {};
-    float atk = 0, rel = 0;
+    static constexpr int N = 12, G = N / 4;
+    struct Svf4 {
+        F4 a1 {}, a2 {}, a3 {}, ic1 {}, ic2 {};
+        void setLane(int k, const Svf& s) { a1[k] = s.a1; a2[k] = s.a2; a3[k] = s.a3; }
+        F4 bp(F4 x) {
+            const F4 v3 = x - ic2, v1 = a1 * ic1 + a2 * v3, v2 = ic2 + a2 * ic1 + a3 * v3;
+            ic1 = v1 + v1 - ic1; ic2 = v2 + v2 - ic2;
+            return v1;
+        }
+    };
+    Svf4 an[G], sy[G];
+    F4 env[G] {}, wgt[G] {};
+    U4 rs = { 0x9e3779b9u, 0x7f4a7c15u, 0x85ebca6bu, 0xc2b2ae35u };
+    float atk = 0, rel = 0, nGain = 1;   // nGain: white noise at a lower rate is denser per Hz (half rate: -3 dB)
     Svf hp;
-    Rng rng;
     void prepare(float sr) {
         for (int i = 0; i < N; ++i) {
             float f = 180.0f * std::pow(7000.0f / 180.0f, (float) i / (N - 1));
-            an[(size_t) i].set(f, 4.0f, sr); sy[(size_t) i].set(f, 4.0f, sr);
-            an[(size_t) i].reset(); sy[(size_t) i].reset(); env[(size_t) i] = 0;
+            Svf t; t.set(f, 4.0f, sr);
+            an[i / 4].setLane(i & 3, t); sy[i / 4].setLane(i & 3, t);
+            wgt[i / 4][i & 3] = 1.0f + i * 0.25f;
         }
+        for (int g = 0; g < G; ++g) { an[g].ic1 = an[g].ic2 = sy[g].ic1 = sy[g].ic2 = env[g] = F4 {}; }
         atk = 1 - std::exp(-1.0f / (0.002f * sr)); rel = 1 - std::exp(-1.0f / (0.03f * sr));
-        hp.set(300, 0.7f, sr);
+        hp.set(300, 0.7f, sr); nGain = std::sqrt(std::min(1.0f, sr / 44100.0f));
     }
     float process(float x) {
-        float out = 0;
-        for (int i = 0; i < N; ++i) {
-            float b = std::abs(an[(size_t) i].bp(x));
-            float& e = env[(size_t) i];
-            e += (b > e ? atk : rel) * (b - e);
-            out += sy[(size_t) i].bp(rng.bi()) * e * (1.0f + i * 0.25f);
+        const F4 xv = { x, x, x, x }, at = { atk, atk, atk, atk }, rl = { rel, rel, rel, rel };
+        const I4 absMask = { 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff };
+        const U4 m24 = { 0xffffffu, 0xffffffu, 0xffffffu, 0xffffffu };
+        const float ns = nGain / 8388608.0f;
+        const F4 nsc = { ns, ns, ns, ns }, nof = { nGain, nGain, nGain, nGain };
+        F4 out {};
+        for (int g = 0; g < G; ++g) {
+            const F4 b = (F4) ((I4) an[g].bp(xv) & absMask);
+            const I4 up = b > env[g];
+            env[g] += (b - env[g]) * (F4) ((up & (I4) at) | (~up & (I4) rl));
+            rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5;
+            const F4 nv = __builtin_convertvector((I4) (rs & m24), F4) * nsc - nof;   // -1..1 white, * nGain
+            out += sy[g].bp(nv) * env[g] * wgt[g];
         }
-        return hp.hp(out * 2.5f);
+        return hp.hp(((out[0] + out[1]) + (out[2] + out[3])) * 2.5f);
     }
 };
 
@@ -153,8 +282,9 @@ struct VowelVoice {
     float cf1 = 500, cf2 = 1500, cf3 = 2500;
     Rng rng;
     void prepare(float s) { sr = s; b1.reset(); b2.reset(); b3.reset(); env = 0; }
-    float osc(float noiseMix) {
-        float dt = freq / sr;
+    float osc(float noiseMix) { return oscAt(noiseMix, sr); }
+    float oscAt(float noiseMix, float rate) {
+        float dt = freq / rate;
         phase += dt; if (phase >= 1) phase -= 1;
         float saw = 2 * phase - 1 - polyBlep(phase, dt);
         return saw * (1 - noiseMix) + rng.bi() * noiseMix * 0.8f;
@@ -190,6 +320,28 @@ struct GVoice {
         float pulse = (phase < 0.12f ? 1.0f : -0.14f);
         float voiced = lpv.lp(pulse) * voicing * soft;
         return (fric * (1.2f - 0.5f * soft) + voiced * 0.6f) * env;
+    }
+    // Tafel: n samples added into out (* gain), the state in locals; the voiced pulse only when it sounds (a hard g
+    // has none). Stops where tick() would return nothing but zeros.
+    void render(float* out, int n, float soft, float rasp, float voicing, float harm, float relCoef, float gain) {
+        float centre = std::clamp(freq * harm * (1.0f - 0.35f * soft), 300.0f, 9000.0f);
+        float q = 7.0f - 5.0f * soft;
+        if (centre != lastCentre || q != lastQ) { r1.set(centre, q, sr); r2.set(centre * 1.62f, q * 0.8f, sr); lastCentre = centre; lastQ = q; }
+        Svf a = r1, b = r2, rl = raspLp, lv = lpv;
+        Rng rg = rng;
+        float e = env, ph = phase;
+        const float g = gate, dt = freq / sr, fg = 1.2f - 0.5f * soft, vg = voicing * soft * 0.6f, ra = rasp * 0.8f;
+        const float coef = g > e ? 0.02f : relCoef;   // (the env never crosses the gate: one side per call)
+        for (int k = 0; k < n; ++k) {
+            e += coef * (g - e);
+            if (e < 1e-5f && g == 0) break;
+            const float nz = rg.bi();
+            const float scrape = 1.0f + ra * rl.lp(rg.bi() * 6.0f);
+            float v = (a.bp(nz) + 0.6f * b.bp(nz)) * scrape * fg;
+            if (vg != 0.0f) { ph += dt; if (ph >= 1) ph -= 1; v += lv.lp(ph < 0.12f ? 1.0f : -0.14f) * vg; }
+            out[k] += v * e * gain;
+        }
+        r1 = a; r2 = b; raspLp = rl; lpv = lv; rng = rg; env = e; phase = ph;
     }
 };
 
