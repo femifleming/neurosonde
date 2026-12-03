@@ -427,6 +427,7 @@ final class NeuroRadioPage {
         double kHzAt(float x) { return vStart + x / getWidth() * vSpan; }
 
         @Override protected void onDraw(Canvas c) {
+            c.clipRect(0, 0, getWidth(), getHeight()); // long lines never spill into the panel beside
             float w = getWidth(), h = getHeight(), top = wfTop(), bot = wfBottom();
             c.drawColor(Ikeda.BG);
             c.drawBitmap(bmp, new Rect(0, 0, 1024, ROWS), new android.graphics.RectF(0, top, w, bot), bp);
@@ -484,7 +485,9 @@ final class NeuroRadioPage {
                 c.drawRect(x, hy + hh * (1 - v), x + Math.max(1, w / 240f - 1), hy + hh, pFill);
             }
             if (S.optString("link", "off").equals("off") || !S.optBoolean("on")) {
-                c.drawText("the receiver sleeps until something listens: tap “listen”, or choose shortwave as what neurosonde hears", Theme.px(6), top + (bot - top) / 2, tw);
+                float my2 = top + (bot - top) / 2;
+                c.drawText(fit("the receiver sleeps until something listens:", tw, w - Theme.px(12)), Theme.px(6), my2 - Theme.px(9), tw);
+                c.drawText(fit("tap “listen”, or choose shortwave as what neurosonde hears", tw, w - Theme.px(12)), Theme.px(6), my2 + Theme.px(9), tw);
             }
         }
 
@@ -677,6 +680,7 @@ final class NeuroRadioPage {
         WeatherView(Context c) { super(c); }
         @Override public boolean tick() { if (wxN++ % 30 == 0) { W = NeuroRadioJ.obj("wxstate", null); return true; } return false; }
         @Override protected void onDraw(Canvas c) {
+            c.clipRect(0, 0, getWidth(), getHeight()); // long lines never spill into the panel beside
             c.drawColor(Ikeda.BG);
             float x = Theme.px(10), y = Theme.px(26), lh = Theme.px(17);
             JSONObject pl = W.optJSONObject("place");

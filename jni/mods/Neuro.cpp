@@ -747,7 +747,7 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "ettrack", 0, 2, 1, INT, "", "ear tones track" },
     { "etint", 0, 6, 0, INT, "", "ear interval" },
     { "etglide", 2, 1000, 40, EXP, "ms", "ear glide" },
-    { "etconf", 0.05f, 0.95f, 0.35f, LIN, "", "ear confidence" },
+    { "etconf", 0.05f, 0.95f, 0.35f, LIN, "", "confidence" },
     { "ethold", 0, 1, 1, BOOL, "", "ear hold" },
 };
 

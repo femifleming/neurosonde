@@ -41,7 +41,7 @@
         <activity android:name=".apps.KitActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".apps.OpenprocActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".apps.CassetterActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
-        <activity android:name=".apps.NeuroActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <activity android:name=".apps.NeuroActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="stateHidden|adjustNothing"/>
         <activity android:name=".apps.ObliqActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
         <service android:name=".AudioService" android:exported="false"/>
         <receiver android:name=".BootReceiver" android:exported="true">

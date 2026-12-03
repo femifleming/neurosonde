@@ -139,12 +139,12 @@ public class NeuroActivity extends BaseActivity {
         g.add(new Ikeda.Tabs(this, P("ettrack"), new String[] { "ear: network", "input's pitch", "+ harmonies" }, null), 14, 11, 10, 1);
         g.add(new Ikeda.Tabs(this, P("etint"), new String[] { "1:1", "8vb", "8va", "5th", "4th", "maj3", "min3" }, null), 14, 12, 10, 1);
         g.add(S("etglide"), 14, 13, 4, 1);
-        g.add(S("etconf"), 18, 13, 4, 1);
-        g.add(T("ethold", "hold"), 22, 13, 2, 1);
+        g.add(S("etconf"), 18, 13, 3, 1);
+        g.add(T("ethold", "hold"), 21, 13, 3, 1);
         // the neural convolution reverb: its impulse response written by the network (freeze holds it)
         g.add(S("nconv"), 14, 14, 5, 1);
         g.add(S("ncsize"), 19, 14, 5, 1);
-        g.add(T("ncfreeze", "freeze ir"), 14, 15, 3, 1);
+        g.add(T("ncfreeze", "freeze"), 14, 15, 3, 1);
         g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() {
             float t = st[212], d = st[213];
             return "ear  input " + (t > 0 ? noteName(t) + String.format(Locale.US, " %.0f hz", t) : "—") + (d > 1 ? String.format(Locale.US, "   ear tone %.0f hz", d) : "");
@@ -154,7 +154,7 @@ public class NeuroActivity extends BaseActivity {
     // ---------------------------------------------------------------------------------------------- in
     // what the network hears: the internet (radio stations, a search, any url, media caught in the browser), the
     // mac (tafel-link), files; whether the tap reaches neurosonde; or the shortwave / weather radio instead
-    static final String[] RDIN = { "the tap", "shortwave", "weather radio", "tap + sw", "tap + wx" };
+    static final String[] RDIN = { "the tap", "shortwave", "wx radio", "tap+sw", "tap+wx" };
     void buildIn(Grid g) {
         final BaseActivity me = this;
         g.add(new Ikeda.Win(this, 0x10, "in", "what the network hears"), 14, 1, 10, 15);
@@ -186,8 +186,8 @@ public class NeuroActivity extends BaseActivity {
             String name = "neuro-in-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new java.util.Date()) + ".wav";
             toast(Native.tapSave(new File(TafelApp.sounds, name).getAbsolutePath(), 30) ? "kept " + name : "nothing to keep");
         } }), 21, 11, 3, 1);
-        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return "the radio page tunes shortwave; wx plays noaa weather radio"; } }, 11, false), 14, 12, 10, 1);
-        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return "feed it something long and varied, then let it dream"; } }, 11, false), 14, 13, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return "radio page: shortwave · wx: weather radio"; } }, 11, false), 14, 12, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return "feed it long, varied sound; then let it dream"; } }, 11, false), 14, 13, 10, 1);
         g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() {
             return String.format(Locale.US, "health · %d recoveries · %d bad input samples", Math.round(st[210]), Math.round(st[211]));
         } }, 11, false), 14, 15, 10, 1);

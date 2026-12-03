@@ -56,7 +56,9 @@ public final class Session {
             if (r != null && r.length() == 256 && ex != null)
                 for (int i = 0; i < 256; i++) {
                     int src = i / 16, dst = i % 16;
-                    if (existed[src] && existed[dst]) Native.route(src, dst, (float) r.getDouble(i));
+                    // (and only between modules that exist now: apps removed since keep no stale routes)
+                    boolean nowS = src == 0 || src == Native.MASTER || Native.exists(src), nowD = dst == 0 || dst == Native.MASTER || Native.exists(dst);
+                    if (existed[src] && existed[dst] && nowS && nowD) Native.route(src, dst, (float) r.getDouble(i));
                 }
         } catch (Exception ignored) {}
     }

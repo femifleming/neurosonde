@@ -182,21 +182,38 @@ final class Ikeda {
         Tabs(Context c, Param p, String[] items, Pick pick) { super(c); this.p = p; this.items = items; this.pick = pick; if (p != null) index = Math.round(p.get() - p.min); }
         int cur() { return p != null ? Math.round(p.get() - p.min) : index; }
         @Override public boolean tick() { if (p == null) return false; float v = p.get(); if (v != shown) { shown = v; return true; } return false; }
+        /** tab edges: equal widths when every label fits; otherwise each as wide as its label (the rest shared out),
+         *  and only if even that is too wide does the text get smaller */
+        float[] edges(float w) {
+            int n = items.length;
+            float[] e = new float[n + 1];
+            float pad = Theme.px(10), sum = 0;
+            t.setTextSize(Theme.px(12));
+            float[] nat = new float[n];
+            boolean fitsEqual = true;
+            for (int i = 0; i < n; i++) { nat[i] = t.measureText(items[i]) + pad; sum += nat[i]; if (nat[i] > w / n) fitsEqual = false; }
+            if (!fitsEqual && sum > w) { float k = Math.max(0.6f, w / sum); t.setTextSize(Theme.px(12) * k); sum = 0; for (int i = 0; i < n; i++) { nat[i] = t.measureText(items[i]) + pad * k; sum += nat[i]; } }
+            float extra = fitsEqual ? 0 : Math.max(0, (w - sum) / n);
+            for (int i = 0; i < n; i++) e[i + 1] = fitsEqual ? w * (i + 1) / n : e[i] + nat[i] + extra;
+            return e;
+        }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
             int n = items.length, s = cur();
+            float[] e = edges(w);
             for (int i = 0; i < n; i++) {
-                float l = w * i / n + 2, r = w * (i + 1) / n - 2;
+                float l = e[i] + 2, r = e[i + 1] - 2;
                 if (i == s) { pFill.setColor(0xFFFFFFFF); c.drawRect(l, Theme.px(4), r, h - Theme.px(4), pFill); }
                 t.setColor(i == s ? BG : TEXT2);
-                centerText(c, fit(items[i], t, r - l - 4), (l + r) / 2, h / 2, t);
+                centerText(c, fit(items[i], t, r - l - 2), (l + r) / 2, h / 2, t);
             }
         }
+        int hit(float x) { float[] e = edges(getWidth()); for (int i = 0; i < items.length; i++) if (x < e[i + 1]) return i; return items.length - 1; }
         @Override public boolean onTouchEvent(MotionEvent e) {
             int a = e.getActionMasked();
             if (a == MotionEvent.ACTION_DOWN) getParent().requestDisallowInterceptTouchEvent(true);
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
-                int i = Math.max(0, Math.min(items.length - 1, (int) (e.getX() / getWidth() * items.length)));
+                int i = Math.max(0, Math.min(items.length - 1, hit(e.getX())));
                 if (i != cur()) { if (p != null) p.set(p.min + i); else index = i; if (pick != null) pick.pick(i); invalidate(); }
             }
             return true;
