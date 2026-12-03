@@ -114,6 +114,9 @@ struct Snapshot
     VAE vae; LatentGRU gru; EchoState esn; SOM som; SpatialNet spatial; RoomNet room;
     RunningNorm feat, noise, spat, roomN;
     uint64_t steps = 0, frames = 0, spatSteps = 0, roomSteps = 0;
+    Arch arch = Arch::Medium;   // the size of these networks
+    uint64_t archEpoch = 0;     // counts size switches: a reader carrying state from hop to hop (the GRU's memory, the
+                                // reservoir's state) starts it again when this changes, the sizes may differ
 };
 
 struct Stats
@@ -149,13 +152,31 @@ struct Stats
     static constexpr int kHist = 256;
     float reconHist[kHist] {}, gruHist[kHist] {};
     std::atomic<int> histPos { 0 };
+    /** a brain of another size was loaded: what was measured of the previous one no longer applies (the health
+        counters stay: they are the session's) */
+    void resetLearning()
+    {
+        vaeSteps = 0; gruSteps = 0; framesLearned = 0; esnUpdates = 0; spatSteps = 0; spatFrames = 0; roomFrames = 0; roomSteps = 0;
+        for (auto* a : { &recon, &kl, &harm, &gruNll, &esnErr, &surprise, &beta, &lr, &spatNll, &trainRecon, &valRecon, &spatValNll, &spatCoverage, &roomNll }) a->store (0);
+        for (auto& u : unitVar) u.store (0);
+        activeUnits = 0; holdout = 0; replaySize = 0; lastBmu = -1;
+        std::fill (std::begin (reconHist), std::end (reconHist), 0.0f); std::fill (std::begin (gruHist), std::end (gruHist), 0.0f);
+        std::fill (std::begin (evTrainHist), std::end (evTrainHist), 0.0f); std::fill (std::begin (evValHist), std::end (evValHist), 0.0f);
+        histPos = 0; evalPos = 0;
+        health.trainerUs = 0;
+    }
 };
 
 class Brain
 {
 public:
     static constexpr uint32_t kMagic = 0x3142534e;   // "NSB1"
-    static constexpr uint32_t kVersion = 2;   // 2: + spatial network
+    /** 3: + the size (small / medium / large) after the shape hash. A medium brain is still written as version 2, byte
+        for byte the 1.3 layout (a version-2 file has no size field and is medium by definition), so 1.3 and earlier
+        processes sharing the brain folder keep reading and merging it. Small and large are version 3, in their own
+        files (brain-small.nsb, brain-large.nsb), which older builds never open. */
+    static constexpr uint32_t kVersion = 3;
+    static constexpr uint32_t kVersionMedium = 2;   // 2: + spatial network (1.1); the medium layout ever since
 
     struct Settings
     {
@@ -168,13 +189,15 @@ public:
     Stats stats;
     Lab lab;   // instrumentation of the training, for the lab page (ml/Lab.h)
 
-    explicit Brain (std::string folder) : dir (std::move (folder))
+    /** the brain of `folder`, at the size the folder's setting asks for (brain-size.txt; none: medium, as before).
+        runTrainer false: no trainer thread (benchmarks; tests drive it with trainFor) */
+    explicit Brain (std::string folder, bool runTrainer = true) : dir (std::move (folder))
     {
+        arch = readArchSetting (dir); archNow = (int) arch;
         initModels (1234);
-        load (dir + "/brain.nsb");
+        load (brainFile());
         publish (true);
-        running = true;
-        worker = std::thread ([this] { run(); });
+        if (runTrainer) { running = true; worker = std::thread ([this] { run(); }); }
     }
     ~Brain()
     {
@@ -182,6 +205,75 @@ public:
         if (worker.joinable()) worker.join();
         sync();
     }
+
+    // ---- the size (architecture) ----------------------------------------------------------------------------------
+    /** Each size keeps its own brain in its own file, and its own memories, in the same folder. Nothing of one size is
+        ever read as, merged into or overwritten by another: */
+    static std::string brainFileName (Arch a) { return a == Arch::Medium ? "brain.nsb" : std::string ("brain-") + archName (a) + ".nsb"; }
+    static std::string memoriesFolderName (Arch a) { return a == Arch::Medium ? "memories" : std::string ("memories-") + archName (a); }
+    static std::string lockFileName (Arch a) { return a == Arch::Medium ? "brain.lock" : std::string ("brain-") + archName (a) + ".lock"; }
+    /** the setting shared by everything that uses the folder (every instance and app, in every process) */
+    static constexpr const char* kSizeFile = "brain-size.txt";
+    static Arch readArchSetting (const std::string& folder)
+    {
+        std::ifstream f (fsPath (folder + "/" + kSizeFile)); std::string w;
+        if (! (f >> w)) return Arch::Medium;
+        return archFromName (w, Arch::Medium);
+    }
+    static bool writeArchSetting (const std::string& folder, Arch a)
+    {
+        mkdirs (folder);
+        const std::string path = folder + "/" + kSizeFile, tmp = path + ".tmp";
+        { std::ofstream o (fsPath (tmp)); if (! o) return false; o << archName (a) << "\n"; if (! o) return false; }
+        std::error_code ec; std::filesystem::rename (fsPath (tmp), fsPath (path), ec);
+        return ! ec;
+    }
+    /** what a brain file is, from its header alone: its size and how many steps it learned (false: not a brain file) */
+    static bool peekFile (const std::string& path, Arch& a, uint64_t& steps)
+    {
+        std::ifstream i (fsPath (path), std::ios::binary);
+        uint32_t h[3] {}; i.read ((char*) h, sizeof (h));
+        if (! i || h[0] != kMagic) return false;
+        if (h[1] == kVersionMedium) a = Arch::Medium;
+        else if (h[1] == kVersion) { uint32_t id = 0; i.read ((char*) &id, 4); if (! i || id >= (uint32_t) kArchCount) return false; a = (Arch) id; }
+        else return false;
+        i.read ((char*) &steps, 8);
+        return (bool) i;
+    }
+    Arch architecture() const { return (Arch) archNow.load(); }
+    uint64_t architectureEpoch() const { return archEpochN.load(); }
+    std::string brainFile() const { return dir + "/" + brainFileName (architecture()); }
+    std::string memoriesFolder() const { return dir + "/" + memoriesFolderName (architecture()); }
+    /** Switch every user of this brain to another size (any thread but an audio thread; the UI asks first). This
+        size's brain is saved to its own file (merged with what other processes learned), then the other size's own
+        file is loaded, or a new brain of that size starts (written at once, so other processes switching too start
+        from the same one). The audio threads keep playing the old networks until the new ones are published: no gap.
+        share: also write the folder's setting, so every other process using the folder follows within a second.
+        Returns false (nothing changed) while offline training runs. */
+    bool setArchitecture (Arch a, bool share = true)
+    {
+        {
+            std::lock_guard<std::mutex> sw (switchLock);
+            if (! switchTo (a)) return false;
+            if (share) writeArchSetting (dir, a);
+        }
+        publish (true);
+        return true;
+    }
+    bool offlineTrainingRunning() const { return offlineRunning.load(); }
+    /** the model lock for any thread but the trainer's: the trainer, which takes it again and again, stands back while
+        someone waits for it (a mutex need not be fair: a switch could otherwise wait seconds behind a busy trainer) */
+    std::unique_lock<std::mutex> lockModel()
+    {
+        lockWanted.fetch_add (1);
+        std::unique_lock<std::mutex> l (modelLock);
+        lockWanted.fetch_sub (1);
+        return l;
+    }
+    /** tests only: hold the switch this long (with every lock it takes held), to show the audio never waits for it */
+    std::atomic<int> debugSwitchDelayMs { 0 };
+    /** the last switch: how long it waited for the model, and how long it took in all (save, make, load) */
+    std::atomic<float> lastSwitchWaitMs { 0 }, lastSwitchMs { 0 };
 
     // ---- feeders (one per plug-in instance) ----
     using Ring = SpscRing<FeedItem, 2048>;
@@ -215,12 +307,14 @@ public:
     }
     void setNoteWords (std::vector<std::string> w) { std::lock_guard<std::mutex> l (wordLock); currentWords = std::move (w); }
 
-    // ---- memories (snapshots on disk) ----
+    // ---- memories (snapshots on disk): each size has its own folder (medium: memories/, as before; small and large:
+    // memories-small/, memories-large/). The list shows the current size's; a memory of another size never loads into
+    // this one (the file says what size it is), it waits in its own folder for that size.
     struct Memory { std::string file, label; uint64_t steps = 0; int64_t time = 0; };
     std::vector<Memory> memories() const
     {
         std::vector<Memory> out;
-        std::ifstream idx (fsPath (dir + "/memories/index.txt"));
+        std::ifstream idx (fsPath (memoriesFolder() + "/index.txt"));
         std::string line;
         while (std::getline (idx, line))
         {
@@ -239,20 +333,21 @@ public:
     /** save the current brain as a named memory */
     void remember (const std::string& label)
     {
-        std::lock_guard<std::mutex> l (modelLock);
+        auto l = lockModel();
         const auto t = (int64_t) std::chrono::duration_cast<std::chrono::seconds> (std::chrono::system_clock::now().time_since_epoch()).count();
         const std::string name = "m" + std::to_string (t) + "_" + std::to_string (vaeSteps) + ".nsb";
-        mkdirs (dir + "/memories");
-        save (dir + "/memories/" + name);
-        std::ofstream idx (fsPath (dir + "/memories/index.txt"), std::ios::app);
+        const std::string mdir = memoriesFolder();
+        mkdirs (mdir);
+        save (mdir + "/" + name);
+        std::ofstream idx (fsPath (mdir + "/index.txt"), std::ios::app);
         std::string clean = label; for (auto& c : clean) if (c == '\t' || c == '\n') c = ' ';
         idx << name << '\t' << vaeSteps << '\t' << t << '\t' << clean << '\n';
     }
     /** go back to a memory (the shared brain becomes that state at the next sync) */
     bool recall (const std::string& file)
     {
-        std::lock_guard<std::mutex> l (modelLock);
-        if (! load (dir + "/memories/" + file)) return false;
+        auto l = lockModel();
+        if (! load (memoriesFolder() + "/" + file)) return false;
         forceOverwrite = true;
         publishNow = true;
         return true;
@@ -260,7 +355,7 @@ public:
     /** forget everything: fresh random weights (the brain file is overwritten at the next sync) */
     void reset()
     {
-        std::lock_guard<std::mutex> l (modelLock);
+        auto l = lockModel();
         initModels ((uint32_t) std::chrono::steady_clock::now().time_since_epoch().count());
         forceOverwrite = true; publishNow = true;
     }
@@ -269,12 +364,39 @@ public:
 
     /** for tests: run the trainer loop body synchronously */
     void trainFor (int iterations) { for (int i = 0; i < iterations; ++i) iterate (true); publish (true); }
+    /** for benchmarks: the trainer loop body as it runs live (no step forced), until nothing is left to do or maxIter;
+        then (optionally) a publish. Returns the rounds that did work. */
+    int trainPending (int maxIter, bool publishAfter = false)
+    {
+        int n = 0; while (n < maxIter && iterate (false)) ++n;
+        if (publishAfter) publish (true);
+        return n;
+    }
+    void publishForTests() { publish (true); }
+    /** for benchmarks: n gradient steps as the trainer takes them (VAE every step, spatial / room every 2nd, GRU every
+        4th), whatever is owed; false (none taken) until the replay holds 64 frames */
+    bool trainSteps (int n)
+    {
+        std::lock_guard<std::mutex> lk (modelLock);
+        if (replay.items.size() < 64) return false;
+        for (int i = 0; i < n; ++i) trainStep();
+        return true;
+    }
+    /** what the trainer itself holds, by part (parameters: trainable by gradient, + the reservoir's RLS readout) */
+    struct Shape { size_t vae = 0, gru = 0, spatial = 0, room = 0, readout = 0, reservoirFixed = 0; int esnN = 0, gruH = 0; size_t trainable() const { return vae + gru + spatial + room + readout; } };
+    Shape shape()
+    {
+        auto l = lockModel();
+        Shape s; s.vae = vae.ps.count(); s.gru = gru.ps.count(); s.spatial = spatial.ps.count(); s.room = roomNet.ps.count();
+        s.readout = esn.Wout.size(); s.reservoirFixed = esn.W.size() + esn.Win.size(); s.esnN = esn.N; s.gruH = gru.gru.H;
+        return s;
+    }
     /** asks the trainer to publish at its next round */
     void requestPublish() { publishNow = true; wake(); }
     /** tests only (HealthCheck): NaN into the trainer's weights, reservoir and map, as a numerical failure would */
     void debugPoison()
     {
-        std::lock_guard<std::mutex> lk (modelLock);
+        auto lk = lockModel();
         const float nan = std::numeric_limits<float>::quiet_NaN();
         Vec w; vae.ps.copyWeightsTo (w); if (! w.empty()) { w[w.size() / 2] = nan; vae.ps.setWeightsFrom (w); }
         if (! esn.Wout.empty()) esn.Wout[5] = nan;
@@ -313,6 +435,10 @@ public:
           memories, so live learning continues from here. */
     void trainOffline (const std::vector<std::vector<FeedItem>>& files, int maxEpochs, int patience = 5)
     {
+        // the size cannot change while this runs (setArchitecture refuses): the best weights it keeps are this size's
+        { std::lock_guard<std::mutex> lk (modelLock); offlineRunning = true; }
+        struct ClearFlag { std::atomic<bool>& f; ~ClearFlag() { f = false; } } clearFlag { offlineRunning };
+        const uint64_t epoch0 = archEpochN.load();
         offline.state = 2; offline.epoch = 0; offline.epochs = maxEpochs; offline.bestEpoch = 0; offline.progress = 0;
         { std::lock_guard<std::mutex> ll (lab.m); lab.line ("== offline training: %d file(s), up to %d epochs, patience %d (live learning paused)", (int) files.size(), maxEpochs, patience); }
         std::vector<Frame> train, val; std::vector<SeqChunk> trainSeq;
@@ -359,6 +485,7 @@ public:
             for (int b = 0; b < batches && ! offline.cancel; ++b)
             {
                 std::lock_guard<std::mutex> lk (modelLock);
+                if (archEpochN.load() != epoch0) { offline.cancel = true; break; }
                 std::vector<const Frame*> batch; for (int k = 0; k < 32; ++k) batch.push_back (&train[order[(size_t) (b * 32 + k)]]);
                 vae.beta = std::min (settings.betaMax.load(), settings.betaMax.load() * (float) vaeSteps / 3000.0f);
                 optV.lr = lr; vae.ps.zeroGrad();
@@ -385,7 +512,7 @@ public:
                     }
                     optS.lr = lr; spatial.ps.zeroGrad(); const double nll = spatial.trainBatch (zs, cs, ts, 32); optS.step (spatial.ps);
                     if (spatial.ps.finite()) { ++spatSteps; stats.spatSteps = spatSteps; stats.spatNll = (float) (stats.spatNll * 0.97 + 0.03 * nll); }
-                    else { spatial.init (91); optS.reset (spatial.ps); stats.health.spatResets++; }
+                    else { spatial.init (91, arch); optS.reset (spatial.ps); stats.health.spatResets++; }
                 }
                 if (b % 4 == 0 && trainSeq.size() >= 8) trainGruOn (trainSeq, 0.5f * lr);
                 offline.progress = ((float) ep + (float) (b + 1) / (float) batches) / (float) maxEpochs;
@@ -415,7 +542,9 @@ public:
         }
         {
             std::lock_guard<std::mutex> lk (modelLock);
-            if (! bestV.empty()) { vae.ps.setWeightsFrom (bestV); gru.ps.setWeightsFrom (bestG); spatial.ps.setWeightsFrom (bestS); }
+            if (archEpochN.load() != epoch0) { offline.state = 4; return; }
+            if (! bestV.empty() && bestV.size() == vae.ps.count() && bestG.size() == gru.ps.count() && bestS.size() == spatial.ps.count())
+                { vae.ps.setWeightsFrom (bestV); gru.ps.setWeightsFrom (bestG); spatial.ps.setWeightsFrom (bestS); }
             optV.reset (vae.ps); optG.reset (gru.ps); optS.reset (spatial.ps);
             vae.ps.copyWeightsTo (good);
             // the constellation, refitted on the training latents
@@ -541,7 +670,9 @@ private:
             M.name = name; M.rows = rows; M.cols = cols; M.v.assign (W.w.begin(), W.w.end());
             double ss = 0; for (float x : M.v) ss += (double) x * x; M.scale = (float) std::sqrt (ss / std::max<size_t> (1, M.v.size()));
         };
-        mat (lab.W[0], "enc.1  W  128 x 84", vae.e1.W, 128, kFeat); mat (lab.W[1], "dec.2  W  128 x 128", vae.d2.W, 128, 128); mat (lab.W[2], "dec.out  W  164 x 128", vae.dout.W, kOut, 128);
+        const std::string n0 = "enc.1  W  " + std::to_string (vae.e1.out) + " x " + std::to_string (vae.e1.in), n1 = "dec.2  W  " + std::to_string (vae.d2.out) + " x " + std::to_string (vae.d2.in),
+                          n2 = "dec.out  W  " + std::to_string (vae.dout.out) + " x " + std::to_string (vae.dout.in);
+        mat (lab.W[0], n0.c_str(), vae.e1.W, vae.e1.out, vae.e1.in); mat (lab.W[1], n1.c_str(), vae.d2.W, vae.d2.out, vae.d2.in); mat (lab.W[2], n2.c_str(), vae.dout.W, vae.dout.out, vae.dout.in);
         auto actm = [B] (Lab::Mat& M, const char* name, const Vec& Y, int units, bool expHalf = false)
         {
             M.name = name; M.rows = B; M.cols = units; M.v.assign (Y.begin(), Y.begin() + (long) std::min (Y.size(), (size_t) B * units));
@@ -549,8 +680,8 @@ private:
             double s = 0, s2 = 0; for (float x : M.v) { s += x; s2 += (double) x * x; }
             const double m = s / std::max<size_t> (1, M.v.size()); M.scale = (float) std::max (1e-6, std::sqrt (std::max (0.0, s2 / std::max<size_t> (1, M.v.size()) - m * m)));
         };
-        actm (lab.A[0], "enc.1", vae.e1.Y, 128); actm (lab.A[1], "enc.2", vae.e2.Y, 64); actm (lab.A[2], "mu", vae.mu, kZ); actm (lab.A[3], "sigma", vae.lv, kZ, true);
-        actm (lab.A[4], "dec.1", vae.d1.Y, 128); actm (lab.A[5], "dec.2", vae.d2.Y, 128);
+        actm (lab.A[0], "enc.1", vae.e1.Y, vae.e1.out); actm (lab.A[1], "enc.2", vae.e2.Y, vae.e2.out); actm (lab.A[2], "mu", vae.mu, kZ); actm (lab.A[3], "sigma", vae.lv, kZ, true);
+        actm (lab.A[4], "dec.1", vae.d1.Y, vae.d1.out); actm (lab.A[5], "dec.2", vae.d2.Y, vae.d2.out);
         double gsum = 0; for (int k = 0; k < 8; ++k) gsum += lab.layers[(size_t) k].upd;
         lab.line ("deep #%06llu  per-layer |dW|/|W|: enc.1 %.1e  enc.2 %.1e  head %.1e  dec.1 %.1e  dec.2 %.1e  out %.1e  |  lrelu negative: enc.1 %.0f%%  dec.2 %.0f%%",
                   (unsigned long long) vaeSteps, (double) lab.layers[0].upd, (double) lab.layers[2].upd, (double) lab.layers[3].upd, (double) lab.layers[4].upd, (double) lab.layers[6].upd,
@@ -562,13 +693,13 @@ private:
         std::lock_guard<std::mutex> lk (lab.m);
         lab.gruNll = (float) nll; lab.gruGnorm = (float) gn; ++lab.gruStepsSeen;
         lab.line ("gru #%06llu  bptt T=25 B=8  in z|c %d -> h %d -> mu|logvar %d  gaussian nll %.4f / dim  |g| %.3f  lr %.2e",
-                  (unsigned long long) gruSteps, kZ + kCond, kGruH, 2 * kZ, nll, gn, (double) optG.lr);
+                  (unsigned long long) gruSteps, kZ + kCond, gru.gru.H, 2 * kZ, nll, gn, (double) optG.lr);
         if (lab.layers.size() < 11) lab.layers.resize (11);
         if (gruSteps % 5 == 0)
         {
-            auto& a = lab.layers[8]; a.name = "gru.Wx"; a.act = "gates z,r,n"; a.in = kZ + kCond; a.out = 3 * kGruH; layerStat (a, gru.gru.Wx, gru.gru.bx, nullptr, nullptr);
-            auto& b = lab.layers[9]; b.name = "gru.Uh"; b.act = "recurrent"; b.in = kGruH; b.out = 3 * kGruH; layerStat (b, gru.gru.Uh, gru.gru.bh, nullptr, gru.gru.hs.empty() ? nullptr : &gru.gru.hs.back());
-            auto& c = lab.layers[10]; c.name = "gru.head"; c.act = "mu|logvar"; c.in = kGruH; c.out = 2 * kZ; layerStat (c, gru.head.W, gru.head.b, nullptr, &gru.head.Y);
+            auto& a = lab.layers[8]; a.name = "gru.Wx"; a.act = "gates z,r,n"; a.in = kZ + kCond; a.out = 3 * gru.gru.H; layerStat (a, gru.gru.Wx, gru.gru.bx, nullptr, nullptr);
+            auto& b = lab.layers[9]; b.name = "gru.Uh"; b.act = "recurrent"; b.in = gru.gru.H; b.out = 3 * gru.gru.H; layerStat (b, gru.gru.Uh, gru.gru.bh, nullptr, gru.gru.hs.empty() ? nullptr : &gru.gru.hs.back());
+            auto& c = lab.layers[10]; c.name = "gru.head"; c.act = "mu|logvar"; c.in = gru.gru.H; c.out = 2 * kZ; layerStat (c, gru.head.W, gru.head.b, nullptr, &gru.head.Y);
         }
     }
     /** a held-out frame through the network in eval mode (the latent mean) */
@@ -673,12 +804,12 @@ private:
 
     void initModels (uint32_t seed)
     {
-        vae.init (seed); gru.init (seed + 1); esn.init (seed + 2); som.init (seed + 3); spatial.init (seed + 4);
-        featNorm.init (kFeat); noiseNorm.init (kNoise); spatNorm.init (kSpatial); roomNorm.init (kRoom); roomNet.init (seed + 5); optR = {}; optR.lr = 1e-3f; roomSteps = 0; stats.roomSteps = 0; stats.roomFrames = 0;
+        vae.init (seed, arch); gru.init (seed + 1, arch); esn.init (seed + 2, archSpec (arch).esnN); som.init (seed + 3); spatial.init (seed + 4, arch);
+        featNorm.init (kFeat); noiseNorm.init (kNoise); spatNorm.init (kSpatial); roomNorm.init (kRoom); roomNet.init (seed + 5, arch); optR = {}; optR.lr = 1e-3f; roomSteps = 0; stats.roomSteps = 0; stats.roomFrames = 0;
         optV = {}; optG = {}; optG.lr = 5e-4f; optS = {}; optS.lr = 1e-3f; spatSteps = 0;
         replay.init (20000); seqs.init (400); held.init (512); heldCount = 0;
         vaeSteps = gruSteps = frames = 0;
-        esnState.assign (EchoState::N, 0.0f); std::fill (prevMu, prevMu + kZ, 0.0f);
+        esnState.assign ((size_t) esn.N, 0.0f); std::fill (prevMu, prevMu + kZ, 0.0f);
         {
             std::lock_guard<std::mutex> l (wordLock); nodeWords.clear();
         }
@@ -688,13 +819,16 @@ private:
 
     void run()
     {
-        auto lastPublish = std::chrono::steady_clock::now(), lastSync = lastPublish;
+        auto lastPublish = std::chrono::steady_clock::now(), lastSync = lastPublish, lastSize = lastPublish;
         while (running)
         {
+            if (lockWanted.load() > 0) { std::this_thread::sleep_for (std::chrono::microseconds (200)); continue; }   // (someone waits for the model)
             const bool worked = iterate (false);
             const auto now = std::chrono::steady_clock::now();
             if (publishNow || now - lastPublish > std::chrono::milliseconds (100)) { publish (false); lastPublish = now; publishNow = false; }
             if (syncNow || now - lastSync > std::chrono::seconds (30)) { sync(); lastSync = now; syncNow = false; }
+            // another process (or another brain object on this folder) changed the size: follow it
+            if (now - lastSize > std::chrono::milliseconds (500)) { lastSize = now; followSharedSize(); }
             if (! worked)
             {
                 std::unique_lock<std::mutex> l (sleepLock);
@@ -711,8 +845,9 @@ private:
         {
             std::lock_guard<std::mutex> l (feedLock);
             FeedItem it;
+            // (someone else waits for the model — a size switch, a save, the UI: stop taking frames, they wait in the ring)
             for (auto& r : feeders)
-                for (int n = 0; n < 256 && r->pop (it); ++n) { take (it); ++got; }
+                for (int n = 0; n < 256 && lockWanted.load (std::memory_order_relaxed) == 0 && r->pop (it); ++n) { take (it); ++got; }
         }
         const bool frozen = settings.frozen.load() || settings.plasticity.load() <= 0.0f;
         if (frozen || replay.items.size() < 64) return got > 0;
@@ -726,7 +861,7 @@ private:
         else if (idle) owed += 0.12 * settings.sleepRate.load();
         if (test) owed = std::max (owed, 1.0);
         int steps = 0;
-        while (owed >= 1.0 && steps < 8) { trainStep(); owed -= 1.0; ++steps; }
+        while (owed >= 1.0 && steps < 8 && lockWanted.load (std::memory_order_relaxed) == 0) { trainStep(); owed -= 1.0; ++steps; }
         owedNow = settings.intensive ? 0.0 : owed;
         return got > 0 || steps > 0;
     }
@@ -766,7 +901,7 @@ private:
         const double nll = gru.trainBatch (seqZ, cond);
         const double gn = optG.step (gru.ps);
         if (gru.ps.finite()) { ++gruSteps; stats.gruSteps = gruSteps; stats.gruNll = (float) (stats.gruNll * 0.95 + 0.05 * nll); labGru (nll, gn); }
-        else { gru.init (77); optG.reset (gru.ps); stats.health.gruResets++; }
+        else { gru.init (77, arch); optG.reset (gru.ps); stats.health.gruResets++; }
     }
     /** eval mode: latent mean, no sampling, unweighted feature MSE */
     double evalRecon (const Frame& f) const
@@ -842,7 +977,7 @@ private:
         {
             // the encoder or the statistics went bad: repair what can be repaired, learn nothing more from this frame
             repairNorm (featNorm, kFeat); repairNorm (noiseNorm, kNoise);
-            if (! vae.ps.finite()) { if (! good.empty()) vae.ps.setWeightsFrom (good); if (! vae.ps.finite()) vae.init (1234); optV.reset (vae.ps); stats.health.vaeRestores++; }
+            if (! vae.ps.finite()) { if (! good.empty()) vae.ps.setWeightsFrom (good); if (! vae.ps.finite()) vae.init (1234, arch); optV.reset (vae.ps); stats.health.vaeRestores++; }
             return;
         }
         const int b = som.learn (mu);
@@ -960,7 +1095,7 @@ private:
                     std::lock_guard<std::mutex> ll (lab.m); lab.spatNll = (float) nll; lab.spatGnorm = (float) gnS;
                     if (spatSteps % 10 == 0) lab.line ("spat #%06llu  B%d stereo frames, z detached  β-nll %.4f  |g| %.3f  lr %.2e", (unsigned long long) spatSteps, B, nll, gnS, (double) optS.lr);
                 }
-                else { spatial.init (91); optS.reset (spatial.ps); stats.health.spatResets++; }
+                else { spatial.init (91, arch); optS.reset (spatial.ps); stats.health.spatResets++; }
             }
         }
         // room network on replayed frames, every 2nd step (what room the input was in, from the same latent)
@@ -987,7 +1122,7 @@ private:
                     std::lock_guard<std::mutex> ll (lab.m);
                     if (roomSteps % 10 == 0) lab.line ("room #%06llu  B%d frames, z detached  β-nll %.4f  |g| %.3f", (unsigned long long) roomSteps, B, nll, gnR);
                 }
-                else { roomNet.init (93); optR.reset (roomNet.ps); stats.health.roomResets++; }
+                else { roomNet.init (93, arch); optR.reset (roomNet.ps); stats.health.roomResets++; }
             }
         }
         // GRU on replayed sequences, every 4th step
@@ -1005,7 +1140,7 @@ private:
             const double nll = gru.trainBatch (seqZ, cond);
             const double gnG = optG.step (gru.ps);
             if (gru.ps.finite()) { ++gruSteps; stats.gruSteps = gruSteps; stats.gruNll = (float) (stats.gruNll * 0.95 + 0.05 * nll); labGru (nll, gnG); }
-            else { gru.init (77); optG.reset (gru.ps); stats.health.gruResets++; }
+            else { gru.init (77, arch); optG.reset (gru.ps); stats.health.gruResets++; }
         }
     }
 
@@ -1032,7 +1167,7 @@ private:
             if (! force || k > 400) return;
             std::this_thread::sleep_for (std::chrono::microseconds (500));
         }
-        std::lock_guard<std::mutex> lk (modelLock);
+        auto lk = lockModel();
         // only a model that is all finite reaches the audio threads (otherwise the last good one stays there)
         const bool valid = modelFinite();
         stats.health.modelValid = valid;
@@ -1064,13 +1199,13 @@ private:
     /** put every part that went non-finite back to a working state (called with the model lock held) */
     void recoverModel()
     {
-        if (! vae.ps.finite()) { if (! good.empty()) vae.ps.setWeightsFrom (good); if (! vae.ps.finite()) vae.init (1234); optV.reset (vae.ps); stats.health.vaeRestores++; }
-        if (! gru.ps.finite()) { gru.init (77); optG.reset (gru.ps); stats.health.gruResets++; }
+        if (! vae.ps.finite()) { if (! good.empty()) vae.ps.setWeightsFrom (good); if (! vae.ps.finite()) vae.init (1234, arch); optV.reset (vae.ps); stats.health.vaeRestores++; }
+        if (! gru.ps.finite()) { gru.init (77, arch); optG.reset (gru.ps); stats.health.gruResets++; }
         if (! esn.finite()) { esn.reset(); stats.health.esnResets++; }
         if (! finiteVec (som.w)) repairSom();
         repairNorm (featNorm, kFeat); repairNorm (noiseNorm, kNoise); repairNorm (spatNorm, kSpatial); repairNorm (roomNorm, kRoom);
-        if (! spatial.ps.finite()) { spatial.init (91); optS.reset (spatial.ps); stats.health.spatResets++; }
-        if (! roomNet.ps.finite()) { roomNet.init (93); optR.reset (roomNet.ps); stats.health.roomResets++; }
+        if (! spatial.ps.finite()) { spatial.init (91, arch); optS.reset (spatial.ps); stats.health.spatResets++; }
+        if (! roomNet.ps.finite()) { roomNet.init (93, arch); optR.reset (roomNet.ps); stats.health.roomResets++; }
         std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   the model had non-finite parts: repaired; the audio kept the last good snapshot meanwhile");
     }
     void copyInto (Snapshot& s)
@@ -1089,6 +1224,7 @@ private:
         s.vae.fe.Hin.clear(); s.vae.fe.GB.clear(); s.vae.fd.Hin.clear(); s.vae.fd.GB.clear();
         for (auto* v : { &s.gru.gru.xs, &s.gru.gru.hs, &s.gru.gru.zs, &s.gru.gru.rs, &s.gru.gru.ns, &s.gru.gru.uhn }) v->clear();
         s.vae.ps = {}; s.gru.ps = {};
+        s.esn.N = esn.N; s.arch = arch; s.archEpoch = archEpochN.load();
     }
 
     // ---- persistence ------------------------------------------------------------------------------------------
@@ -1120,15 +1256,18 @@ private:
         if (! i || n != expect) return false;
         v.resize (n); i.read ((char*) v.data(), (std::streamsize) (n * 4)); return (bool) i;
     }
-    uint32_t archHash() const { return (uint32_t) (kFeat * 131 + kZ * 7 + kCond * 3 + kGruH + kSom * 1000 + EchoState::N * 17 + (int) vae.ps.count() + (int) gru.ps.count() + (int) spatial.ps.count() * 3 + kSpatial); }
+    /** the network's shape, in the file's header (for a medium brain: the value 1.3 wrote, so its files still match) */
+    uint32_t archHash() const { return (uint32_t) (kFeat * 131 + kZ * 7 + kCond * 3 + gru.gru.H + kSom * 1000 + esn.N * 17 + (int) vae.ps.count() + (int) gru.ps.count() + (int) spatial.ps.count() * 3 + kSpatial); }
     bool writeBlob (const std::string& path, const Blob& b)
     {
         const std::string tmp = path + ".tmp";
         {
             std::ofstream o (fsPath (tmp), std::ios::binary);
             if (! o) return false;
-            const uint32_t h[3] = { kMagic, kVersion, archHash() };
+            // medium: version 2, the 1.3 layout byte for byte (older peers read it); the others: version 3 + the size
+            const uint32_t h[3] = { kMagic, arch == Arch::Medium ? kVersionMedium : kVersion, archHash() };
             o.write ((const char*) h, sizeof (h));
+            if (arch != Arch::Medium) { const uint32_t id = (uint32_t) arch; o.write ((const char*) &id, 4); }
             o.write ((const char*) &b.steps, 8); o.write ((const char*) &b.gsteps, 8); o.write ((const char*) &b.frames, 8);
             o.write ((const char*) &b.fc, 8); o.write ((const char*) &b.nc, 8);
             for (const Vec* v : { &b.vae, &b.gru, &b.wout, &b.esnW, &b.esnWin, &b.som, &b.hits, &b.fm, &b.fv, &b.nm, &b.nv }) putVec (o, *v);
@@ -1153,7 +1292,11 @@ private:
         std::ifstream i (fsPath (path), std::ios::binary);
         if (! i) return false;
         uint32_t h[3] {}; i.read ((char*) h, sizeof (h));
-        if (h[0] != kMagic || h[1] != kVersion || h[2] != archHash()) return false;
+        if (! i || h[0] != kMagic || h[2] != archHash()) return false;
+        // the file's size must be this brain's: a version-2 file is medium; version 3 says which (never reinterpreted)
+        if (h[1] == kVersionMedium) { if (arch != Arch::Medium) return false; }
+        else if (h[1] == kVersion) { uint32_t id = 0; i.read ((char*) &id, 4); if (! i || id != (uint32_t) arch) return false; }
+        else return false;
         i.read ((char*) &b.steps, 8); i.read ((char*) &b.gsteps, 8); i.read ((char*) &b.frames, 8);
         i.read ((char*) &b.fc, 8); i.read ((char*) &b.nc, 8);
         return getVec (i, b.vae, vae.ps.count()) && getVec (i, b.gru, gru.ps.count()) && getVec (i, b.wout, esn.Wout.size())
@@ -1184,11 +1327,9 @@ private:
         if (! blobFinite (b))
         {
             // a damaged brain is never loaded and never overwritten: kept beside it, and the network starts fresh
-            std::error_code ec; const auto from = fsPath (path);
-            auto to = from; to.replace_filename ("brain-damaged-" + std::to_string ((long long) std::time (nullptr)) + ".nsb");
-            std::filesystem::rename (from, to, ec);
+            const std::string kept = setAside (path, "damaged");
             stats.health.loadDamaged = true;
-            std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   brain.nsb had non-finite weights: kept as %s, starting fresh", to.filename().string().c_str());
+            std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   %s had non-finite weights: kept as %s, starting fresh", std::filesystem::path (path).filename().string().c_str(), kept.c_str());
             return false;
         }
         fromBlob (b);
@@ -1207,21 +1348,48 @@ private:
     {
         std::error_code ec; std::filesystem::create_directories (fsPath (p), ec);
     }
+    /** a file that must not be loaded and must not be overwritten, renamed beside itself: brain-damaged-<time>.nsb for
+        the medium brain (as 1.3 named it), brain-<size>-damaged-<time>.nsb, brain-unreadable-<time>.nsb ... */
+    std::string setAside (const std::string& path, const char* why) const
+    {
+        std::error_code ec; const auto from = fsPath (path);
+        const std::string st = from.stem().string(), stem = st.rfind ("brain-", 0) == 0 ? st : std::string ("brain");
+        auto to = from; to.replace_filename (stem + "-" + why + "-" + std::to_string ((long long) std::time (nullptr)) + ".nsb");
+        for (int k = 1; std::filesystem::exists (to, ec) && k < 100; ++k)
+            to.replace_filename (stem + "-" + why + "-" + std::to_string ((long long) std::time (nullptr)) + "-" + std::to_string (k) + ".nsb");
+        std::filesystem::rename (from, to, ec);
+        return to.filename().string();
+    }
 
 public:
-    /** Federated sync with the brain file: merged = file + (mine - base). Holds an exclusive file lock. */
+    /** Federated sync with this size's brain file: merged = file + (mine - base). Holds an exclusive file lock. Only
+        brains of the same size ever merge: each size has its own file, and a file of another size is never read as
+        this one (readBlob checks the size). */
     void sync()
     {
-        std::lock_guard<std::mutex> lk (modelLock);
+        auto lk = lockModel();
+        syncLocked();
+    }
+
+private:
+    void syncLocked()
+    {
         mkdirs (dir);
-        const std::string path = dir + "/brain.nsb";
-        FileLock lock (dir + "/brain.lock");
+        const std::string path = dir + "/" + brainFileName (arch);
+        FileLock lock (dir + "/" + lockFileName (arch));
         if (! lock.ok()) return;
         Blob mine; toBlob (mine);
         if (! blobFinite (mine)) { stats.health.syncSkips++; recoverModel(); return; }
         Blob file;
-        const bool haveFile = ! forceOverwrite && readBlob (path, file);
-        if (haveFile && baseValid)
+        const bool readable = readBlob (path, file);
+        // a file there that is not this brain (another size, a newer format, cut short) is never overwritten: set aside
+        if (! readable) { std::error_code ec; if (std::filesystem::exists (fsPath (path), ec) && std::filesystem::file_size (fsPath (path), ec) > 0)
+                            { const std::string kept = setAside (path, "unreadable"); std::lock_guard<std::mutex> ll (lab.m); lab.line ("!!   %s is not a %s brain this build can read: kept as %s", brainFileName (arch).c_str(), archName (arch), kept.c_str()); } }
+        const bool haveFile = ! forceOverwrite && readable;
+        // (the base is this size's: after a switch it is the loaded file, or nothing)
+        const bool baseOk = baseValid && base.vae.size() == mine.vae.size() && base.gru.size() == mine.gru.size() && base.wout.size() == mine.wout.size()
+                            && base.som.size() == mine.som.size() && base.spat.size() == mine.spat.size();
+        if (haveFile && baseOk)
         {
             auto merge = [] (Vec& f, const Vec& m, const Vec& b) { for (size_t i = 0; i < f.size(); ++i) f[i] += m[i] - b[i]; };
             merge (file.vae, mine.vae, base.vae); merge (file.gru, mine.gru, base.gru); merge (file.wout, mine.wout, base.wout);
@@ -1270,8 +1438,52 @@ public:
         baseValid = true; forceOverwrite = false;
     }
 
-private:
+    /** the switch itself (switchLock held by the caller): returns false while offline training runs */
+    bool switchTo (Arch a)
+    {
+        const auto t0 = std::chrono::steady_clock::now();
+        auto lk = lockModel();
+        const auto t1 = std::chrono::steady_clock::now();
+        if (offlineRunning.load()) return false;
+        if (a == arch) return true;
+        const Arch from = arch;
+        syncLocked();                       // this size's brain, saved (and merged) in its own file: nothing is lost
+        arch = a; archNow = (int) a; archEpochN++;
+        initModels (1234);                  // the new size's networks (the same seeds every process uses)
+        recentPos = 0; chunkFill = 0; owed = 0; owedNow = 0;
+        stats.resetLearning();
+        const bool loaded = load (dir + "/" + brainFileName (a));
+        if (! loaded) syncLocked();         // a new brain: on disk at once, so another process switching too starts from it
+        if (const int d = debugSwitchDelayMs.load()) std::this_thread::sleep_for (std::chrono::milliseconds (d));
+        publishNow = true;
+        lastSwitchWaitMs = std::chrono::duration<float, std::milli> (t1 - t0).count();
+        lastSwitchMs = std::chrono::duration<float, std::milli> (std::chrono::steady_clock::now() - t0).count();
+        {
+            std::lock_guard<std::mutex> ll (lab.m);
+            lab.layers.clear(); lab.layersAt = 0; for (auto& m : lab.W) m.v.clear(); for (auto& m : lab.A) m.v.clear(); lab.exValid = false;
+            lab.line ("== brain size %s -> %s: the %s brain was saved to %s; %s (%llu steps)", archName (from), archName (a), archName (from),
+                      brainFileName (from).c_str(), loaded ? ("loaded " + brainFileName (a)).c_str() : ("a new brain, written to " + brainFileName (a)).c_str(),
+                      (unsigned long long) vaeSteps);
+        }
+        return true;
+    }
+    /** the trainer thread, twice a second: the folder's setting changed (another process switched): follow it */
+    void followSharedSize()
+    {
+        std::unique_lock<std::mutex> sw (switchLock, std::try_to_lock);
+        if (! sw.owns_lock()) return;
+        const Arch want = readArchSetting (dir);
+        if (want == architecture() || offlineRunning.load()) return;
+        if (switchTo (want)) { sw.unlock(); publish (true); }
+    }
+
     std::string dir;
+    Arch arch = Arch::Medium;                       // the size (trainer side; written under modelLock)
+    std::atomic<int> archNow { (int) Arch::Medium }; // the same, for any thread
+    std::atomic<uint64_t> archEpochN { 0 };         // size switches so far
+    std::atomic<bool> offlineRunning { false };
+    std::atomic<int> lockWanted { 0 };
+    std::mutex switchLock;
     // trainer-owned models
     VAE vae; LatentGRU gru; EchoState esn; SOM som;
     RunningNorm featNorm, noiseNorm, spatNorm;

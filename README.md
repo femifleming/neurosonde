@@ -57,7 +57,8 @@ instrument rendered into space, placed by networks that learn the stereo image a
   flux, rolloff; plus DDSP-style targets (harmonic distribution at k·f0, 32-band noise residual).
 - **the brain** (one per process, shared by every instance and the app; other processes merge through
   `~/Library/Application Support/Neurosonde/brain.nsb` with federated delta averaging under a file lock):
-  - a conditional **VAE** (84 → 128 → 64 → z16 → 128 → 128 → 164) with **FiLM** layers conditioned on the patch notes,
+  - a conditional **VAE** (84 → 128 → 64 → z16 → 128 → 128 → 164 in the medium brain; small and large are half and
+    twice as wide: see *brain sizes*) with **FiLM** layers conditioned on the patch notes,
   - a **GRU** that predicts the next latent (Gaussian, sampled at a temperature): it dreams forward,
   - an **echo state network** with an RLS readout (a second dreamer),
   - a 16 × 16 **self-organising map**: the constellation,
@@ -152,7 +153,7 @@ smallest canvas, and a wider or taller window gives the pages more room. The siz
   - read-outs: the output node and its **quantisation error** ‖z − w_bmu‖, **surprise** (the echo state network's
     prediction error), the input node, presence, and the **latent distance in → out** ‖z − z_in‖ (how far the
     network moved the sound).
-- **network**: learning | the network diagram and training curves | memories.
+- **network**: learning (with the brain's size at its foot) | the network diagram and training curves | memories.
 - **synthesis**: four columns, each split at the same height as its mirror column: layers 1 2 / layers 3 4,
   dream / pitch (with the ear tones' tracking), memory · grains / mosaic · tape, spectral · stargate · nebula / neural
   convolution.
@@ -277,6 +278,134 @@ loud. Now the correction is remembered per engine, a new engine starts 12 dB dow
 boost is built on a layer more than 30 dB under its target, an overshoot falls in 100 ms, and a block more than 6 dB
 over the target is brought down in that block. Tested: no burst over 9 dB above the input in any scenario, never more
 than 12 dB over the input for more than 300 ms, all 19 engine changes in a row.
+
+## brain sizes
+
+The brain comes in three sizes: **small**, **medium** and **large**. They are the same networks at different widths.
+Everything the rest of the instrument depends on stays fixed at every size: the 84 analysed features, 48 harmonics,
+32 noise bands, the 32-dim notes vector, the 16-dim latent and the 16 × 16 constellation. Only the inside grows:
+
+| | small | medium (= 1.3) | large |
+|---|---:|---:|---:|
+| VAE encoder (features → … → μ, σ) | 84 → 64 → 32 | 84 → 128 → 64 | 84 → 256 → 128 |
+| VAE decoder (z → … → features, harmonics, noise) | 16 → 64 → 64 → 164 | 16 → 128 → 128 → 164 | 16 → 256 → 256 → 164 |
+| dreaming GRU (hidden) | 48 | 96 | 192 |
+| reservoir (echo state neurons) | 128 | 256 | 512 |
+| spatial / room networks (hidden) | 32 | 64 | 128 |
+| learned parameters | 58,300 | 146,492 | 413,500 |
+
+**Choosing.** Use the **brain size** block at the foot of the network page's *learning* column. Its choice row sits
+level with the memories' buttons opposite. Choosing another size asks first and tells you what will happen:
+
+- every instance and every program using the brain folder switches too;
+- the current size's brain is saved, as it is, in its own file, so nothing is lost and choosing it again loads it;
+- the other size's own file is loaded, or a new brain of that size starts, which knows nothing yet and learns from
+  what it hears next.
+
+The sound carries on while the brain switches. The audio keeps playing the old networks until the new ones are
+published, and only the dream's short memory (the GRU's hidden state and the reservoir's state) starts again. A switch
+is refused while offline training runs: that training keeps its own best weights. The size is not a session or
+preset setting. It belongs to the brain folder, in `brain-size.txt`. Every other process using the folder follows a
+change within about a second, and with no such file the size is medium. A 1.3 build ignores the file and stays on
+the medium brain.
+
+**Files.** Each size keeps its own brain and its own memories:
+
+| | small | medium | large |
+|---|---|---|---|
+| brain | `brain-small.nsb` | `brain.nsb` | `brain-large.nsb` |
+| memories | `memories-small/` | `memories/` | `memories-large/` |
+| lock | `brain-small.lock` | `brain.lock` | `brain-large.lock` |
+
+The brain file format is version 3. Version 3 adds the size after the shape hash. A medium brain is still written as
+version 2, byte for byte the 1.3 layout: a version-2 file has no size field and is medium by definition. So 1.3 and
+earlier builds sharing the folder keep reading, locking and merging `brain.nsb` as before, and never open the other
+sizes' files. A brain is never read as another size, and federated sync only ever merges brains of the same size.
+A file in a size's place that is not that size's brain (another size, a newer format, cut short) is never loaded and
+never overwritten: it is renamed beside itself (`brain-unreadable-<time>.nsb`) and the size starts fresh, as a damaged
+brain is. The memories list shows the current size's memories only. A memory of another size never loads into this
+one.
+
+**What each size costs and learns**, measured by `BrainBench` (shown on the network page next to the choice, labelled
+with the machine and date, together with the numbers this computer measures live for the size in use):
+
+<!-- brainbench:start -->
+| measured on Apple M2 Max, 2026-12-03 | small | medium | large |
+|---|---:|---:|---:|
+| learned parameters | 58k | 146k | 414k |
+| trainer memory (heap in use) | 27.3 MB | 33.2 MB | 51.7 MB |
+| brain file | 0.33 MB | 0.87 MB | 2.69 MB |
+| one training step | 537 µs | 1269 µs | 3211 µs |
+| one frame taken in | 38 µs | 134 µs | 549 µs |
+| trainer CPU, learning live | 3.2 % of a core | 7.8 % of a core | 23.1 % of a core |
+| inference per 10 ms hop (median) | 41.4 µs | 121.7 µs | 423.9 µs |
+| inference per hop (99th pct) | 48.0 µs | 136.4 µs | 446.0 µs |
+| held-out error after 30 s | 0.227 | 0.211 | 0.190 |
+| held-out error after 2 min | 0.137 | 0.105 | 0.086 |
+| held-out error after 10 min | 0.100 | 0.086 | 0.076 |
+
+(Load average while measuring: 11.4 over the last minute, 24.4 over 5 minutes, on 12 hardware threads. Other
+programs were running; the timings are CPU time for that reason.)
+<!-- brainbench:end -->
+
+How it was measured: `BrainBench` drives each size's brain directly, with no trainer thread of its own, so every
+cost is timed in the measuring thread's own CPU time. Other programs' load does not inflate CPU time, but it still
+shares the caches. The timings are taken on the brains after all their learning, in five rounds that interleave the
+three sizes, and the median round is reported. On the Mac the program runs at the user-interactive QoS, so on a
+performance core.
+
+- **Memory** is the heap the brain holds: the allocator's bytes in use, before and after. It includes the weights,
+  gradients, Adam moments, the 20,000-frame replay (about 19 MB at every size), the held-out frames, the reservoir's
+  RLS matrix and the two published snapshots.
+- **Training step** is one gradient step as the trainer takes them: the VAE on 32 frames, the spatial network every
+  2nd step, the GRU on 8 × 25 frames every 4th.
+- **Trainer cpu** is learning live, per instance that learns: 100 frames taken in and 50 steps per second of audio,
+  plus 10 publishes.
+- **Inference** is the network's own work in one 10 ms hop on the audio thread, timed inside `Instance::hop` on the
+  real code path: encode, both dreamers, decode, the map and the spatial network.
+- **Held-out error** is the eval-mode feature error (1.0 = knows nothing) on 2-s blocks never heard. The material is
+  the same 2 minutes for every size (a melody, a drone, noise swells, FM bells, plucked strings, a voice), learned
+  live in the same order. Online learning leans towards whatever it heard last, so each error figure is the mean over
+  the second half of its window (15–30 s, 60–120 s, 540–600 s). Accelerate's matrix products are not bit-reproducible
+  from run to run, so the errors move by a few per cent between runs (medium after 60 s: 0.142–0.148 over three runs).
+
+Regenerate the table with `build/BrainBench --header Source/ml/ArchMeasured.h --markdown table.md` (about 10 minutes;
+`--quick` is a one-minute run, also run by ctest).
+
+**The trade-offs, in these numbers.**
+- *Complexity:* large has 2.8 times medium's parameters, and medium 2.5 times small's.
+- *Cost:* the cost grows faster than the parameter count, because the reservoir's RLS update for each frame grows with
+  the square of its size (38, 134 and 549 µs a frame).
+  - On the audio thread, large costs 3.5 times medium: 424 against 122 µs a hop, which is 4.2 % against 1.2 % of each
+    10 ms hop, per instance.
+  - To learn live, large costs 3 times medium's trainer CPU: 23 % against 8 % of a core per instance that learns.
+  - Small costs a third of medium on the audio thread and 3 % of a core.
+  - Memory is 27, 33 and 52 MB. About 19 MB of that, at every size, is the replay of what was heard.
+- *Learning:* on this material, the bigger brain has the lower held-out error at every point measured.
+  - After 2 minutes: 0.137, 0.105 and 0.086. After 10 minutes: 0.100, 0.086 and 0.076.
+  - Large after 2 minutes is as good as medium after 10.
+  - Small is the cheapest, but it settles higher.
+- *Several instances:* the trainer cpu above is for one instance learning. It grows with every instance learning at
+  once: four learning into a large brain would need about a whole core (4 × 23 %, worked out from the table, not
+  measured). When the trainer cannot keep up, frames that do not fit the feed ring are left out: the brain learns from
+  fewer frames, never wrongly.
+- *Responsiveness:* every size plays in the same 10 ms hop, so no size adds latency, only CPU.
+
+`ArchCheck` covers the sizes:
+
+- each size's widths and parameter counts against the formula;
+- each size learns (held-out error from about 0.98 untrained to under 0.03), saves and loads back bit for bit;
+- a file of another size is refused in every place and set aside unchanged, and a memory of another size is never
+  loaded;
+- a brain written by the unmodified 1.3 code (`tests/data/brain/brain-v2-medium.nsb`) loads into the medium brain,
+  computes exactly what 1.3 computed from it (1,488 values over four frames, difference 0, the same stars) and is
+  written back byte for byte;
+- small and large leave a 1.3 folder's `brain.nsb` untouched, and a 1.3 memory is listed and recalled;
+- two brains on one folder: one switches and the other follows; the large brains merge with each other and never
+  into `brain.nsb`; switching back loads what was saved; a switch is refused during offline training;
+- 15 switches (small, medium and large in turn) while three instances play on their own threads and a fourth comes and
+  goes. Each switch holds every lock it takes for an extra 600 ms, and every instance keeps playing through that hold.
+  There is no non-finite sample and no silent block, and every instance plays the new size within its next hops.
 
 ## the 1.3 engines
 
@@ -619,6 +748,9 @@ sharing the same brain.
 - 1.3: `HealthCheck` (the network never goes dead: 40 minutes, faults injected, many instances, a damaged brain
   file; `NS_HEALTH_MINUTES` sets the length), `GainCheck` (levels against the input across silence, level steps,
   lucidity, every engine change, the combine modes), and master drift / speeds in `NeuroTest`.
+- brain sizes: `ArchCheck` (each size learns, saves, loads; no size reads another's file; a 1.3 brain file loads,
+  computes the same and writes back byte for byte; the setting is shared; switching while instances play) and
+  `BrainBench` (the measured table; see *brain sizes*).
 - ASan fuzz (`NS_FUZZ=1`); the component checks below; every check runs on macOS, Windows and
   Linux in CI on every push.
 - pluginval (Tracktion) can be run on the installed bundles as well:
@@ -639,8 +771,8 @@ Download from the [releases page](https://github.com/femifleming/neurosonde/rele
   the apps from anywhere.
 
 The shared brain lives in the user's application data folder: `~/Library/Application Support/Neurosonde` on the
-Mac, `%APPDATA%\Neurosonde` on Windows, `~/.config/Neurosonde` on Linux (brain.nsb, the journal, memories, presets,
-songs, and the radio's and the weather's caches).
+Mac, `%APPDATA%\Neurosonde` on Windows, `~/.config/Neurosonde` on Linux (brain.nsb, the other sizes' brain-small.nsb /
+brain-large.nsb and brain-size.txt, the journal, memories, presets, songs, and the radio's and the weather's caches).
 
 **The network**: neurosonde only goes online when asked (the radio, the weather page or maps, the weather radio). It
 then talks to public KiwiSDR receivers, hamqsl.com and NOAA SWPC (space weather), api.weather.gov and Open-Meteo, and
@@ -671,14 +803,17 @@ portable matrix product, which tests hold to Accelerate's results (see validatio
 
 ## build / test
     cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
-    build/NeuroTest_artefacts/Release/NeuroTest --shots shots        # host test + screenshots (own temp brain)
+    build/NeuroTest_artefacts/Release/NeuroTest --shots shots        # host test + screenshots (own temp brain;
+                                                                     # NS_TEST_BRAIN_NAME=x gives a run its own folder)
     build/NeurograndeTest_artefacts/Release/NeurograndeTest --shots s # the same for neurogrande (+ 7th-order bus)
     build/NeuroTest_artefacts/Release/NeuroTest --radio-live dir     # the radio, match mode, space weather, weather and weather radio, live
     NS_FUZZ=1 build/NeuroTest_artefacts/Release/NeuroTest            # + random rates, blocks, parameters, MIDI (run under ASan too)
     cd build && ctest                                                # the component checks: AnalysisCheck, BrainCheck, CoreCheck,
                                                                      # GradCheck, OfflineCheck, SpatialCheck, StereoCheck, FFTCheck,
-                                                                     # GemmCheck, EngineCheck, WordsCheck, ConvCheck,
-                                                                     # RadioDspCheck, RadioTest, WeatherCheck, WeatherTest
+                                                                     # GemmCheck, EngineCheck, WordsCheck, ConvCheck, ArchCheck,
+                                                                     # BrainBench --quick, RadioDspCheck, RadioTest, WeatherCheck,
+                                                                     # WeatherTest
+    build/BrainBench --header Source/ml/ArchMeasured.h --markdown t.md  # measure the brain sizes again (the network page's table)
     build/HostCheck_artefacts/Release/HostCheck --soak 300           # validate the installed plug-ins
 
 Look: after Ryoji Ikeda, black and white only: a measuring grid, hairlines, white points and squares, binary

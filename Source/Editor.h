@@ -9,6 +9,7 @@
 #include "ui/RadioView.h"
 #include "ui/WeatherView.h"
 #include "ui/HealthView.h"
+#include "ui/BrainSizeView.h"
 
 namespace ns
 {
@@ -80,6 +81,7 @@ private:
     // network page
     struct NetView; NetView* net = nullptr;
     struct MemoryList; MemoryList* memories = nullptr;
+    ui::BrainSizeView* brainSize = nullptr; uint64_t seenArchEpoch = 0;   // the brain's size: the choice and its measured cost
     // notes page
     juce::TextEditor* notesEd = nullptr;
     struct AxesView; AxesView* axes = nullptr;

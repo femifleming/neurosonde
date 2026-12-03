@@ -158,9 +158,10 @@ target_link_libraries(HostCheck PRIVATE juce::juce_audio_utils juce::juce_audio_
 # matrix product against Accelerate (or, without it, against their definitions). Run them all: ctest
 enable_testing()
 find_package(Threads REQUIRED)
-foreach(check AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck)
+foreach(check AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck ArchCheck)
     add_executable(${check} tests/${check}.cpp)
     target_include_directories(${check} PRIVATE Source tests)
+    target_compile_definitions(${check} PRIVATE NS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     target_compile_features(${check} PRIVATE cxx_std_20)
     if(WIN32)
         target_compile_definitions(${check} PRIVATE _USE_MATH_DEFINES NOMINMAX)
@@ -168,6 +169,18 @@ foreach(check AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck
     target_link_libraries(${check} PRIVATE ${NS_PLATFORM_LIBS} Threads::Threads)
     add_test(NAME ${check} COMMAND ${check})
 endforeach()
+
+# BrainBench: the three brain sizes measured on this machine (parameters, memory, training and inference time, held-out
+# error after the same material). `BrainBench --header Source/ml/ArchMeasured.h --markdown <file>` regenerates the table
+# the network page and the README show (about 3 minutes); the quick run is a test.
+add_executable(BrainBench tests/BrainBench.cpp)
+target_include_directories(BrainBench PRIVATE Source tests)
+target_compile_features(BrainBench PRIVATE cxx_std_20)
+if(WIN32)
+    target_compile_definitions(BrainBench PRIVATE _USE_MATH_DEFINES NOMINMAX)
+endif()
+target_link_libraries(BrainBench PRIVATE ${NS_PLATFORM_LIBS} Threads::Threads)
+add_test(NAME BrainBenchQuick COMMAND BrainBench --quick)
 
 # ---- radio (Source/radio) checks ----
 # RadioDspCheck: the receiver's signal chain, JUCE-free. RadioTest: the KiwiSDR client against a fake receiver on
@@ -245,7 +258,7 @@ endforeach()
 # Windows gives a program 1 MB of stack (macOS and Linux 8 MB); the radio tests keep receivers, fake servers and
 # seconds of audio on the stack in main, so the test programs get 16 MB there (the plug-ins keep these on the heap)
 if(WIN32)
-    foreach(t NeuroTest NeurograndeTest HostCheck AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck
+    foreach(t NeuroTest NeurograndeTest HostCheck AnalysisCheck BrainCheck CoreCheck HealthCheck GainCheck GradCheck OfflineCheck SpatialCheck ArchCheck BrainBench
               StereoCheck FFTCheck GemmCheck EngineCheck WordsCheck ConvCheck RadioDspCheck RadioTest WeatherCheck WeatherTest)
         if(TARGET ${t})
             target_link_options(${t} PRIVATE /STACK:16777216)

@@ -44,7 +44,7 @@ int main()
         for (int mode = 0; mode < 3; ++mode)
         {
             auto e = std::make_unique<EchoState>(); e->init (3);
-            std::vector<float> s (EchoState::N, 0.0f); float in[EchoState::I] {}, mu[kZ], prev[kZ] {};
+            std::vector<float> s ((size_t) e->N, 0.0f); float in[EchoState::I] {}, mu[kZ], prev[kZ] {};
             std::mt19937 r (1); std::normal_distribution<float> nd; double err = 0; int ne = 0; bool fin = true;
             const long N = 240000;   // 40 minutes at 100 frames/s
             for (long n = 0; n < N; ++n)

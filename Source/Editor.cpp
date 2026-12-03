@@ -172,15 +172,19 @@ struct Editor::NetView : juce::Component
         const Snapshot& S = b.acquireUi();
         auto take = [&] (const Dense& d, Mat& m) { m.in = d.in; m.out = d.out; m.w = d.W.w; };
         take (S.vae.e1, mats[0]); take (S.vae.e2, mats[1]); take (S.vae.eh, mats[2]); take (S.vae.d1, mats[3]); take (S.vae.d2, mats[4]); take (S.vae.dout, mats[5]);
+        arch = S.arch; gruH = S.gru.gru.H; esnN = S.esn.N;
         b.releaseUi();
     }
     void paint (juce::Graphics& g) override
     {
         auto r = getLocalBounds().toFloat();
         auto curves = r.removeFromBottom (150);
-        // layers as columns of neurons (sampled), connections coloured by the weights' sign and size
-        const char* names[] = { "features 84", "128 · film", "64", "μ,σ 16", "z 16", "128 · film", "128", "out 164" };
-        const int sizes[] = { kFeat, 128, 64, 2 * kZ, kZ, 128, 128, kOut };
+        // layers as columns of neurons (sampled), connections coloured by the weights' sign and size; the widths are the
+        // brain's own (small / medium / large)
+        const int e1 = mats[0].out > 0 ? mats[0].out : 128, e2 = mats[1].out > 0 ? mats[1].out : 64, d1 = mats[3].out > 0 ? mats[3].out : 128, d2 = mats[4].out > 0 ? mats[4].out : 128;
+        const juce::String names[] = { "features " + juce::String (kFeat), juce::String (e1) + juce::String::fromUTF8 (" · film"), juce::String (e2), juce::String::fromUTF8 ("μ,σ ") + juce::String (kZ),
+                                       "z " + juce::String (kZ), juce::String (d1) + juce::String::fromUTF8 (" · film"), juce::String (d2), "out " + juce::String (kOut) };
+        const int sizes[] = { kFeat, e1, e2, 2 * kZ, kZ, d1, d2, kOut };
         const int cols = 8; const float cw = r.getWidth() / cols;
         auto ny = [&] (int col, int i, int shown) { return r.getY() + 26 + (r.getHeight() - 50) * (i + 0.5f) / shown; };
         auto shownN = [] (int n) { return std::min (n, 22); };
@@ -220,7 +224,13 @@ struct Editor::NetView : juce::Component
                 g.setColour (juce::Colours::white.withAlpha (0.25f + 0.75f * act)); g.fillRect (x - 2.0f, y - 2.0f, 4.0f, 4.0f);
             }
             g.setColour (C::muted); g.setFont (caps (9.5f));
-            g.drawText (juce::String::fromUTF8 (names[c]).toUpperCase(), juce::Rectangle<float> (cw, 16).withPosition (r.getX() + cw * c, r.getY() + 2), juce::Justification::centred);
+            g.drawText (names[c].toUpperCase(), juce::Rectangle<float> (cw, 16).withPosition (r.getX() + cw * c, r.getY() + 2), juce::Justification::centred);
+        }
+        {   // which brain this is
+            const auto P = archParams (arch);
+            g.setFont (mono (9.5f)); g.setColour (C::text2);
+            g.drawText (juce::String (archName (arch)) + " brain  /  " + juce::String ((juce::int64) P.total()) + " learned parameters  /  dream: gru " + juce::String (gruH)
+                        + ", reservoir " + juce::String (esnN), juce::Rectangle<float> (r.getWidth(), 14).withPosition (r.getX(), r.getBottom() - 32), juce::Justification::centred);
         }
         g.setFont (font (11)); g.setColour (C::muted);
         g.drawText ("encoder  q(z | x, notes)", juce::Rectangle<float> (cw * 3, 14).withPosition (r.getX(), r.getBottom() - 16), juce::Justification::centred);
@@ -282,7 +292,7 @@ struct Editor::NetView : juce::Component
         g.setColour (C::muted); g.setFont (caps (9.5f)); g.drawText ("TRAINING", curves.reduced (8, 4), juce::Justification::topLeft);
     }
     struct Mat { int in = 0, out = 0; std::vector<float> w; };
-    Mat mats[6]; Processor& proc;
+    Mat mats[6]; Processor& proc; Arch arch = Arch::Medium; int gruH = kGruH, esnN = 256;
 };
 
 // ---- memories (brain snapshots) -----------------------------------------------------------------------------------
@@ -631,6 +641,8 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         make<ParamBar> (pg, P ("lgact"), "learn only moving above");
         make<ChoiceRow> (pg, P ("lgtrans"), "transients");
         make<ParamToggle> (pg, P ("lgopen"), "learn gate open (trigger)");
+        brainSize = make<ui::BrainSizeView> (pg, proc);
+        brainSize->onSwitched = [this] { memories->refresh(); net->refresh(); };
         memories = make<MemoryList> (pg, proc);
         auto* rem = make<CutButton> (pg, "remember"); rem->onClick = [this] { proc.brain().remember (proc.notes.upToFirstOccurrenceOf ("\n", false, false).substring (0, 60).toStdString()); memories->refresh(); };
         auto* rec = make<CutButton> (pg, "recall"); rec->onClick = [this] { memories->recallSelected(); };
@@ -1097,6 +1109,8 @@ void Editor::resized()
         for (int k = 0; k < 2; ++k) place (v, i, a, 40, 2);
         place (v, i, a, 24, 6);
         { auto tg2 = a.removeFromTop (28); v[i++]->setBounds (tg2.removeFromLeft (220)); }
+        // the brain's size, at the foot of the column: its choice row level with the memories' buttons opposite (mirror)
+        v[i++]->setBounds (a.withTrimmedTop (std::max (8, a.getHeight() - 236)).withTrimmedBottom (6));
         panels[1][2] = right; panelTitle[1][2] = "memories";
         a = right.reduced (8, 0).withTrimmedTop (30);
         auto btns = a.removeFromBottom (34).withTrimmedBottom (6);
@@ -1543,6 +1557,8 @@ void Editor::timerCallback()
     repaintV (vBounds().removeFromBottom (22));
     if (memories->jumped > 0) { memories->jumped = std::max (0.0f, memories->jumped - 0.05f); repaint(); }
     if (page != 0) space->repaint();
+    // the brain changed size (here, or in another instance or process on the same folder): its own memories, its network
+    if (const auto ep = proc.brain().architectureEpoch(); ep != seenArchEpoch) { seenArchEpoch = ep; memories->refresh(); if (page == 1) net->refresh(); }
 }
 
 bool Editor::keyPressed (const juce::KeyPress& k)

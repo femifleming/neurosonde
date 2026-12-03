@@ -17,12 +17,65 @@ constexpr int kNoise = 32;                             // noise band envelope
 constexpr int kOut = kFeat + kHarm + kNoise;           // decoder output
 constexpr int kZ = 16;                                 // latent size
 constexpr int kCond = 32;                              // conditioning (patch notes)
-constexpr int kGruH = 96;
+constexpr int kGruH = 96;                              // the medium brain's dreamer (see Arch below for the others)
 constexpr int kSom = 16;                               // 16 x 16 constellation
 constexpr int kSpatial = 24;                           // stereo / spatial features (dsp/Stereo.h)
 constexpr int kRoom = 12;                              // room acoustics of the input (dsp/Room.h)
 // scalar slots inside the feature vector
 enum Scalar { kF0 = kMel + kChroma, kVoicing, kLoud, kCentroid, kSpread, kFlatness, kFlux, kRolloff };
+
+// ---- brain architectures -----------------------------------------------------------------------------------------
+/** Three sizes of the same brain. Only hidden widths change: the VAE's encoder / decoder layers, the dreaming GRU's
+    hidden state, the reservoir, the spatial / room networks' hidden layers. Everything the rest of the instrument
+    depends on stays fixed: the 84 features, 48 harmonics, 32 noise bands, the 32-dim notes, the 16-dim latent and
+    the 16 x 16 constellation. MEDIUM is exactly the network of 1.3 and earlier (same sizes, same initialisation, same
+    file), so every existing brain.nsb, memory and federated peer works unchanged. */
+enum class Arch : int { Small = 0, Medium = 1, Large = 2 };
+constexpr int kArchCount = 3;
+struct ArchSpec
+{
+    const char* name;
+    int enc1, enc2;     // encoder: features -> enc1 (FiLM) -> enc2 -> mu | logvar
+    int dec1, dec2;     // decoder: z -> dec1 (FiLM) -> dec2 -> features | harmonics | noise
+    int gruH;           // the dreaming GRU's hidden state
+    int esnN;           // reservoir neurons
+    int gaussH;         // the spatial and room networks' hidden layers
+};
+inline constexpr ArchSpec kArchSpecs[kArchCount] = {
+    { "small",   64,  32,  64,  64,  48, 128,  32 },
+    { "medium", 128,  64, 128, 128,  96, 256,  64 },   // = 1.3
+    { "large",  256, 128, 256, 256, 192, 512, 128 },
+};
+inline const ArchSpec& archSpec (Arch a) { return kArchSpecs[std::clamp ((int) a, 0, kArchCount - 1)]; }
+inline const char* archName (Arch a) { return archSpec (a).name; }
+inline Arch archFromName (const std::string& s, Arch fallback = Arch::Medium)
+{
+    for (int k = 0; k < kArchCount; ++k) if (s == kArchSpecs[k].name) return (Arch) k;
+    return fallback;
+}
+// the largest sizes: fixed stack buffers in the single-frame inference (audio thread: no allocation) are this big
+constexpr int kMaxHidden = 256, kMaxGruH = 192, kMaxEsnN = 512;
+static_assert (kArchSpecs[2].enc1 <= kMaxHidden && kArchSpecs[2].dec1 <= kMaxHidden && kArchSpecs[2].dec2 <= kMaxHidden
+               && kArchSpecs[2].gaussH <= kMaxHidden && kArchSpecs[2].gruH <= kMaxGruH && kArchSpecs[2].esnN <= kMaxEsnN, "max sizes");
+static_assert (kMaxGruH <= 256 && kMaxHidden <= 256, "GRU::step and FiLM::infer keep 3 x 256 / 2 x 256 on the stack");
+/** learned parameters of a size, by formula (tests/ArchCheck.cpp holds it to the networks' own counts): the VAE, the
+    GRU, the spatial and room networks (gradient descent), and the reservoir's readout (RLS). The reservoir's own
+    weights are fixed random numbers, not counted. */
+struct ArchParams { size_t vae, gru, spatial, room, readout; size_t total() const { return vae + gru + spatial + room + readout; } };
+inline ArchParams archParams (Arch a)
+{
+    const auto& A = archSpec (a);
+    auto dense = [] (size_t i, size_t o) { return i * o + o; };
+    ArchParams p {};
+    p.vae = dense (kFeat, A.enc1) + dense (kCond, 2 * A.enc1) + dense (A.enc1, A.enc2) + dense (A.enc2, 2 * kZ)
+          + dense (kZ, A.dec1) + dense (kCond, 2 * A.dec1) + dense (A.dec1, A.dec2) + dense (A.dec2, kOut);
+    const size_t I = kZ + kCond, H = (size_t) A.gruH;
+    p.gru = 3 * H * I + 3 * H * H + 6 * H + dense (H, 2 * kZ);
+    auto gauss = [&] (size_t D) { return dense (I, A.gaussH) + dense (A.gaussH, A.gaussH) + dense (A.gaussH, 2 * D); };
+    p.spatial = gauss (kSpatial); p.room = gauss (kRoom);
+    p.readout = (size_t) kZ * (A.esnN + 1);
+    return p;
+}
 
 /** A training example: standardised features, harmonic target distribution, standardised noise bands, voicing
     weight, and the conditioning vector (the patch notes active when it was heard). */
@@ -48,16 +101,20 @@ struct VAE
     float beta = 0.0f;            // KL weight (warmed up by the trainer)
     // per-batch scratch
     Vec mu, lv, eps, z, out; std::vector<bool> lvIn;
+    Arch arch = Arch::Medium;
 
-    void init (uint32_t seed)
+    /** the layers at the size's widths (medium: 84 -> 128 -> 64 -> 2 x 16 / 16 -> 128 -> 128 -> 164, as in 1.3; the
+        random draws come in the same order, so a medium brain from the same seed is the 1.3 one bit for bit) */
+    void init (uint32_t seed, Arch a = Arch::Medium)
     {
+        arch = a; const auto& A = archSpec (a);
         std::mt19937 rng (seed);
-        e1.init (kFeat, 128, Act::LeakyRelu, rng); fe.init (128, kCond, rng);
-        e2.init (128, 64, Act::LeakyRelu, rng);
-        eh.init (64, 2 * kZ, Act::Linear, rng, 0.5f);
-        d1.init (kZ, 128, Act::LeakyRelu, rng); fd.init (128, kCond, rng);
-        d2.init (128, 128, Act::LeakyRelu, rng);
-        dout.init (128, kOut, Act::Linear, rng);
+        e1.init (kFeat, A.enc1, Act::LeakyRelu, rng); fe.init (A.enc1, kCond, rng);
+        e2.init (A.enc1, A.enc2, Act::LeakyRelu, rng);
+        eh.init (A.enc2, 2 * kZ, Act::Linear, rng, 0.5f);
+        d1.init (kZ, A.dec1, Act::LeakyRelu, rng); fd.init (A.dec1, kCond, rng);
+        d2.init (A.dec1, A.dec2, Act::LeakyRelu, rng);
+        dout.init (A.dec2, kOut, Act::Linear, rng);
         ps = {};
         e1.reg (ps); fe.reg (ps); e2.reg (ps); eh.reg (ps); d1.reg (ps); fd.reg (ps); d2.reg (ps); dout.reg (ps);
     }
@@ -131,7 +188,7 @@ struct VAE
             }
         }
         // backward through the decoder
-        Vec dg2 ((size_t) B * 128), dg1 ((size_t) B * 128), dz ((size_t) B * kZ);
+        Vec dg2 ((size_t) B * d2.out), dg1 ((size_t) B * d1.out), dz ((size_t) B * kZ);
         dout.backward (dO.data(), dg2.data());
         d2.backward (dg2.data(), dg1.data());
         fd.backward (dg1.data());
@@ -149,7 +206,7 @@ struct VAE
                 dHd[(size_t) r * 2 * kZ + j] = dmu;
                 dHd[(size_t) r * 2 * kZ + kZ + j] = lvIn[k] ? dlv : 0.0f;
             }
-        Vec dh2 ((size_t) B * 64), dh1 ((size_t) B * 128);
+        Vec dh2 ((size_t) B * e2.out), dh1 ((size_t) B * e1.out);
         eh.backward (dHd.data(), dh2.data());
         e2.backward (dh2.data(), dh1.data());
         fe.backward (dh1.data());
@@ -162,14 +219,14 @@ struct VAE
     // ---- single-frame inference (audio/control thread) ----
     void encode (const float* x, const float* c, float* zMu, float* zLv = nullptr) const
     {
-        float h1[128], h2[64], hd[2 * kZ];
+        float h1[kMaxHidden], h2[kMaxHidden], hd[2 * kZ];
         e1.infer (x, h1); fe.infer (h1, c); e2.infer (h1, h2); eh.infer (h2, hd);
         for (int j = 0; j < kZ; ++j) { zMu[j] = hd[j]; if (zLv) zLv[j] = std::clamp (hd[kZ + j], -8.0f, 4.0f); }
     }
     /** out: kOut (features | harmonic logits | noise) */
     void decode (const float* zz, const float* c, float* outv) const
     {
-        float g1[128], g2[128];
+        float g1[kMaxHidden], g2[kMaxHidden];
         d1.infer (zz, g1); fd.infer (g1, c); d2.infer (g1, g2); dout.infer (g2, outv);
     }
 };
@@ -178,10 +235,11 @@ struct VAE
 struct LatentGRU
 {
     GRU gru; Dense head; ParamSet ps;
-    void init (uint32_t seed)
+    void init (uint32_t seed, Arch a = Arch::Medium)
     {
         std::mt19937 rng (seed);
-        gru.init (kZ + kCond, kGruH, rng); head.init (kGruH, 2 * kZ, Act::Linear, rng, 0.5f);
+        const int H = archSpec (a).gruH;
+        gru.init (kZ + kCond, H, rng); head.init (H, 2 * kZ, Act::Linear, rng, 0.5f);
         ps = {}; gru.reg (ps); head.reg (ps);
     }
     /** seqZ: [B][T+1][kZ] latents, cond: [B][kCond]. Returns mean NLL. */
@@ -196,8 +254,8 @@ struct LatentGRU
                 std::copy (seqZ[(size_t) r][(size_t) t].begin(), seqZ[(size_t) r][(size_t) t].end(), row);
                 std::copy (cond[(size_t) r].begin(), cond[(size_t) r].end(), row + kZ);
             }
-        gru.forward (x, Vec ((size_t) B * kGruH, 0.0f), B);
-        std::vector<Vec> dH ((size_t) T, Vec ((size_t) B * kGruH, 0.0f));
+        gru.forward (x, Vec ((size_t) B * gru.H, 0.0f), B);
+        std::vector<Vec> dH ((size_t) T, Vec ((size_t) B * gru.H, 0.0f));
         double nll = 0;
         const float k = 1.0f / (float) (B * T);
         for (int t = 0; t < T; ++t)
@@ -245,10 +303,11 @@ struct GaussNet
     static constexpr float kVarFloor = 1e-3f;   // in standardised units: σ ≥ 0.03
     float beta = 0.5f;                          // β-NLL (Seitzer et al. 2022); 0 = plain Gaussian NLL
     Dense h1, h2, out; ParamSet ps;
-    void init (uint32_t seed)
+    void init (uint32_t seed, Arch a = Arch::Medium)
     {
         std::mt19937 rng (seed);
-        h1.init (kZ + kCond, 64, Act::LeakyRelu, rng); h2.init (64, 64, Act::LeakyRelu, rng); out.init (64, 2 * D, Act::Linear, rng, 0.5f);
+        const int H = archSpec (a).gaussH;
+        h1.init (kZ + kCond, H, Act::LeakyRelu, rng); h2.init (H, H, Act::LeakyRelu, rng); out.init (H, 2 * D, Act::Linear, rng, 0.5f);
         ps = {}; h1.reg (ps); h2.reg (ps); out.reg (ps);
     }
     /** zs: [B x kZ], cs: [B x kCond], targets: [B x D] (standardised). Returns mean NLL per dim. */
@@ -260,8 +319,8 @@ struct GaussNet
             std::copy (zs.begin() + (long) r * kZ, zs.begin() + (long) (r + 1) * kZ, x.begin() + (long) r * (kZ + kCond));
             std::copy (cs.begin() + (long) r * kCond, cs.begin() + (long) (r + 1) * kCond, x.begin() + (long) r * (kZ + kCond) + kZ);
         }
-        const float* a1 = h1.forward (x.data(), B); Vec A1 (a1, a1 + (size_t) B * 64);
-        const float* a2 = h2.forward (A1.data(), B); Vec A2 (a2, a2 + (size_t) B * 64);
+        const float* a1 = h1.forward (x.data(), B); Vec A1 (a1, a1 + (size_t) B * h1.out);
+        const float* a2 = h2.forward (A1.data(), B); Vec A2 (a2, a2 + (size_t) B * h2.out);
         const float* o = out.forward (A2.data(), B);
         Vec dO ((size_t) B * 2 * D); double nll = 0; const float k = 1.0f / (float) (B * D);
         for (int r = 0; r < B; ++r)
@@ -277,13 +336,13 @@ struct GaussNet
                 dO[(size_t) r * 2 * D + j] = -w * e / var * k;
                 dO[(size_t) r * 2 * D + D + j] = w * 0.5f * (1.0f / var - e * e / (var * var)) * sig * k;
             }
-        Vec d2 ((size_t) B * 64), d1 ((size_t) B * 64);
+        Vec d2 ((size_t) B * h2.out), d1 ((size_t) B * h1.out);
         out.backward (dO.data(), d2.data()); h2.backward (d2.data(), d1.data()); h1.backward (d1.data(), nullptr);
         return nll / (B * D);
     }
     void infer (const float* z, const float* c, float* mean, float* logvar) const
     {
-        float x[kZ + kCond], a[64], b[64], o[2 * D];
+        float x[kZ + kCond], a[kMaxHidden], b[kMaxHidden], o[2 * D];
         std::copy (z, z + kZ, x); std::copy (c, c + kCond, x + kZ);
         h1.infer (x, a); h2.infer (a, b); out.infer (b, o);
         for (int j = 0; j < D; ++j)
@@ -300,15 +359,17 @@ using RoomNet = GaussNet<kRoom>;
 // ---- echo state network with recursive-least-squares readout (Jaeger 2001) ------------------------------------
 struct EchoState
 {
-    static constexpr int N = 256, I = kZ + kCond;
+    static constexpr int I = kZ + kCond, kMaxN = kMaxEsnN;
+    int N = 256;             // neurons: 128 small, 256 medium (1.3), 512 large (set by init)
     Vec Win, W;              // input and recurrent weights (fixed, random)
     Vec Wout;                // [kZ x (N+1)] learned
     Vec P;                   // RLS inverse correlation [(N+1) x (N+1)]
     float leak = 0.3f, lambda = 0.9995f;
     uint64_t updates = 0;
 
-    void init (uint32_t seed)
+    void init (uint32_t seed, int neurons = 256)
     {
+        N = std::clamp (neurons, 8, kMaxN);
         std::mt19937 rng (seed);
         std::uniform_real_distribution<float> u (-1.0f, 1.0f);
         Win.resize ((size_t) N * I); for (auto& w : Win) w = 0.5f * u (rng);
@@ -332,7 +393,7 @@ struct EchoState
     }
     void advance (float* s, const float* in) const
     {
-        float nx[N];
+        float nx[kMaxN];
         for (int i = 0; i < N; ++i)
         {
             float a = 0;
@@ -363,7 +424,7 @@ struct EchoState
     {
         const int M = N + 1;
         if (Pd.size() != (size_t) M * M) { Pd.assign ((size_t) M * M, 0.0); for (int i = 0; i < M; ++i) Pd[(size_t) i * M + i] = 100.0; }
-        double phi[N + 1]; for (int i = 0; i < N; ++i) phi[i] = s[i]; phi[N] = 1.0;
+        double phi[kMaxN + 1]; for (int i = 0; i < N; ++i) phi[i] = s[i]; phi[N] = 1.0;
         for (int i = 0; i < M; ++i) if (! std::isfinite (phi[i])) return false;
         std::vector<double>& Pphi = scratch; Pphi.assign ((size_t) M, 0.0);
         for (int i = 0; i < M; ++i) { double a = 0; const double* row = Pd.data() + (size_t) i * M; for (int j = 0; j < M; ++j) a += row[j] * phi[j]; Pphi[(size_t) i] = a; }
