@@ -1164,6 +1164,16 @@ int main (int argc, char** argv)
             }
             const double db = 10 * std::log10 (outE / std::max (1, blocks * 512) + 1e-20);
             levels << mode->choices[e] << " " << juce::String (db, 0) << "  ";
+            if (! (db > -50))   // (what the network and the synthesis were doing, for a quiet engine)
+            {
+                const auto t = P.instance().telemetry(); const auto& H = P.brain().stats.health;
+                std::cout << "         (" << mode->choices[e] << ": syn f0 " << t.synF0 << " loud " << t.synLoud << " voicing " << t.synVoicing << ", net f0 " << t.netF0
+                          << " from " << t.pitchFrom << ", lucid " << t.lucidMix << ", net steps " << (juce::int64) t.netSteps << ", in " << t.inLoud
+                          << "; health: valid " << (int) H.modelValid.load() << " recoveries " << (juce::int64) H.recoveries() << " rejected " << (juce::int64) H.rejectedFrames.load()
+                          << " audio " << (juce::int64) H.audioRecoveries.load() << " gru " << (juce::int64) H.gruResets.load() << " vae " << (juce::int64) H.vaeRestores.load()
+                          << "; out gain " << P.apvts.getRawParameterValue ("out")->load() << " match " << P.apvts.getRawParameterValue ("match")->load()
+                          << " autogain " << P.apvts.getRawParameterValue ("autogain")->load() << " pitchsrc " << P.apvts.getRawParameterValue ("pitchsrc")->load() << ")\n";
+            }
             if (! (db > -50)) quiet << " " << mode->choices[e] << " (" << juce::String (db, 1) << " dbfs)";
         }
         std::cout << "         " << levels << "\n";
