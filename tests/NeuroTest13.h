@@ -40,7 +40,7 @@ static void words13Test (const std::function<void (bool, const juce::String&)>& 
     };
     const juce::File data (NS_TEST_DATA_DIR);
     setReal ("notesinf", 0); setReal ("tlon", 0); setReal ("pmon", 0); setReal ("mdamt", 0); setReal ("wxon", 0); P->setNotes ("");
-    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ns_words13_test");
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ns_words13_test_" + juce::String (juce::Time::currentTimeMillis()) + "_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30)));   // (unique: two runs at once deleted each other's files)
     dir.deleteRecursively(); dir.createDirectory();
 
     // ---- text files: read whole, then what is appended
