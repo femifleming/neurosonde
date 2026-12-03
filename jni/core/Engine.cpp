@@ -556,6 +556,9 @@ void Engine::guard(float load)
             }
         }
         else xrunStrikes = 0;
+        // seconds spent overloaded at the lowest quality (dropouts or > 85% load): lets the priority apps go only
+        // when it really lasts
+        if (q <= 0.25f && settle.load() == 0 && (dx > 0 || cpuAvg > 0.85f)) ++prioHold; else prioHold = std::max(0, prioHold - 1);
     }
     quality.store(q);
     mst[MS_QUALITY].store(q);
@@ -570,13 +573,16 @@ void Engine::guard(float load)
         // sets its partner in focusMod2)
         const int fc = focusMod.load();
         const int focus = fc < 0 ? -1 : (fc & 0xff), focus2 = fc < 0 ? -1 : ((fc >> 8) & 0xff) - 1, focus3 = focusMod2.load();
-        // never neurosonde or obliqsound while another app could go instead (their priority, see quality())
-        for (int pass = 0; pass < 2 && worst < 0; ++pass)
+        // never neurosonde or obliqsound while another app could go instead (their priority, see quality()); and
+        // they go only after the overload has lasted 10 s at the lowest quality (a start-up burst never stops them)
+        const bool prioMayGo = prioHold >= 10;
+        for (int pass = 0; pass < (prioMayGo ? 2 : 1) && worst < 0; ++pass)
             for (int s = 1; s < kMaxModules; ++s)
                 if (mods[s] && on[s].load() && s != focus && s != focus2 && s != focus3 && (pass == 1 || (s != M_NEURO && s != M_OBLIQ)) && cost[s] > wc) { wc = cost[s]; worst = s; }
-        if (worst < 0 && focus > 0 && focus < kMaxModules && on[focus].load()) worst = focus;
+        if (worst < 0 && prioMayGo && focus > 0 && focus < kMaxModules && on[focus].load()) worst = focus;
         if (worst > 0)
         {
+            prioHold = 0;
             on[worst].store(false);
             mst[MS_GUARD_WHAT].store((float)(100 + worst));
             mst[MS_GUARD_SEQ].store(mst[MS_GUARD_SEQ].load() + 1);
@@ -782,6 +788,17 @@ struct SlState
     std::vector<float> fbuf;
     int cur = 0, frames = 480;
     int64_t lastUs = 0, sentUs = 0;
+    // (2026-12-03) the engine renders on its OWN thread, RING buffers ahead; the OpenSL callback only copies a
+    // finished buffer. Rendering inside the callback blocked the AudioTrack thread that also refills the fast
+    // mixer's 480-frame track buffer: any render near 10 ms (two busy apps, ~45% load) starved it — measured as
+    // ~2% of frames underrun at AudioFlinger with Neurosonde + ObliqSound, however many buffers were queued.
+    static constexpr int kRing = 6;
+    std::vector<short> ring[kRing];
+    int R = 2;
+    std::atomic<int64_t> wr { 0 }, rd { 0 };
+    std::atomic<bool> run { false };
+    sem_t sem;
+    std::thread th;
 };
 
 static int64_t nowUs() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -798,11 +815,38 @@ static void bqCallback(SLAndroidSimpleBufferQueueItf bq, void* ctx)
     const int64_t lag = (t - s->lastUs) - s->sentUs; // how far the clock is ahead of the audio we produced
     if (lag > bufUs * (s->nb + 1)) { e.mst[MS_XRUNS].store(e.mst[MS_XRUNS].load() + 1); s->lastUs = t; s->sentUs = 0; }
     s->sentUs += bufUs;
-    e.render(s->fbuf.data(), s->frames);
     short* o = s->buf[s->cur].data();
-    for (int i = 0; i < s->frames * 2; ++i) o[i] = (short)std::lrint(clampf(s->fbuf[i], -1.0f, 1.0f) * 32767.0f);
+    const int64_t w = s->wr.load(std::memory_order_acquire), rd = s->rd.load(std::memory_order_relaxed);
+    if (w > rd)
+    {
+        std::memcpy(o, s->ring[rd % s->R].data(), sizeof(short) * (size_t)s->frames * 2);
+        s->rd.store(rd + 1, std::memory_order_release);
+    }
+    else
+    {
+        // the renderer is late: silence this buffer (counted) rather than block the AudioTrack thread
+        std::memset(o, 0, sizeof(short) * (size_t)s->frames * 2);
+        if (s->run.load(std::memory_order_relaxed)) e.mst[MS_XRUNS].store(e.mst[MS_XRUNS].load() + 1);
+    }
+    sem_post(&s->sem);
     (*bq)->Enqueue(bq, o, (SLuint32)(s->frames * 2 * sizeof(short)));
     s->cur = (s->cur + 1) % s->nb;
+}
+
+// the render thread: keeps R buffers rendered ahead of the output
+static void renderLoop(SlState* s)
+{
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -19); // urgent audio, as the platform's own audio threads
+    Engine& e = Engine::get();
+    while (s->run.load())
+    {
+        const int64_t w = s->wr.load(std::memory_order_relaxed), rd = s->rd.load(std::memory_order_acquire);
+        if (w - rd >= s->R) { sem_wait(&s->sem); continue; }
+        e.render(s->fbuf.data(), s->frames);
+        short* o = s->ring[w % s->R].data();
+        for (int i = 0; i < s->frames * 2; ++i) o[i] = (short)std::lrint(clampf(s->fbuf[i], -1.0f, 1.0f) * 32767.0f);
+        s->wr.store(w + 1, std::memory_order_release);
+    }
 }
 
 bool Engine::start(int bufferFrames)
@@ -811,8 +855,14 @@ bool Engine::start(int bufferFrames)
     initModules();
     SlState* s = new SlState();
     s->frames = std::max(64, std::min(2048, bufferFrames));
-    s->nb = std::max(2, std::min(6, outBuffers));
+    // the "safety" setting (2..6) is now split: OpenSL holds 2 (its callback is instant), the rest are rendered
+    // ahead on the render thread (one buffer more latency than before: ~22 ms at 960 frames)
+    const int total = std::max(2, std::min(6, outBuffers));
+    s->nb = 2;
+    s->R = std::max(1, std::min(SlState::kRing, total - 2 + 1)); // (at least one rendered ahead)
     for (auto& b : s->buf) b.assign((size_t)s->frames * 2, 0);
+    for (auto& b : s->ring) b.assign((size_t)s->frames * 2, 0);
+    sem_init(&s->sem, 0, 0);
     s->fbuf.assign((size_t)s->frames * 2, 0.0f);
     if (slCreateEngine(&s->engineObj, 0, nullptr, 0, nullptr, nullptr) != SL_RESULT_SUCCESS) return false;
     (*s->engineObj)->Realize(s->engineObj, SL_BOOLEAN_FALSE);
@@ -838,7 +888,10 @@ bool Engine::start(int bufferFrames)
     (*s->playerObj)->GetInterface(s->playerObj, SL_IID_BUFFERQUEUE, &s->bq);
     (*s->bq)->RegisterCallback(s->bq, bqCallback, s);
     sl = s;
-    // prime every queued buffer (n queued = n-1 buffers of slack for CPU / scheduling spikes)
+    // the render thread fills its ring first, then the queue is primed from it
+    s->run.store(true);
+    s->th = std::thread([s] { renderLoop(s); });
+    for (int k = 0; k < 400 && s->wr.load() < s->R; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     for (int i = 0; i < s->nb; ++i) bqCallback(s->bq, s);
     (*s->play)->SetPlayState(s->play, SL_PLAYSTATE_PLAYING);
     LOGI("engine started, %d frames per buffer", s->frames);
@@ -850,6 +903,10 @@ void Engine::stop()
     SlState* s = (SlState*)sl;
     if (!s) return;
     (*s->play)->SetPlayState(s->play, SL_PLAYSTATE_STOPPED);
+    s->run.store(false);
+    sem_post(&s->sem);
+    if (s->th.joinable()) s->th.join();
+    sem_destroy(&s->sem);
     (*s->playerObj)->Destroy(s->playerObj);
     (*s->mixObj)->Destroy(s->mixObj);
     (*s->engineObj)->Destroy(s->engineObj);

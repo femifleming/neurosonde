@@ -122,6 +122,7 @@ public:
     std::atomic<int> focusMod { -1 };    // the app on screen (never stopped by the guard; may be a shareCode = two)
     std::atomic<int> focusMod2 { -1 };   // its partner when one screen plays two modules (kt1 · cassetter)
     std::atomic<int> settle { 0 };       // callbacks left in which the guard ignores start-up load
+    int prioHold = 0;                    // guard: seconds overloaded at the floor (neurosonde / obliqsound may go after 10)
 
     Clock clock;
     // tap history: last 30 s of the Tap bus (after tap gain), for grab/capture by modules and the UI

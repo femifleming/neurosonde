@@ -62,6 +62,9 @@ public final class TestHooks {
             Session.save();
             Log.i(T, "resetmaster guard=" + Native.getParam(Native.MASTER, Native.MP_GUARD));
         }
+        // audio setup for tests: --ei buffers 2..6 --ei bufframes 480..1920 (takes effect after a restart)
+        if (i.hasExtra("buffers")) { TafelApp.prefs.edit().putInt("buffers", i.getIntExtra("buffers", 4)).commit(); Log.i(T, "buffers=" + i.getIntExtra("buffers", 4)); }
+        if (i.hasExtra("bufframes")) { TafelApp.prefs.edit().putInt("buffer", i.getIntExtra("bufframes", 960)).commit(); Log.i(T, "buffer=" + i.getIntExtra("bufframes", 960)); }
         if (i.getBooleanExtra("save", false)) { Session.save(); Log.i(T, "saved"); }
         if (i.hasExtra("bootopen")) { TafelApp.prefs.edit().putBoolean("boot", i.getBooleanExtra("bootopen", true)).apply(); Log.i(T, "bootopen=" + i.getBooleanExtra("bootopen", true)); }
         // power "2,9" / route "3:2:1;3:15:0" (src:dst:gain, 15 = master) / note "1:60" (held) / notesoff

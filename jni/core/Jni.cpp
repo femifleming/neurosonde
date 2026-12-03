@@ -246,9 +246,11 @@ FN(void, setFollow)(JNIEnv*, jclass, jfloat v, jfloat onset)
     if (onset > Engine::get().followOnset.load()) Engine::get().followOnset.store(onset);
 }
 FN(void, gc)(JNIEnv*, jclass) { Engine::get().collectGarbage(); }
-FN(void, setFocus)(JNIEnv*, jclass, jint mod) { Engine::get().focusMod.store(mod); Engine::get().focusMod2.store(-1); }
+// a screen change: its first seconds (inflating views, the first frames, GC) are not overload: the guard settles
+static void screenSettle() { Engine& e = Engine::get(); if (e.settle.load() < 46 * 3) e.settle.store(46 * 3); }
+FN(void, setFocus)(JNIEnv*, jclass, jint mod) { Engine::get().focusMod.store(mod); Engine::get().focusMod2.store(-1); screenSettle(); }
 // one screen, two modules (kt1 · cassetter): the guard spares both
-FN(void, setFocus2)(JNIEnv*, jclass, jint a, jint b) { Engine::get().focusMod.store(a); Engine::get().focusMod2.store(b); }
+FN(void, setFocus2)(JNIEnv*, jclass, jint a, jint b) { Engine::get().focusMod.store(a); Engine::get().focusMod2.store(b); screenSettle(); }
 FN(void, clockReset)(JNIEnv*, jclass) { Engine::get().clock.beat = 0; }
 FN(void, clockRun)(JNIEnv*, jclass, jboolean run) { Engine::get().clock.running = run; }
 
