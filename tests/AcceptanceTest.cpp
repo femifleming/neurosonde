@@ -553,7 +553,7 @@ static std::map<juce::String, float> randomKnobs (Host& H, uint32_t seed, bool i
             if (networkParam (id) || timelineParam (id) || metaParam (id)) continue;
             if (! includeNonSound && (id == "learnmode" || id == "listen" || id == "epochs" || id.startsWith ("nr") || id == "sformat" || id == "sorder")) continue;
             float x = u (rng);
-            if (id.endsWith ("mode") && id.startsWith ("l")) x = (float) (rng() % 18) / 18.0f;                 // never the shortwave engine (network)
+            if (id.endsWith ("mode") && id.startsWith ("l")) x = (float) (rng() % 18) / (float) ((int) ns::Mode::Count - 1);   // one of the first 18 engines exactly, never the shortwave (network) — whatever the engine count (1.3 added engines after it)
             if (id == "learnmode") x = 0;   // (online: offline would freeze the shared brain for every other check)
             if (id == "sformat" || id == "sorder") continue;
             if (id.endsWith ("on") && id.startsWith ("l")) x = id == "l1on" ? 1.0f : (rng() % 2 ? 1.0f : 0.0f);

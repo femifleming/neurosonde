@@ -72,7 +72,7 @@ instrument rendered into space, placed by networks that learn the stereo image a
 - **patch notes**: hashed character n-grams (fastText-style, random projection) and the lexicon's 35 axes of meaning
   (see *the words*) → a 32-d vector that conditions the network and names the stars; the words also steer the
   sound's parameters directly. The journal is shared by every instance and the app.
-- **synthesis**: four layers, each one of 18 engines, all driven by what the network decodes every 10 ms (the
+- **synthesis**: four layers, each one of 34 engines (15 added in 1.3: see *the 1.3 engines*), all driven by what the network decodes every 10 ms (the
   spectral envelope, the harmonic distribution, the noise bands, pitch, loudness, brightness, noisiness, onsets and
   the latent itself). `character` is each engine's own extra dimension.
 
@@ -278,12 +278,110 @@ boost is built on a layer more than 30 dB under its target, an overshoot falls i
 over the target is brought down in that block. Tested: no burst over 9 dB above the input in any scenario, never more
 than 12 dB over the input for more than 300 ms, all 19 engine changes in a row.
 
+## the 1.3 engines
+
+Fifteen engines join the 19 (appended after *shortwave*, so every saved session, preset and song recalls the engine it
+had). The engine menu is grouped by family: spectral and additive, physical models, microsound and granular,
+stochastic / chaotic / modulation, and the live input transformed. Each follows what the network decodes every 10 ms;
+`character` is its own extra dimension. Measured in `EngineCheck` (level-matched within 0.5 dB of the harmonic engine,
+no silent runs, every combine mode with every other engine, CPU per engine at 48 kHz), plus each engine's own tests.
+
+**Microsound** (after Curtis Roads, *Microsound*, MIT Press 2001; page numbers are the book's):
+- **fof** — formant particles (pp. 163–168). Each hop 3–5 formants are read off the decoded spectral envelope (centre,
+  −6 dB bandwidth → decay, level); voiced, one FOF grain per formant every period of the decoded f0 (to 0.05 cents);
+  unvoiced, grains at random with a density from the noise band at each formant. `character`: FOF (0) → Vosim pulse
+  trains (0.45, pp. 165–166) → past 0.6 the particle rate falls from the pitch to 3 Hz and the tone becomes the
+  "rhythmic pops" of p. 168, each decoded onset kicking a pop.
+- **glissons** — clouds of glissandi (pp. 121–125). Grains start on the decoded spectrum ("cumulus") or on the
+  harmonics of f0 ("stratus"); onsets and noise give chirps under 10 ms (woodblock ~400 Hz, claves ~1.5 kHz), voiced
+  sound 25–100 ms "tweets" and over 200 ms cascades; flux and pitch movement deepen the sweeps, the pitch slope sets
+  their direction, the latent chooses converging on / diverging from f0 or the centroid. Density by Roads' fill-factor
+  rule (pp. 105–106). `character`: sweep depth and magnetisation; above 0.75 an endless Shepard glissando.
+- **trainlets** — clouds of band-limited impulse trains (pp. 129–137): N harmonics from a lowest L with chroma c
+  (harmonic L+n at c^n), all fitted each hop to the decoded harmonics; pulse rate = f0 (in tune, 0.7 cents),
+  40–100 ms trainlets, attacks 50 → 5 ms with onsets and flux, density 1–300/s with loudness. `character`: the Q and
+  mix of a constant-Q formant on the strongest decoded peak.
+- **grainlets** — a cloud of sine grains whose durations are counted in cycles of their own frequency (1–20) with an
+  attractor at f0 that lengthens the grains near it (pp. 125–129); a matrix of direct / inverse links between
+  duration, amplitude, position and depth (a send into a short dark echo) is set by the latent, and flux sets the
+  cloud's degree of order (p. 304). `character`: fill factor 0.3 (pointillist) to 4 (packed).
+- **wavesets** — Trevor Wishart's waveset distortions as a live processor (pp. 205–209): the input is cut as it
+  arrives into wavesets (zero crossing to the third) and replayed transformed: repeats (beat streams) from voicing and
+  steadiness, omission from noisiness, reversal / inversion / shuffling / transposition / squaring from the latent,
+  each waveset replaced by one cycle built from the decoded harmonics (the input's micro-rhythm, the network's
+  timbre), harmonic distortion, averaging, and "fireworks" at onsets. `character`: depth (0 ≈ the input, 5–20 ms
+  late; 1 fully transformed). With listening off it works on the last second it heard.
+
+**grains and pulsar, refined after the book** (same slots, same controls; saved sessions play them):
+- **grains** keeps its Hopfield recall and gains Roads' fill-factor rule (density = fill / grain length: a solid
+  cloud, fill ≥ 2, on sustained sound; pointillist, fill ≤ 0.5, on percussive sound below character 0.5),
+  asynchronous start times, grain lengths aware of the 40 ms identity threshold (longer on voiced steady sound,
+  shorter at onsets), an envelope chosen per grain (expodec at onsets, Gaussian voiced, Tukey unvoiced, sinc "frying"
+  on noisy sound above character 0.6, rexpodec while the loudness falls; all energy-matched), "statistical evolution"
+  through the recalled memory (p. 199), and from character 0.5 a constant-Q band-pass per grain on the decoded peaks
+  (GranQ, pp. 203–204). It no longer allocates memory on the audio thread (the 1.2 grains did, per grain).
+- **pulsar** now has three pulsaret generators sharing one fundamental, each on its own decoded formant with its own
+  wandering pan (pp. 147–149); pulsaret envelope and length from how peaked the spectrum is; overlapping pulsarets
+  (OPulWM) when voiced, cut ones (PulWM) when not (p. 142); and masking only where the decoded sound is rough
+  (noisy and unvoiced): stochastic at an emission probability of 0.9–0.8, burst masking with a b:r ratio from the
+  latent, channel masking above character 0.6 (pp. 149–151). Voiced sound is never masked, so it stays in tune: now
+  from 25 Hz to 3.5 kHz (the 1.2 pulsar was far off outside 55–880 Hz). No more denormals after silence.
+  Sound changes on purpose: percussive input is sparse at the default character; with no clear peaks the formants
+  sit around the centroid instead of at fixed 700 / 1500 Hz.
+
+**Physical models** (every filter in the loop linear-phase, so each bore and string is exactly harmonic):
+- **tract** — a Kelly-Lochbaum vocal tract, 44 sections glottis to lips, its area function fitted to the decoded
+  formants (F1–F4 from the envelope, Story's sensitivity functions, Newton steps against the tube's own formants);
+  a Rosenberg glottal pulse at f0 (0.2 cents), aspiration and frication from the noise bands. `character`: speaker
+  size, a 19.5 cm (0) to a 12.5 cm (1) tract.
+- **reed** — a clarinet: bore waveguide, reed reflection table, radiating bell (Smith; Cook). Breath from loudness and
+  voicing, onsets tongue, noisiness is breath. `character`: soft and dark to stiff and bright. In tune to 0.1 cents.
+- **flute** — an air-jet flute (Cook after Fletcher): jet delay, biased tanh at the labium, open-open bore. Breath =
+  loudness, noisiness = turbulence. `character`: soft and round to driven; above 0.55 a hard breath overblows to the
+  octave (by design: it fails a pitch check on purpose there).
+- **resonators** — 32 resonators on the decoded harmonic series (weighted by the decoded harmonics) and a tuned comb,
+  rung by noise shaped by the 32 decoded noise bands, struck at onsets. `character`: longer ring, the comb, then
+  partials stretched toward a bell. In tune to 5 cents up to character 0.6 (stretched, inharmonic above).
+- **bowed** (replaced in its own slot): two waveguides meeting at the bow, a hyperbolic friction curve solved exactly
+  each sample with stick / slip hysteresis (McIntyre, Schumacher & Woodhouse), an 8-mode violin body sliding toward
+  viola / cello for low notes, a player model (bow speed from loudness, force inside Schelleng's range, a bite at each
+  stroke). Pitch 2.0 cents worst (the 1.2 string: 4.9), always bounded (the 1.2 string reached 4.95 at 192 kHz).
+  Honest limits: a slow pitch servo (±70 cents at most, like a player's finger) keeps it in tune at high bow force,
+  and below about 110 Hz the string is in Helmholtz motion only 55–75 % of the time (rougher, still at f0).
+
+**Chaotic** (all ran 10 minutes at extreme settings with no escape and no reset):
+- **lorenz** — the Lorenz system at audio rate, its loops turning at the decoded pitch (each a little longer or
+  shorter than the last: a rough, living pitch); the latent shapes σ, β, ρ (all within the verified chaotic region).
+  `character`: the steady orbit toward the wings' irregular switching. Follows f0, not pitched.
+- **chua** — Chua's circuit with the real diode's saturation (it cannot run away). `character` walks the route to
+  chaos: periodic spiral (0), single scroll (~0.2), double scroll (0.35 up). Follows f0, drifts ±40 cents in chaos.
+- **rossler** — Rössler's spiral, phase-coherent chaos: in tune (1 cent) with the chaos in each turn's size, its two
+  outputs a quarter-cycle apart (wide). `character`: periodic orbit through period doubling into chaos.
+
+**Spectral and corpus**:
+- **psola** — pitch-synchronous overlap-add of what it heard (Moulines & Charpentier; Roads' pitch-synchronous
+  granular synthesis): the latent picks a remembered moment, its periods are pitch-marked a little each hop, and
+  two-period grains are laid at the decoded f0 (0.65 cents) keeping the source's formants (within 0.9–2.5 dB);
+  unvoiced, time-domain granular. `character`: scatter across the region. Limit: where the source has nothing near
+  the asked pitch, the grains are transposed and the formants move with them.
+- **dictionary** — 12 spectral atoms learned online by NMF (Lee & Seung) from the decoded envelopes; each hop the
+  decoded spectrum is split into their activations and each atom plays as its own voice (noise shaped by it, and
+  partials at f0 it weights), drifting slowly in space and detune. `character`: noise (0) to tonal (1). Learns in
+  under a second; a timbre heard before is explained at once when it comes back.
+- **reverse quell** — everything Quell would take out of the input, and only that: Quell's own analysis, ported from
+  its source and checked against it (with the network's influence off it plays exactly input − Quell(input): −115 to
+  −146 dB). The network decides what is taken: noisiness sets Quell's depth, flux its attack / release, the latent
+  draws Quell's depth curve with eight of Quell's bells, and a voiced decode lays a harmonic sieve over it so the
+  resonances on the decoded pitch are taken whole; the result wears the decoded envelope at the decoded loudness.
+  `character` is Quell's Detail. Latency: Quell's own (43 ms at 48 kHz). Not yet: the network does not learn from the
+  removed sound itself (it shapes it); that needs the removed sound as the network's input, like the radio.
+
 ## the words
 The notes are read by a lexicon of **5,217 words** (Source/words: generated from tools/words; every content word of the
 author's public dream journal and log, a broad story vocabulary, typo aliases), each a vector over **35 axes**: bright,
 warm, dense, motion, rough, wide, wet, dream, heavy, loud, fast, chaos, repeat, machine, organic, human, metal, glass,
 wood, stone, noise, air, fire, far, memory, tension, joy, sleep, glitch, pulse, drone, swirl, rise, spirit, side.
-Words also carry affinities for the 18 engines and for the combine, dream, mosaic, similarity, pitch and autopilot
+Words also carry affinities for the 33 engines (all but the shortwave receiver) and for the combine, dream, mosaic, similarity, pitch and autopilot
 choices. Endings are folded (plurals, -ing, -ed, about 200 irregular forms), "not / never / without / un- / -less"
 negate the next words, "very / so / extremely" strengthen and "slightly / barely" soften, numbers set the ring size,
 and a word the lexicon does not know still moves the sound a little (a vector from its letters).
@@ -502,7 +600,7 @@ sharing the same brain.
   non-realtime rendering, the editor opened and closed while audio runs, four instances at once on four threads,
   real-time factor, and a soak (`--soak seconds`: finiteness, memory growth, cpu creep). Since 1.1 every one of these
   must keep the output at or under 0 dBFS (79 checks over the four plug-ins, all pass).
-- `EngineCheck` (1.1): all 18 engines alone, at 4 pitches × tonal / noisy × character 0 / 0.5 / 1 — finite, bounded,
+- `EngineCheck` (1.1; 1.3: 34 engines): every engine alone, at 4 pitches × tonal / noisy × character 0 / 0.5 / 1 — finite, bounded,
   audible, level-matched to within about 1 dB of the decoded loudness, under 3 % of real time each; the pitched
   engines' pitch by autocorrelation (110 to 880 Hz, worst 4.4 cents); the limiter (input up to +24 dBFS never leaves
   above the ceiling, bit-transparent below it, latency exact, 64 channels at 96 kHz).

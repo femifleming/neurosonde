@@ -143,9 +143,15 @@ inline Url resolve (const Url& base, const std::string& location)
 using CancelFn = std::function<bool()>;
 
 /** Connects with a deadline, in slices so a cancel is noticed. (DNS lookups cannot be interrupted.) */
+} // namespace ns::radio::net
+namespace ns { bool tcpRefusedFast (const char* host, int port, int timeoutMs); }   // Source/SysInfo.cpp (Windows only)
+namespace ns::radio::net
+{
 inline bool connectSocket (juce::StreamingSocket& s, const Url& u, int timeoutMs, const CancelFn& cancel)
 {
     if (cancel && cancel()) return false;
+    // (1.3) Windows: a refused connection is known at once instead of after the whole timeout (see tcpRefusedFast)
+    if (ns::tcpRefusedFast (u.host.c_str(), u.port, std::max (200, timeoutMs))) return false;
     return s.connect (u.host, u.port, std::max (200, timeoutMs));
 }
 

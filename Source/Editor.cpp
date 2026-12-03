@@ -32,8 +32,23 @@ struct EngineSelect : juce::Component, private juce::AudioProcessorParameter::Li
     }
     void mouseDown (const juce::MouseEvent&) override
     {
+        // (1.3: 34 engines, grouped by family; the item ids are still the engine indices + 1)
         juce::PopupMenu menu;
-        for (int m = 0; m < (int) Mode::Count; ++m) menu.addItem (m + 1, juce::String (modeName (m)) + juce::String::fromUTF8 ("   ·   ") + juce::String::fromUTF8 (modeLineage (m)));
+        const int cur = (int) std::lround (param.getValue() * ((int) Mode::Count - 1));
+        struct Family { const char* name; std::initializer_list<Mode> modes; };
+        static const Family fams[] = {
+            { "spectral and additive", { Mode::Harmonic, Mode::Phantom, Mode::Partials, Mode::Table, Mode::Scanned, Mode::Dictionary, Mode::EarTones } },
+            { "physical models", { Mode::Strings, Mode::Voice, Mode::Tract, Mode::Modal, Mode::Membrane, Mode::Bowed, Mode::Reed, Mode::Flute, Mode::Resonators } },
+            { "microsound and granular", { Mode::Grains, Mode::Mosaic, Mode::Tape, Mode::Psola, Mode::Pulsar, Mode::Fof, Mode::Glissons, Mode::Trainlets,
+                                           Mode::Grainlets, Mode::Swarm } },
+            { "stochastic, chaotic, modulation", { Mode::Gendy, Mode::Lorenz, Mode::Chua, Mode::Rossler, Mode::FM } },
+            { "the live input, transformed", { Mode::Wavesets, Mode::ReverseQuell, Mode::Shortwave } } };
+        for (auto& f : fams)
+        {
+            menu.addSectionHeader (f.name);
+            for (Mode md : f.modes)
+            { const int m = (int) md; menu.addItem (m + 1, juce::String (modeName (m)) + juce::String::fromUTF8 ("   ·   ") + juce::String::fromUTF8 (modeLineage (m)), true, m == cur); }
+        }
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this] (int r)
         {
             if (r <= 0) return;

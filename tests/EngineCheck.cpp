@@ -90,7 +90,10 @@ int main()
     }
 
     std::printf ("pitch (autocorrelation, tonal, character 0.3):\n");
-    for (int m : { (int) Mode::Harmonic, (int) Mode::Table, (int) Mode::Voice, (int) Mode::FM, (int) Mode::Bowed, (int) Mode::Scanned, (int) Mode::Pulsar })
+    // (1.3: the new pitched engines join: tract, reed, flute, resonators, rossler, psola, fof, trainlets)
+    for (int m : { (int) Mode::Harmonic, (int) Mode::Table, (int) Mode::Voice, (int) Mode::FM, (int) Mode::Bowed, (int) Mode::Scanned, (int) Mode::Pulsar,
+                   (int) Mode::Tract, (int) Mode::Reed, (int) Mode::Flute, (int) Mode::Resonators, (int) Mode::Rossler, (int) Mode::Psola, (int) Mode::Fof,
+                   (int) Mode::Trainlets })
     {
         float worst = 0;
         for (float f0 : { 110.0f, 220.0f, 440.0f, 880.0f })
@@ -549,7 +552,7 @@ int main()
             for (size_t i = 0; i < N; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * M_PI * i / N), p = 2 * M_PI * hz * i / sr; re += x[i] * w * std::cos (p); im += x[i] * w * std::sin (p); }
             return std::sqrt (re * re + im * im);
         };
-        for (int m : { (int) Mode::Membrane, (int) Mode::Bowed })
+        for (int m : { (int) Mode::Membrane, (int) Mode::Bowed, (int) Mode::Tract, (int) Mode::Reed })   // (1.3: + tract, reed)
         {
             float worst = 0, worstRel = 0; int runs = 0, bad = 0; char where[160] = "";
             for (float f0 : { 110.0f, 220.0f, 440.0f, 880.0f })

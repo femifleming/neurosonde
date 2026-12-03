@@ -17,7 +17,7 @@ ROOT = os.path.dirname (os.path.dirname (HERE))
 OUT = os.path.join (ROOT, "Source", "words", "LexiconData.h")
 
 AXES = "bright warm dense motion rough wide wet dream heavy loud fast chaos repeat machine organic human metal glass wood stone noise air fire far memory tension joy sleep glitch pulse drone swirl rise spirit side".split()
-ENGINES = "harmonic phantom partials grains mosaic eartones strings voice gendy table tape modal membrane fm bowed scanned pulsar swarm".split()
+ENGINES = "harmonic phantom partials grains mosaic eartones strings voice gendy table tape modal membrane fm bowed scanned pulsar swarm tract reed flute resonators lorenz chua rossler psola dictionary fof glissons trainlets grainlets wavesets reversequell".split()   # (the order of words/Lexicon.h engineTag)
 OPTS = "stack morph merge imprint hand network stars lfo gru reservoir both point ring path latent timbre chroma loudness input netpitch autopilot".split()
 TAGS = set (AXES + ENGINES + OPTS)
 TAG_RE = re.compile (r"^([a-z]+)([+-](?:\d*\.\d+|\d+))$")

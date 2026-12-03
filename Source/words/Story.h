@@ -180,7 +180,23 @@ struct Rows
             "drone+.22 wood+.18 warm+.08 joy-.12",                              // bowed
             "swirl+.18 motion+.12 wet+.08 organic+.08 stone+.05",               // scanned
             "pulse+.3 fast+.1 noise+.08",                                       // pulsar
-            "organic+.2 chaos+.18 dense+.18 motion+.08 air+.08" };              // swarm
+            "organic+.2 chaos+.18 dense+.18 motion+.08 air+.08",                // swarm
+            // 1.3 (kept under the 1.1 engines' strongest evocations, so the words' old choices stand)
+            "human+.3 organic+.12 air+.05 machine-.08",                         // tract
+            "wood+.22 warm+.1 air+.1 human+.05",                                // reed
+            "air+.3 wood+.1 bright+.06 spirit+.06 heavy-.08",                   // flute
+            "metal+.18 glass+.12 noise+.1 spirit+.1 wet+.05",                   // resonators
+            "chaos+.22 swirl+.18 motion+.1 machine+.05",                        // lorenz
+            "chaos+.2 machine+.18 noise+.08 glitch+.06",                        // chua
+            "swirl+.25 chaos+.12 drone+.08 wide+.05",                           // rossler
+            "human+.15 memory+.2 repeat+.08",                                   // psola
+            "memory+.15 dense+.12 far+.1 dream+.08",                            // dictionary
+            "human+.18 pulse+.12 glass+.06 spirit+.08",                         // fof
+            "rise+.2 motion+.15 air+.1 fast+.08",                               // glissons
+            "pulse+.18 metal+.12 bright+.08 glass+.06",                         // trainlets
+            "dense+.15 wet+.1 air+.1 chaos+.06 swirl+.06",                      // grainlets
+            "glitch+.25 machine+.12 rough+.12 repeat+.06",                      // wavesets
+            "glass+.15 metal+.12 tension+.1 noise+.06 far+.05" };               // reverse quell
         for (int e = 0; e < kEngines; ++e) parse (engine[(size_t) e], E[e]);
         static const char* O[kOpts] = {
             "dense+.1 machine+.1 repeat+.05",                 // stack
@@ -217,7 +233,7 @@ inline const char* optionName (int t, int o)
     static const char* combine[] = { "stack", "morph", "merge", "imprint" }, *src[] = { "hand", "network", "stars", "lfo" }, *dream[] = { "gru", "reservoir", "both" },
                       *play[] = { "point", "ring", "path" }, *space[] = { "latent", "timbre", "chroma", "loudness" }, *pitch[] = { "input", "network" }, *onoff[] = { "off", "on" };
     if (o < 0) return "";
-    if (t >= TLayerMode && t < TLayerMode + 4) return engineName (o);
+    if (t >= TLayerMode && t < TLayerMode + 4) return o == 18 ? "shortwave" : engineName (modeEngine (o));
     if ((t >= TLayerOn && t < TLayerOn + 4) || t == TRoute) return o < 2 ? onoff[o] : "?";
     if (t == TCombine && o < 4) return combine[o];
     if (t == TMorphSrc && o < 4) return src[o];
@@ -613,7 +629,7 @@ inline void evaluate (const Compiled& c, double position, float window, float in
         else if (t >= TLayerMode && t < TLayerMode + 4)
         {
             const int k = t - TLayerMode;
-            if (speaking && layerOn[k] && layerEng[k] >= 0 && layerEng[k] < std::max (1, info.nChoices)) { ch.pick = layerEng[k]; ch.conf = layerConf[k]; }
+            if (speaking && layerOn[k] && layerEng[k] >= 0 && engineMode (layerEng[k]) < std::max (1, info.nChoices)) { ch.pick = engineMode (layerEng[k]); ch.conf = layerConf[k]; }
         }
         else if (t >= TLayerLevel && t < TLayerLevel + 4)
         {
@@ -712,7 +728,7 @@ inline std::vector<Push> topPushes (const Compiled& c, double position, float wi
             u.choice = ch[p];
             if (t >= TLayerOn && t < TLayerOn + 4) { row.fill (0); }
             auto optRow = [&] (int base) { if (ch[p] >= 0) row = R.option[(size_t) (base + ch[p])]; };
-            if (t >= TLayerMode && t < TLayerMode + 4 && ch[p] >= 0 && ch[p] < kEngines) { row = R.engine[(size_t) ch[p]]; row[(size_t) (kEngBase + ch[p])] += 1; }
+            if (t >= TLayerMode && t < TLayerMode + 4 && ch[p] >= 0 && modeEngine (ch[p]) >= 0) { const int e = modeEngine (ch[p]); row = R.engine[(size_t) e]; row[(size_t) (kEngBase + e)] += 1; }
             else if (t == TCombine) optRow (OStack); else if (t == TMorphSrc) optRow (OHand); else if (t == TDream) optRow (OGru);
             else if (t == TPlayback) optRow (OPoint); else if (t == TSpace) optRow (OLatent); else if (t == TPitchSrc) optRow (OInput);
             else if (t == TRoute) { row = R.option[OAutopilot]; sign = ch[p] == 1 ? 1.0f : -1.0f; }

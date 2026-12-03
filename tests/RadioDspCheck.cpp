@@ -11,6 +11,13 @@
 #include <string>
 #include <vector>
 
+// (1.3) portable random draws from the raw generator (std::mt19937's output is the same everywhere; the standard
+// distributions are not: MSVC's draw different numbers, so Windows tested different signals)
+struct PUniform { double a = 0, b = 1; PUniform (double lo = 0, double hi = 1) : a (lo), b (hi) {}
+                  template <class G> double operator() (G& g) const { return a + (b - a) * ((double) (g() >> 5) * 67108864.0 + (double) (g() >> 6)) / 9007199254740992.0; } };
+struct PGauss { template <class G> float operator() (G& g) const
+                { const double u1 = std::max (1e-300, PUniform() (g)), u2 = PUniform() (g); return (float) (std::sqrt (-2.0 * std::log (u1)) * std::cos (6.283185307179586 * u2)); } };
+
 using namespace ns::radio;
 using namespace ns::radio::dsp;
 static int fails = 0;
@@ -62,8 +69,8 @@ static Receiver make (const Settings& s)
 
 int main()
 {
-    std::mt19937 rng (7);
-    std::normal_distribution<float> gauss;
+    std::mt19937 rng (std::getenv ("NS_SEED") ? (unsigned) std::atoi (std::getenv ("NS_SEED")) : 7u);   // (NS_SEED: other signal realisations)
+    PGauss gauss;
     const size_t N = (size_t) (FS * 3);
     const size_t settle = (size_t) (FS * 1);
 
@@ -281,7 +288,7 @@ int main()
                     prodPos += 512; fifo.push (chunk.data(), 512);
                     // network jitter: each chunk is late by 0-150 ms against the server's clock, in order
                     tIdeal += 512 / server;
-                    tProd = std::max (tProd, tIdeal + 0.15 * std::uniform_real_distribution<double> (0, 1) (rng));
+                    tProd = std::max (tProd, tIdeal + 0.15 * PUniform() (rng));
                 }
                 const double fill = fifo.size() + rs.buffered();
                 if (! started) { if (fill >= 0.3 * nominalServer) started = true; }
@@ -371,12 +378,12 @@ int main()
     const int nCells = 12000;
     std::vector<float> band ((size_t) nCells, -120.0f);
     {
-        std::uniform_real_distribution<float> u (0, 1);
-        for (auto& v : band) v += 2.0f * u (rng);
+        PUniform u (0, 1);
+        for (auto& v : band) v += 2.0f * (float) u (rng);
         for (int st = 0; st < 320; ++st)
         {
             const int c = (int) (u (rng) * nCells), wdt = 1 + (int) (u (rng) * 30);
-            const float amp = 15 + 40 * u (rng);
+            const float amp = 15 + 40 * (float) u (rng);
             for (int k = -3 * wdt; k <= 3 * wdt; ++k)
                 if (c + k >= 0 && c + k < nCells)
                 {
@@ -396,7 +403,7 @@ int main()
         const int K = 120; const double sr = 48000;
         std::vector<double> amp (K), ph (K);
         float mx = -200; for (int k = 0; k < K; ++k) mx = std::max (mx, band[(size_t) (lsb ? D - 1 - k : D + k)]);
-        for (int k = 0; k < K; ++k) { amp[(size_t) k] = 0.05 * std::pow (10.0, (band[(size_t) (lsb ? D - 1 - k : D + k)] - mx) / 20.0); ph[(size_t) k] = std::uniform_real_distribution<double> (0, kTwoPi) (rng); }
+        for (int k = 0; k < K; ++k) { amp[(size_t) k] = 0.05 * std::pow (10.0, (band[(size_t) (lsb ? D - 1 - k : D + k)] - mx) / 20.0); ph[(size_t) k] = kTwoPi * (double) rng() / 4294967296.0; }   // (1.3: the raw generator, the same on every platform — MSVC's uniform_real_distribution draws different numbers, so Windows tested another signal)
         out.assign ((size_t) (seconds * sr), 0.0f);
         for (int k = 0; k < K; ++k)
         {
@@ -529,11 +536,11 @@ int main()
         for (double f0 : { 7025.0, 7080.0 })            // SSB voices: 40 random lines in 300-2700 Hz
         {
             Station s; s.kHz = f0; s.am = false; s.sideSign = f0 < 7050 ? +1 : -1;
-            for (int k = 0; k < 40; ++k) s.tones.push_back ({ 300 + 2400 * std::uniform_real_distribution<double> (0, 1) (r2), 0.02 + 0.03 * std::uniform_real_distribution<double> (0, 1) (r2) });
+            for (int k = 0; k < 40; ++k) s.tones.push_back ({ 300 + 2400 * PUniform() (r2), 0.02 + 0.03 * PUniform() (r2) });
             st.push_back (s);
         }
         // the IQ a receiver tuned to dialKHz gets, samples [i0, i0 + n) at 12 kS/s (only what is within +-6 kHz)
-        std::normal_distribution<float> g2;
+        PGauss g2;
         auto slice = [&] (double dialKHz, size_t i0, int n, cf* out)
         {
             for (int i = 0; i < n; ++i) out[i] = 0.0005f * cf (g2 (r2), g2 (r2));

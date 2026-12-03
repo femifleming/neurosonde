@@ -32,13 +32,13 @@
 =transparent glass+.5 bright+.3 dense-.5 air+.2 | partials+.3
 
 # ---- weather & elements
-=rain wet+.9 dense+.4 noise+.3 motion+.3 pulse+.2 bright-.2 warm-.2 | grains+.7 | reservoir+.2
-=storm wet+.6 loud+.7 chaos+.7 tension+.5 dense+.5 rough+.4 air+.4 motion+.5 | gendy+.4 grains+.3 | reservoir+.2
+=rain wet+.9 dense+.4 noise+.3 motion+.3 pulse+.2 bright-.2 warm-.2 | grains+.7 grainlets+.3 | reservoir+.2
+=storm wet+.6 loud+.7 chaos+.7 tension+.5 dense+.5 rough+.4 air+.4 motion+.5 | gendy+.4 grains+.3 lorenz+.3 chua+.2 | reservoir+.2
 =thunder loud+.9 heavy+.8 pulse+.3 tension+.4 far+.3 rough+.4 | membrane+.6 gendy+.2 | loudness+.4
 =lightning bright+.9 fast+.7 glitch+.4 loud+.5 tension+.4 noise+.4 | gendy+.3 pulsar+.3
 =fog wet+.5 dream+.7 bright-.4 dense+.3 wide+.5 far+.3 rough-.3 motion-.3 | phantom+.5 grains+.2 | merge+.3
 =cloud air+.5 wide+.5 dense+.3 dream+.5 rise+.4 rough-.4 drone+.2 | phantom+.3 grains+.2 | merge+.2 stars+.1
-=wind air+1 motion+.6 wide+.3 noise+.3 swirl+.3 warm-.2 | grains+.3 gendy+.2 scanned+.2 | lfo+.2
+=wind air+1 motion+.6 wide+.3 noise+.3 swirl+.3 warm-.2 | grains+.3 gendy+.2 scanned+.2 flute+.3 | lfo+.2
 =snow warm-.8 bright+.6 loud-.5 dense+.3 rough-.3 motion-.3 sleep+.2 | grains+.4 partials+.2
 =ice warm-1 glass+.7 bright+.4 motion-.4 rough-.2 | partials+.5 modal+.3
 =cold warm-.9 bright+.2 dense-.2 tension+.1 | partials+.2
@@ -76,7 +76,7 @@
 =steel metal+1 heavy+.4 machine+.3 rough+.2 warm-.3 bright+.2 | modal+.5 fm+.3 | timbre+.3
 =copper metal+.8 warm+.5 bright+.2 machine+.2 | modal+.4 fm+.3 | timbre+.2
 =rust metal+.6 rough+.8 memory+.4 warm+.3 glitch+.2 | tape+.2 modal+.2 gendy+.2 | timbre+.2
-=glass glass+1 bright+.6 dense-.3 warm-.3 spirit+.15 | partials+.6 modal+.4 | timbre+.3
+=glass glass+1 bright+.6 dense-.3 warm-.3 spirit+.15 | partials+.6 modal+.4 resonators+.2 trainlets+.2 | timbre+.3
 =crystal glass+1 bright+.8 spirit+.3 rough-.4 dense-.2 | partials+.7 modal+.4 eartones+.2 | timbre+.2 chroma+.2
 =shatter glass+.8 glitch+.7 loud+.5 chaos+.6 bright+.5 fast+.4 | partials+.4 gendy+.3 tape+.2
 =wood wood+1 warm+.6 organic+.3 bright-.2 | strings+.4 membrane+.3 bowed+.3 modal+.2 | timbre+.3
@@ -84,7 +84,7 @@
 =concrete stone+1 heavy+.5 machine+.2 warm-.3 wide+.2 bright-.2 | modal+.2 | timbre+.2
 =brick stone+.8 warm+.3 heavy+.4 repeat+.2 memory+.2 | membrane+.2 | timbre+.2
 =sand stone+.3 rough+.6 dense+.5 wet-.7 warm+.4 motion+.2 | grains+.8 | timbre+.1
-=dust rough+.7 dense+.3 wet-.6 memory+.4 bright-.2 noise+.3 air+.2 | grains+.5 tape+.4 gendy+.2
+=dust rough+.7 dense+.3 wet-.6 memory+.4 bright-.2 noise+.3 air+.2 | grains+.5 tape+.4 gendy+.2 wavesets+.3 grainlets+.2 
 =dirt rough+.6 organic+.4 stone+.3 heavy+.3 bright-.3 | grains+.4 membrane+.2
 =salt rough+.4 bright+.3 wet-.3 dense+.2 glass+.2 | grains+.4
 =plastic machine+.5 rough-.2 warm-.2 bright+.2 human-.1 | table+.3 fm+.2
@@ -178,7 +178,7 @@
 =foot human+.3 organic+.4 rise-.4 pulse+.4 motion+.3 | membrane+.3 | path+.2
 =heart organic+.8 pulse+.8 warm+.5 human+.5 joy+.2 | membrane+.5 pulsar+.3 | lfo+.3
 =blood organic+.9 wet+.6 warm+.5 tension+.6 fire+.2 pulse+.3 | membrane+.2
-=breath air+.9 organic+.6 human+.5 pulse+.3 rough-.2 sleep+.2 | voice+.4 grains+.2 | lfo+.5
+=breath air+.9 organic+.6 human+.5 pulse+.3 rough-.2 sleep+.2 | voice+.4 grains+.2 flute+.3 tract+.3 | lfo+.5
 =skin organic+.8 human+.4 warm+.3 rough+.2 | membrane+.6 | imprint+.4
 =bone organic+.4 stone+.4 heavy+.3 memory+.3 wood+.2 | modal+.3 membrane+.3
 =mouth human+.8 organic+.5 wet+.3 | voice+.8 | imprint+.2
@@ -203,8 +203,8 @@
 =communicate human+.8 far+.2 | voice+.5 fm+.2 | network+.2
 
 # ---- animals & plants
-=bird air+.7 rise+.5 bright+.4 organic+.6 fast+.3 chaos+.2 | swarm+.4 partials+.2 eartones+.2 | stars+.1
-=insect organic+.7 dense+.6 chaos+.6 noise+.3 fast+.4 | swarm+1 grains+.3
+=bird air+.7 rise+.5 bright+.4 organic+.6 fast+.3 chaos+.2 | swarm+.4 partials+.2 eartones+.2 glissons+.35 | stars+.1
+=insect organic+.7 dense+.6 chaos+.6 noise+.3 fast+.4 | swarm+1 grains+.3 trainlets+.2 glissons+.2 
 =animal organic+.9 human-.2 chaos+.2 motion+.3 | swarm+.4 voice+.2
 =fish wet+.8 organic+.6 motion+.4 swirl+.3 | grains+.3 scanned+.2 swarm+.2
 =frog wet+.6 organic+.7 pulse+.5 repeat+.3 | swarm+.4 membrane+.2
@@ -228,12 +228,12 @@
 =silence loud-1 dense-1 motion-.6 spirit+.3 wide+.4 | phantom+.3 | point+.3
 =whisper loud-.7 human+.7 air+.7 noise+.4 rough+.2 far-.4 | voice+.6 grains+.3
 =scream loud+1 human+.7 tension+.8 rough+.6 bright+.4 noise+.4 chaos+.3 | voice+.6 gendy+.4 eartones+.2 | loudness+.3
-=voice human+1 organic+.4 warm+.3 | voice+1 | input+.3 imprint+.2
+=voice human+1 organic+.4 warm+.3 | voice+1 tract+.5 fof+.4 psola+.3 | input+.3 imprint+.2
 =sing human+.9 joy+.4 warm+.3 drone+.3 spirit+.2 | voice+.9 harmonic+.3 | chroma+.4
 =speech human+.9 rough+.2 pulse+.2 | voice+.8 mosaic+.2 | imprint+.3
 =talk human+.9 pulse+.2 | voice+.8 | imprint+.2
 =echo wide+.7 repeat+.7 far+.6 dream+.3 stone+.3 | phantom+.4 mosaic+.3 tape+.2 | ring+.3 reservoir+.2
-=resonance drone+.6 wide+.4 glass+.3 metal+.3 spirit+.2 | modal+.7 strings+.3 bowed+.2 | chroma+.2
+=resonance drone+.6 wide+.4 glass+.3 metal+.3 spirit+.2 | modal+.7 strings+.3 bowed+.2 resonators+.6 | chroma+.2
 =reverb wide+.8 far+.4 drone+.4 wet+.3 spirit+.2 | phantom+.4 | reservoir+.2
 =bell metal+.8 glass+.3 bright+.5 spirit+.5 drone+.4 | modal+1 fm+.4 partials+.3 | chroma+.3
 =drum pulse+1 organic+.4 loud+.6 heavy+.4 wood+.3 human+.2 | membrane+1 pulsar+.2 | loudness+.4 lfo+.2
@@ -253,8 +253,8 @@
 =tone drone+.4 rough-.3 glass+.2 human+.1 | harmonic+.5 eartones+.5 partials+.2 | chroma+.6
 =harmony joy+.4 warm+.4 rough-.4 drone+.3 chaos-.3 | harmonic+.6 strings+.3 voice+.2 | chroma+.8
 =noise noise+1 rough+.6 chaos+.5 dense+.4 loud+.3 | gendy+.8 grains+.3 | timbre+.2
-=static noise+.9 rough+.5 machine+.4 chaos+.4 motion-.3 drone+.3 | gendy+.7 tape+.3 fm+.2 | timbre+.2
-=crackle noise+.7 rough+.8 fire+.3 glitch+.5 memory+.3 | tape+.6 grains+.4 gendy+.3
+=static noise+.9 rough+.5 machine+.4 chaos+.4 motion-.3 drone+.3 | gendy+.7 tape+.3 fm+.2 chua+.3 | timbre+.2
+=crackle noise+.7 rough+.8 fire+.3 glitch+.5 memory+.3 | tape+.6 grains+.4 gendy+.3 wavesets+.5 
 =hum drone+.8 machine+.4 heavy+.3 noise+.3 loud-.2 | harmonic+.4 fm+.3 eartones+.3
 =ring metal+.4 glass+.4 drone+.6 bright+.4 | modal+.7 eartones+.5 | ring+.3 chroma+.2
 =click pulse+.5 glitch+.5 fast+.4 machine+.3 dense-.4 | pulsar+.5 tape+.3 | point+.2
@@ -289,20 +289,20 @@
 =code machine+.8 repeat+.5 chaos-.3 | table+.6 | network+.4 gru+.2
 =glitch glitch+1 chaos+.5 machine+.4 fast+.4 rough+.4 | tape+.8 gendy+.3 pulsar+.2 | point+.2
 =broken glitch+.9 rough+.6 chaos+.4 joy-.3 memory+.2 | tape+.6 gendy+.3 | point+.2
-=machine machine+1 repeat+.5 metal+.4 pulse+.3 loud+.2 organic-.3 | table+.8 fm+.3 pulsar+.2 | stack+.2
+=machine machine+1 repeat+.5 metal+.4 pulse+.3 loud+.2 organic-.3 | table+.8 fm+.3 pulsar+.2 trainlets+.2 chua+.2 | stack+.2
 =engine machine+.9 loud+.5 heavy+.4 pulse+.4 fire+.3 drone+.3 | table+.4 fm+.3 membrane+.2
 =robot machine+1 human+.3 repeat+.4 metal+.4 glitch+.2 | voice+.3 table+.5 fm+.3
 =tool machine+.4 metal+.4 rough+.3 human+.2 | modal+.2 | hand+.3
 =saw metal+.6 rough+.7 noise+.4 loud+.3 machine+.3 | gendy+.3 fm+.3
 =wheel swirl+.9 repeat+.6 motion+.5 machine+.3 | scanned+.4 table+.2 | ring+.6 lfo+.4
 =spin swirl+1 motion+.6 fast+.3 repeat+.3 | scanned+.4 | ring+.5 lfo+.3
-=spiral swirl+1 rise+.4 motion+.4 dream+.4 | scanned+.5 phantom+.2 | ring+.5 path+.2
+=spiral swirl+1 rise+.4 motion+.4 dream+.4 | scanned+.5 phantom+.2 rossler+.45 lorenz+.2 | ring+.5 path+.2
 =circle swirl+.7 repeat+.6 chaos-.2 | scanned+.3 | ring+1
 =cycle repeat+.9 swirl+.6 pulse+.3 | scanned+.2 tape+.2 | ring+.6 lfo+.6
 =repeat repeat+1 pulse+.2 memory+.2 | tape+.4 mosaic+.4 | ring+.5 lfo+.3
 =pattern repeat+.8 chaos-.4 machine+.2 | table+.3 mosaic+.3 pulsar+.2 | ring+.3 lfo+.3
 =order chaos-.9 repeat+.4 machine+.3 | table+.3 harmonic+.2 | gru+.3
-=chaos chaos+1 noise+.4 motion+.4 tension+.4 dense+.3 | gendy+.6 swarm+.4 | reservoir+.4 netpitch+.3
+=chaos chaos+1 noise+.4 motion+.4 tension+.4 dense+.3 | gendy+.6 swarm+.4 lorenz+.5 chua+.4 | reservoir+.4 netpitch+.3
 =random chaos+.9 glitch+.3 noise+.2 | gendy+.6 grains+.3 | reservoir+.3 netpitch+.3
 =complex dense+.7 chaos+.4 machine+.2 | swarm+.3 partials+.2 | both+.3
 =simple dense-.7 chaos-.5 rough-.3 | harmonic+.4 | point+.2
@@ -339,7 +339,7 @@
 =object heavy+.3 stone+.2 human-.2 | modal+.3 | timbre+.2
 
 # ---- time
-=memory memory+1 dream+.4 warm+.2 far+.3 | mosaic+.7 tape+.4 phantom+.3 | gru+.4 latent+.2
+=memory memory+1 dream+.4 warm+.2 far+.3 | mosaic+.7 tape+.4 phantom+.3 dictionary+.3 psola+.2 | gru+.4 latent+.2
 =past memory+.9 far+.5 dream+.3 | mosaic+.5 tape+.4 phantom+.2 | gru+.3
 =old memory+.8 rough+.4 warm+.2 bright-.2 | tape+.5 mosaic+.4
 =ancient memory+1 stone+.4 far+.6 spirit+.5 wide+.4 heavy+.3 | mosaic+.4 bowed+.3 phantom+.3 | gru+.2
@@ -477,7 +477,7 @@
 =trance dream+.8 repeat+.7 drone+.6 sleep+.4 spirit+.4 | bowed+.3 pulsar+.2 phantom+.3 | lfo+.4 ring+.2
 =limbo dream+.8 far+.6 motion-.5 wide+.6 spirit+.4 tension+.3 | phantom+.6 | latent+.3 point+.2
 =spirit spirit+1 dream+.4 air+.3 rise+.3 | phantom+.4 voice+.2 harmonic+.2 | latent+.3 stars+.2
-=ghost dream+.7 far+.5 dense-.5 spirit+.5 tension+.4 bright-.2 | phantom+.8 | latent+.2
+=ghost dream+.7 far+.5 dense-.5 spirit+.5 tension+.4 bright-.2 | phantom+.8 reversequell+.3 | latent+.2
 =death joy-.8 heavy+.6 motion-.7 bright-.6 spirit+.5 tension+.4 | phantom+.5 bowed+.3
 =heaven spirit+1 bright+.7 rise+.8 wide+.7 joy+.4 | harmonic+.4 partials+.3 | stars+.5
 =hell fire+.8 tension+.9 rise-.8 loud+.6 chaos+.6 bright-.4 | gendy+.5 membrane+.3

@@ -256,3 +256,6 @@ Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how lon
 77. "Master Drift ... slowly changes the parameters throughout the system" / "The network currently seems to run too quickly. Add a prominent speed slider to the HUD ... extremely slow evolution through fast network activity ... Separate the controls"
     → master drift (amount, period 3 s to 4 h, random walk / brownian / correlated, direction, freeze, seed, right-click exclusion) and network speed / dream speed (×0.001 to ×4) in the hud; learning speed is plasticity.
 
+78. "/Users/femishonugafleming/Documents/Roads_Curtis_Microsound.pdf read this for insperation for the granular features and models in neurosonde, and maybe make a new microsound model for processing as well as the others on the list i provied. test and make sure youre new implementations work when complete." (the list: Kelly-Lochbaum, reed, flute, improved bowed, resonator / comb bank, Lorenz, Chua, other chaotic, PSOLA, NMF, Reverse Quell)
+    → 15 engines: fof, glissons, trainlets, grainlets and wavesets from the book; tract, reed, flute, resonators, a new bowed string; lorenz, chua, rossler; psola, dictionary (NMF); reverse quell (Quell's own detection, null-tested against Quell). Grouped engine menu; the words reach them; EngineCheck covers all 34.
+

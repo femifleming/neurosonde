@@ -97,7 +97,9 @@ int main()
     {
         int m = 0;
         const auto me = run (2.0 * (int) Mode::Count, [] (double) { return -18.0; }, [] (double) { return true; },
-               [&] (double t) { const int want = std::min ((int) Mode::Count - 1, (int) (t / 2)); if (want != m) { m = want; inst.params.layer[0].mode = m; } });
+               [&] (double t) { int want = std::min ((int) Mode::Count - 1, (int) (t / 2));
+                                if (want == (int) Mode::Shortwave) want = (int) Mode::Swarm;   // (an outside source, silent with no station: skipped, as EngineCheck does)
+                                if (want != m) { m = want; inst.params.layer[0].mode = m; } });
         for (int k = 0; k < (int) Mode::Count; ++k)
         {
             float worst = 0, mean = 0; int cnt = 0;

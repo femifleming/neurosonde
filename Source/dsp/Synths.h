@@ -1254,12 +1254,32 @@ struct ExternalEngine : Engine
     }
 };
 
+// ---- the 1.3 engines (each in its own header under engines/). Some open the namespace themselves, the others are
+// fragments that belong inside it.
+} // namespace ns::dsp
+#include "engines/Chaos.h"        // lorenz, chua, rossler
+#include "engines/Resonators.h"   // resonators
+#include "engines/Spectral2.h"    // psola, dictionary
+#include "engines/Clouds.h"       // glissons, trainlets, grainlets (Roads, Microsound)
+namespace ns::dsp
+{
+#include "engines/Waveguides.h"   // tract, reed, flute, the 1.3 bowed string
+#include "engines/Particles.h"    // fof, wavesets (Roads, Microsound)
+#include "engines/ReverseQuell.h" // reverse quell
+#include "engines/Granular2.h"    // the 1.3 grains and pulsar (Roads, Microsound), replacing the 1.1 ones in their slots
+
+// the engines, in the order saved in sessions, presets and songs (plain indices): new engines are only ever appended
 enum class Mode { Harmonic, Phantom, Partials, Grains, Mosaic, EarTones, Strings, Voice, Gendy, Table, Tape,
-                  Modal, Membrane, FM, Bowed, Scanned, Pulsar, Swarm, Shortwave, Count };
+                  Modal, Membrane, FM, Bowed, Scanned, Pulsar, Swarm, Shortwave,
+                  // 1.3
+                  Tract, Reed, Flute, Resonators, Lorenz, Chua, Rossler, Psola, Dictionary, Fof, Glissons, Trainlets, Grainlets, Wavesets, ReverseQuell,
+                  Count };
 inline const char* modeName (int m)
 {
     static const char* n[] = { "harmonic", "phantom", "partials", "grains", "mosaic", "ear tones", "strings", "voice", "gendy", "table", "tape",
-                               "modal", "membrane", "fm", "bowed", "scanned", "pulsar", "swarm", "shortwave" };
+                               "modal", "membrane", "fm", "bowed", "scanned", "pulsar", "swarm", "shortwave",
+                               "tract", "reed", "flute", "resonators", "lorenz", "chua", "rossler", "psola", "dictionary", "fof", "glissons", "trainlets",
+                               "grainlets", "wavesets", "reverse quell" };
     return n[m];
 }
 inline const char* modeLineage (int m)
@@ -1269,10 +1289,24 @@ inline const char* modeLineage (int m)
                                "difference-tone primaries · Oneirophone", "sympathetic strings + jawari · Tantri", "glottal source through formants · Spreekbuis",
                                "dynamic stochastic synthesis · Xenakis", "wavetable from the decoded spectrum · disting EX", "skipping micro-loops and dust · openprocess / Oval",
                                "40 resonant modes, string to bell · Rings", "struck 2-D membrane, tension bends the pitch · Bilbao",
-                               "four operators, ratios from the harmonics · Chowning", "bowed waveguide string with friction · McIntyre / Smith",
+                               "four operators, ratios from the harmonics · Chowning", "bowed string, hyperbolic friction, stick-slip hysteresis · McIntyre, Schumacher & Woodhouse",
                                "a ring of masses pushed by the spectrum · Verplank", "pulsarets at the formants · Roads",
                                "48 partials flocking to the peaks · Reynolds / Blackwell",
-                               "a shortwave receiver tuned live to match the input's spectrum · KiwiSDR" };
+                               "a shortwave receiver tuned live to match the input's spectrum · KiwiSDR",
+                               "Kelly-Lochbaum vocal tract, shaped by its formants · Kelly & Lochbaum / Story",
+                               "single-reed bore waveguide · Smith / Cook", "air-jet flute, jet + bore · Cook / Fletcher",
+                               "32 resonators and a tuned comb rung by the decoded noise · Karplus-Strong",
+                               "Lorenz attractor at audio rate, its orbit on the pitch · Lorenz 1963",
+                               "Chua's double scroll at audio rate · Chua 1983 / Matsumoto 1985",
+                               "Rossler's spiral at audio rate, phase-coherent chaos · Rossler 1976",
+                               "pitch-synchronous overlap-add of what it heard · Moulines & Charpentier / Roads",
+                               "spectral atoms learned online by NMF, each its own drifting voice · Lee & Seung",
+                               "formant particles (FOF / Vosim), tone to pops · Rodet 1984, Kaegi & Tempelaars, Roads 2001",
+                               "glisson clouds: every grain a glissando · Roads, Microsound 2001",
+                               "trainlet clouds: gbuzz impulse trains + formant · Roads, Microsound 2001",
+                               "grainlets: durations in cycles, linked parameters · Roads, Microsound 2001",
+                               "Wishart's waveset distortions of the live input · Wishart 1994, Roads 2001",
+                               "what Quell would take out, the network choosing which · Quell" };
     return n[m];
 }
 
@@ -1466,12 +1500,18 @@ inline const char* combineName (int c) { static const char* n[] = { "stack", "mo
 struct Synth
 {
     static constexpr int kLayers = 4;
-    HarmonicEngine harmonic; PhantomEngine phantom; PartialsEngine partials; GrainEngine grains; MosaicEngine mosaic;
+    HarmonicEngine harmonic; PhantomEngine phantom; PartialsEngine partials; GrainsEngine2 grains; MosaicEngine mosaic;
     EarToneEngine ear; StringsEngine strings; VoiceEngine voice; GendyEngine gendy; TableEngine table; TapeEngine tape;
-    ModalEngine modal; MembraneEngine membrane; FMEngine fm; BowedEngine bowed; ScannedEngine scanned; PulsarEngine pulsar; SwarmEngine swarm;
+    ModalEngine modal; MembraneEngine membrane; FMEngine fm; BowedEngine2 bowed; ScannedEngine scanned; PulsarEngine2 pulsar; SwarmEngine swarm;
     ExternalEngine shortwave;
+    // 1.3 (the 1.1 BowedEngine is replaced in its own slot by BowedEngine2: same role, better pitch, bounded)
+    TractEngine tract; ReedEngine reed; FluteEngine flute; ResonatorEngine resonators; LorenzEngine lorenz; ChuaEngine chua; RosslerEngine rossler;
+    PsolaEngine psola; DictionaryEngine dictionary; FofEngine fof; GlissonEngine glissons; TrainletEngine trainlets; GrainletEngine grainlets;
+    WavesetEngine wavesets; ReverseQuellEngine rquell;
     Engine* all[(int) Mode::Count] { &harmonic, &phantom, &partials, &grains, &mosaic, &ear, &strings, &voice, &gendy, &table, &tape,
-                                     &modal, &membrane, &fm, &bowed, &scanned, &pulsar, &swarm, &shortwave };
+                                     &modal, &membrane, &fm, &bowed, &scanned, &pulsar, &swarm, &shortwave,
+                                     &tract, &reed, &flute, &resonators, &lorenz, &chua, &rossler, &psola, &dictionary, &fof, &glissons, &trainlets,
+                                     &grainlets, &wavesets, &rquell };
     struct Layer { int mode = 0; bool on = false; float level = 1, pan = 0, character = 0.3f; };
     std::array<Layer, kLayers> layers;
     std::array<std::vector<float>, kLayers> bufL, bufR;
@@ -1496,6 +1536,7 @@ struct Synth
         sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; lastMode[l] = -1; wasLive[l] = false; fastLeft[l] = 0; }
         for (auto* e : all) e->prepare (sr);
         grains.corpus = mosaic.corpus = tape.corpus = corpus;
+        psola.corpus = wavesets.corpus = rquell.corpus = corpus;
         for (auto& b : bufL) b.assign ((size_t) maxBlock, 0); for (auto& b : bufR) b.assign ((size_t) maxBlock, 0);
         specL.prepare(); specR.prepare();
     }

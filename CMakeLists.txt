@@ -182,7 +182,7 @@ target_link_libraries(RadioDspCheck PRIVATE ${NS_PLATFORM_LIBS} Threads::Threads
 add_test(NAME RadioDspCheck COMMAND RadioDspCheck)
 
 juce_add_console_app(RadioTest PRODUCT_NAME "RadioTest")
-target_sources(RadioTest PRIVATE tests/RadioTest.cpp)
+target_sources(RadioTest PRIVATE tests/RadioTest.cpp Source/SysInfo.cpp)
 target_include_directories(RadioTest PRIVATE Source tests)
 target_compile_definitions(RadioTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 NS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 target_link_libraries(RadioTest PRIVATE juce::juce_core juce::juce_audio_formats juce::juce_audio_basics juce::juce_recommended_config_flags Threads::Threads)
