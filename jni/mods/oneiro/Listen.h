@@ -163,6 +163,8 @@ private:
         const float h = SRD / ((float)best + shift);
         hz = std::isfinite(h) ? h : 0.0f;
         if (hz <= 0) conf = 0;
+        // a dip still falling at the longest lag is a period beyond the range (bass, a mix): not a pitch
+        if (best >= MAXLAG - 1) conf = 0;
     }
 
     f4 h4[TAPS / 4] = {};

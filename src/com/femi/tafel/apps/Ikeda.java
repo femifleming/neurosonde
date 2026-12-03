@@ -227,7 +227,7 @@ final class Ikeda {
         final Paint t;
         Text(Context c, Src src, float sp, boolean bright) { super(c); this.src = src; t = mono(bright ? TEXT : TEXT2, sp); }
         @Override public boolean tick() { return true; }
-        @Override protected void onDraw(Canvas c) { leftText(c, src.text(), Theme.px(2), getHeight() / 2f, t); }
+        @Override protected void onDraw(Canvas c) { leftText(c, fit(src.text(), t, getWidth() - Theme.px(4)), Theme.px(2), getHeight() / 2f, t); }
     }
 
     private Ikeda() {}

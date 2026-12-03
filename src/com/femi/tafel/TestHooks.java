@@ -78,6 +78,28 @@ public final class TestHooks {
             if (f.length == 2) Native.noteOn(Integer.parseInt(f[0]), 9100 + (int) Float.parseFloat(f[1]), Float.parseFloat(f[1]), 0.9f, 0.6f);
         }
         if (pw != null || rt != null || nt != null) Log.i(T, "patch power=" + pw + " route=" + rt + " note=" + nt);
+        // cmd "9:10:2" = EV_CMD 10 with x=2 to module 9 (several with ';'); getstate "9:40,41,42" logs st[] values
+        String cm = i.getStringExtra("cmd");
+        if (cm != null) for (String x : cm.split(";")) {
+            String[] f = x.split(":");
+            try {
+                float[] v = new float[4];
+                for (int k = 2; k < f.length && k < 6; k++) v[k - 2] = Float.parseFloat(f[k]);
+                Native.event(Integer.parseInt(f[0]), Native.EV_CMD, Integer.parseInt(f[1]), 0, 0, v[0], v[1], v[2], v[3]);
+                Log.i(T, "cmd " + x);
+            } catch (Exception e) { Log.i(T, "cmd " + x + " error " + e); }
+        }
+        String gs = i.getStringExtra("getstate");
+        if (gs != null) {
+            String[] f = gs.split(":");
+            try {
+                float[] st = new float[1024];
+                Native.getState(Integer.parseInt(f[0]), st);
+                StringBuilder b = new StringBuilder("getstate " + f[0]);
+                for (String k : f[1].split(",")) b.append(" ").append(k).append("=").append(st[Integer.parseInt(k.trim())]);
+                Log.i(T, b.toString());
+            } catch (Exception e) { Log.i(T, "getstate " + gs + " error " + e); }
+        }
         String gp = i.getStringExtra("getparam");
         if (gp != null) {
             String[] f = gp.split(":");
