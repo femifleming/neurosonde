@@ -7,8 +7,8 @@
 //   wolk    - granular cloud of the lesson's words
 //   fx, mod - bitcrush, width, ping-pong echo, reverb; 4 LFOs, 4 matrix slots, 3 macros
 // Low power (param lowpower, last, default on; also whenever EngineApi::quality() < 0.75): the Klatt voice, the vowel
-// chart, the vocoder bands, the whispers and the room run at 22.05 kHz with a half-band interpolator back up (the
-// frication stays at 44.1 kHz). Every layer is its own pass over the block and runs only while it sounds.
+// chart, the vocoder bands and the room run at 22.05 kHz with a half-band interpolator back up (the frication and the
+// whispers stay at 44.1 kHz). Every layer is its own pass over the block and runs only while it sounds.
 // The words are spoken by the built-in voice (no recordings needed); a rendered bank can be pushed (push-spreek.sh).
 // Processor logic follows ~/spreek/Source/Processor.cpp processBlock; MIDI/host parts are replaced by Tafel events
 // and the engine clock, the Orca UDP bridge by Seaflake Grid notes.
@@ -154,8 +154,8 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "loop_trig", 0, 2, 0, INT, "", "loop words trigger" },
     { "vocmod", 0, 3, 0, INT, "", "vocoder hears" },
     { "fx_src", 0, 1, 0, INT, "", "fx on" },
-    // appended last (preset indices stay): on = the cheap paths (the voice, the vowel chart, the vocoder, the whispers
-    // and the room at half the rate, at most 16 grains); off = everything at the full rate
+    // appended last (preset indices stay): on = the cheap paths (the voice, the vowel chart, the vocoder and the room
+    // at half the rate, at most 16 grains); off = everything at the full rate
     { "lowpower", 0, 1, 1, BOOL, "", "low power" },
 };
 
@@ -880,23 +880,17 @@ public:
             pkCloud = peakAbs(cl, N) * lCloud;
         }
         SPP(13)
-        // the whispers (a 12-band noise vocoder): a pass of their own, only while they sound (+ 1 s of tail);
-        // low power runs it at half the rate
+        // the whispers (a 12-band noise vocoder, four bands at a time): a pass of their own, only while they sound
+        // (+ 1 s of tail). Always at the full rate: at half the rate the hiss above 8 kHz goes, and that is the whisper
         if (stage1)
         {
-            if (!lowPower && whisHalf) { whisHalf = false; whisper.prepare((float)sr); }
             int lastIn = -1;
             for (int i = 0; i < N; ++i) if (whisIn[i] != 0.0f) lastIn = i;
             if (lastIn >= 0 || whisperTail > 0)
             {
                 float* wo = whisR.data();
                 const float* wi = whisIn.data();
-                if (!lowPower) for (int i = 0; i < N; ++i) wo[i] = whisper.process(wi[i]) * lWh;
-                else
-                {
-                    if (!whisHalf) { whisHalf = true; whisper.prepare(0.5f * (float)sr); whisUp.reset(); }
-                    whisUp.run(wo, N, [&](int j) { const int j1 = j + 1 < N ? j + 1 : j; return whisper.process(0.5f * (wi[j] + wi[j1])) * lWh; });
-                }
+                for (int i = 0; i < N; ++i) wo[i] = whisper.process(wi[i]) * lWh;
                 for (int i = 0; i < N; ++i) { whisL[i] = wo[i] * 0.9f; pkWh = std::max(pkWh, std::fabs(wo[i])); }
                 whisperTail = lastIn >= 0 ? (int)sr - (N - 1 - lastIn) : std::max(0, whisperTail - N);
             }
@@ -1205,16 +1199,22 @@ public:
         if (gOn || gHold > 0 || gv.env > 1e-5f)
         {
             const float gRel = 1 - std::exp(-1.0f / (p(G_RELEASE) * (float)sr));
-            for (int i = 0; i < N; ++i)
+            float* gb = vtmp.data();
+            std::memset(gb, 0, sizeof(float) * (size_t)N);
+            int i = 0;
+            while (i < N)
             {
-                if (gHold > 0 && --gHold == 0 && nGNotes == 0 && !gTouch) gv.gate = 0;
-                if (gv.env < 1e-5f && gv.gate == 0 && gHold == 0) break;   // (gv.tick returns 0 from here on)
-                const float g = gv.tick(gSoft, gRasp, gVoice, gHarm, gRel) * 0.5f * lG;
-                L[i] += g; R[i] += g;
-                pkG = std::max(pkG, std::fabs(g));
+                // a held tap (the g buttons) runs out at sample `end`: the gate closes there
+                int end = N;
+                if (gHold > 0 && i + gHold - 1 < N) end = i + gHold - 1;
+                gv.render(gb + i, end - i, gSoft, gRasp, gVoice, gHarm, gRel, 0.5f * lG);
+                if (gHold > 0) gHold -= end - i;
+                if (end < N) { gHold = 0; if (nGNotes == 0 && !gTouch) gv.gate = 0; }
+                i = end;
             }
+            for (int k = 0; k < N; ++k) { L[k] += gb[k]; R[k] += gb[k]; }
+            pkG = peakAbs(gb, N);
         }
-
         SPP(11)
         // d. the speech effects: bitcrush, width, ping-pong echo (fxL/fxR = what goes on to the master and the reverb)
         if (fxRun)
@@ -1446,10 +1446,10 @@ private:
     LiteRoom room;   // one light 4-line FDN shared by the space and the fx reverb (was a Freeverb pair)
     float glideT = 0;
     std::vector<float> wordsL, wordsR, cloudL, cloudR, whisL, whisR, spk, fxL, fxR, bankMod, speech, vfeed, vtmp, vin, vhalf, fxS, roomL, roomR, whisIn;
-    bool lowPower = true, vowelHalf = false, whisHalf = false;
+    bool lowPower = true, vowelHalf = false;
     float vowelAtX = -1, vowelAtY = -1, vowelF[3] = { 500, 1500, 2500 }, vowelSet[3] = {}, vowelSetQ = -1, vowelSetRate = 0;
     int vowelCtl = 0, roomIdle = 0;
-    sb::Up2 vowelUp, vocUp, whisUp;
+    sb::Up2 vowelUp, vocUp;
     std::vector<float> dlyL, dlyR, widthBuf;
     int dlyW = 0, widthW = 0;
     float widthPhase = 0;

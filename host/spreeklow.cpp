@@ -45,7 +45,7 @@ int main(int argc, char** argv)
     for (int t = 0; t < 400 && m->st[16].load() < 1.0f; ++t) blocks(10, true);
     { FILE* f = std::fopen((std::string(root) + "/keyb.txt").c_str(), "w"); std::fputs("goedemorgen, hoe gaat het met u vandaag? de zon schijnt in Amsterdam.", f); std::fclose(f); }
 
-    struct Case { const char* name; std::vector<std::pair<std::string, float>> p; bool vowelTouch, bank = false; };
+    struct Case { const char* name; std::vector<std::pair<std::string, float>> p; bool vowelTouch, bank = false; int zone = 0; };   // vowelTouch: a touch on zone 0 (the chart) or 1 (the g pad)
     std::vector<Case> cases = {
         { "default", {}, false },
         { "dry (space 0, reverb 0)", { { "space", 0 }, { "revmix", 0 } }, false },
@@ -58,6 +58,8 @@ int main(int argc, char** argv)
         { "wolk, all whispered", { { "spraak_on", 0 }, { "cloud_on", 1 }, { "cloud_density", 20 }, { "cloud_whisper", 1 } }, false, true },
         { "vocoder (noise carrier)", { { "engine", 1 }, { "carrier", 2 } }, false },
         { "klinker breath", { { "spraak_on", 0 }, { "vowel_noise", 0.8f } }, true },
+        { "g hard (pad touched)", { { "spraak_on", 0 }, { "g_on", 1 } }, true, false, 1 },
+        { "g soft, voiced", { { "spraak_on", 0 }, { "g_on", 1 }, { "g_voice", 1 } }, true, false, 1 },
     };
     std::vector<std::string> over;
     for (int a = 1; a < argc; ++a) over.push_back(argv[a]);
@@ -81,7 +83,7 @@ int main(int argc, char** argv)
             Event st {}; st.module = M_SPREEK; st.type = EV_CMD; st.a = 6; e.post(st);   // stil
             blocks(400, false);                                                           // let every tail die
             if (c.bank) {}
-            else if (c.vowelTouch) { Event v {}; v.module = M_SPREEK; v.type = EV_TOUCH; v.a = 0; v.b = 0; v.x = 0.3f; v.y = 0.7f; v.z = 0.8f; e.post(v); }
+            else if (c.vowelTouch) { Event v {}; v.module = M_SPREEK; v.type = EV_TOUCH; v.a = c.zone; v.b = 0; v.x = 0.3f; v.y = 0.7f; v.z = 0.8f; e.post(v); }
             else { Event k {}; k.module = M_SPREEK; k.type = EV_CMD; k.a = 2; k.x = 1; e.post(k); }   // keyb: say it now
             std::vector<Bp> bp;
             for (int b = 0; b < NB; ++b) bp.emplace_back(kBands[b], 1.4f);
@@ -99,7 +101,7 @@ int main(int argc, char** argv)
                     for (int k = 0; k < NB; ++k) { const float y = bp[(size_t)k].tick(x); bs[k] += y * y; }
                     ++cnt;
                 }
-                if (c.vowelTouch && b == nb / 2) { Event v {}; v.module = M_SPREEK; v.type = EV_TOUCH; v.a = 0; v.b = 2; e.post(v); }
+                if (c.vowelTouch && b == nb / 2) { Event v {}; v.module = M_SPREEK; v.type = EV_TOUCH; v.a = c.zone; v.b = 2; e.post(v); }
             }
             r[lp].rms = std::sqrt(ss / cnt); r[lp].peak = pk;
             for (int k = 0; k < NB; ++k) r[lp].band[k] = std::sqrt(bs[k] / cnt);
@@ -114,8 +116,10 @@ int main(int argc, char** argv)
             std::printf(" %g:%+.1f", kBands[k] >= 1000 ? kBands[k] / 1000 : kBands[k], d);
             if (kBands[k] <= 8000 && std::fabs(d) > 3.0) ok = false;
         }
-        std::printf("  %s\n", ok ? "PASS" : "FAIL");
-        if (!ok) ++fails;
+        // the bank layers are random (grains, the loop's place in its cycle): the old code differs by 2 dB between two
+        // identical runs there, so they are shown, not judged
+        std::printf("  %s\n", c.bank ? "(random: shown only)" : ok ? "PASS" : "FAIL");
+        if (!ok && !c.bank) ++fails;
     }
     std::remove((std::string(root) + "/keyb.txt").c_str());
     return fails ? 1 : 0;

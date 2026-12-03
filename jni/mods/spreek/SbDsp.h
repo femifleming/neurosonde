@@ -321,6 +321,28 @@ struct GVoice {
         float voiced = lpv.lp(pulse) * voicing * soft;
         return (fric * (1.2f - 0.5f * soft) + voiced * 0.6f) * env;
     }
+    // Tafel: n samples added into out (* gain), the state in locals; the voiced pulse only when it sounds (a hard g
+    // has none). Stops where tick() would return nothing but zeros.
+    void render(float* out, int n, float soft, float rasp, float voicing, float harm, float relCoef, float gain) {
+        float centre = std::clamp(freq * harm * (1.0f - 0.35f * soft), 300.0f, 9000.0f);
+        float q = 7.0f - 5.0f * soft;
+        if (centre != lastCentre || q != lastQ) { r1.set(centre, q, sr); r2.set(centre * 1.62f, q * 0.8f, sr); lastCentre = centre; lastQ = q; }
+        Svf a = r1, b = r2, rl = raspLp, lv = lpv;
+        Rng rg = rng;
+        float e = env, ph = phase;
+        const float g = gate, dt = freq / sr, fg = 1.2f - 0.5f * soft, vg = voicing * soft * 0.6f, ra = rasp * 0.8f;
+        const float coef = g > e ? 0.02f : relCoef;   // (the env never crosses the gate: one side per call)
+        for (int k = 0; k < n; ++k) {
+            e += coef * (g - e);
+            if (e < 1e-5f && g == 0) break;
+            const float nz = rg.bi();
+            const float scrape = 1.0f + ra * rl.lp(rg.bi() * 6.0f);
+            float v = (a.bp(nz) + 0.6f * b.bp(nz)) * scrape * fg;
+            if (vg != 0.0f) { ph += dt; if (ph >= 1) ph -= 1; v += lv.lp(ph < 0.12f ? 1.0f : -0.14f) * vg; }
+            out[k] += v * e * gain;
+        }
+        r1 = a; r2 = b; raspLp = rl; lpv = lv; rng = rg; env = e; phase = ph;
+    }
 };
 
 } // namespace sb
