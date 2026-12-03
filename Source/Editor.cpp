@@ -742,6 +742,7 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
             juce::AlertWindow::showAsync (opts, [this, id] (int r) { if (r == 1) { proc.journalDelete (id); journalList->refresh(); } });
         };
         auto* init = make<CutButton> (pg, "init"); init->onClick = [this] { proc.journalInit(); notesChangedExternally(); journalList->select (-1); };
+        wordsView = make<ui::WordsView> (pg, proc, notesEd);   // (1.3 words)
     }
     // ---- corpus
     {
@@ -1216,6 +1217,7 @@ void Editor::resized()
         v[i++]->setBounds (row1.removeFromLeft (bw)); row1.removeFromLeft (8); v[i++]->setBounds (row1);          // save | recall
         const int bw3 = (row2.getWidth() - 16) / 3;
         v[i++]->setBounds (row2.removeFromLeft (bw3)); row2.removeFromLeft (8); v[i++]->setBounds (row2.removeFromLeft (bw3)); row2.removeFromLeft (8); v[i++]->setBounds (row2);   // overwrite | delete | init
+        v[i++]->setBounds (panels[3][0]);   // (1.3 words) describe / sources / lexicon, over the centre panel (in "notes" only its tabs take the mouse)
     }
     // timeline: presets + morph | the timeline + snapshots | songs
     {

@@ -10,6 +10,7 @@
 #include "ui/WeatherView.h"
 #include "ui/HealthView.h"
 #include "ui/BrainSizeView.h"
+#include "ui/WordsView.h"   // (1.3 words)
 
 namespace ns
 {
@@ -87,6 +88,7 @@ private:
     struct AxesView; AxesView* axes = nullptr;
     ui::TextList* journalList = nullptr; std::vector<Processor::JournalEntry> journalCache;
     juce::Component* storyView = nullptr;
+    ui::WordsView* wordsView = nullptr;   // (1.3 words) describe / sources / lexicon over the centre panel
     // scenes page
     ui::TextList* presetList = nullptr; ui::TextList* songList = nullptr; ui::SnapshotStrip* snapStrip = nullptr; ui::TimelineView* timeline = nullptr;
     juce::Component* morphEnds = nullptr;

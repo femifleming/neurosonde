@@ -1,0 +1,11 @@
+# a decoded-text inbox file as an outside decoder might write it (tests/WordsCheck.cpp, tests/NeuroTest.cpp)
+# WSJT-X ALL.TXT lines (the call signs and locators here are made up):
+261203_120015    14.074 Rx FT8    -12  0.2 1234 CQ DX K1ABC FN42
+261203_120015    14.074 Rx FT8    -21  0.4  812 W9XYZ K1ABC -15
+261203_120030    14.074 Rx FT8      7  0.1 1530 K1ABC W9XYZ RR73
+261203_120030    14.074 Tx FT8      0  0.0 1500 CQ N0CALL EM00
+261203_120045     7.074 Rx FT4     -3  0.3 2210 K1ABC W9XYZ 73
+CW: CQ CQ TEST DE N0CALL WIND AND RAIN TONIGHT K
+RTTY: STORM WARNING NORTH SEA, GALE FORCE 8, ROUGH SEAS
+[psk31] the old valve radio glows warm in the dark shack
+just a plain line of text from a decoder: a bright bell far away

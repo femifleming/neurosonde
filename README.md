@@ -167,6 +167,8 @@ smallest canvas, and a wider or taller window gives the pages more room. The siz
   gain reduction and whether anything clipped.
 - **notes**: what the words do (the sentence being read, the 35 axes, the controls the text pushes and the words
   responsible) and reading | the notes | the journal and an entry's buttons (save, recall, overwrite, delete, init).
+  1.3: the centre panel's tabs switch it to **describe**, **sources** and **lexicon** (see *outside text, your lexicon,
+  describe*).
 - **timeline**: presets and the preset morph | the timeline and the snapshots | songs.
 - **corpus**: memory | files (feed, process, train offline, the drop zone, jobs) | offline training (epochs and
   the train / validation curves).
@@ -529,6 +531,74 @@ and a word the lexicon does not know still moves the sound a little (a vector fr
   timeline, a glide, the weather).
 - the network still hears the notes as before (a 32-d vector into its FiLM layers), so it learns what they sound like.
 
+## outside text, your lexicon, describe (1.3)
+The notes page's centre panel has four views (tabs in its title row): **notes** (as before), **describe**, **sources**
+and **lexicon**. All of it runs on the message thread and two background threads; the audio thread only reads a
+compiled text (no allocation, no locks). Code: Source/words/TextSources.h, Personal.h, Describe.h (JUCE-free, tested
+in WordsCheck), Source/words/WordsHub.h and Source/ui/WordsView.h.
+
+**sources: outside text into the words.** Every source ends as plain text in **the wire**: a short rolling text (the
+newest items, up to 240 words, 30 minutes) that the word engine reads exactly like the notes — the same lexicon, 35
+axes and mapping onto the parameters — as a second layer under them (the notes have the last word on choices). Each
+source has an **influence** (its words' weight in the wire) and a **rate** (items per minute into the wire); the wire
+has *sources steer* (like *words steer*), *read along* (a cursor at its own reading speed and attention; after the last
+word it fades over *fade after the last word*) or the whole wire at once, *may switch engines* (off: only continuous
+controls move; engines and the other choices stay the notes' and the knobs'), and *condition the network* (off by
+default: the wire's newest 80 words join the notes in the network's 32-d condition vector and the star names; the shared
+brain then learns under a condition that changes with the news, so it is a choice). The wire leaves the same pages
+alone as the notes do. So outside text reaches the sound by the notes' two routes: the parameters (and through the
+probe's position and gravity, the latent code itself), and, when asked, the network's condition.
+
+| source | what is read | how |
+|---|---|---|
+| text files | a file or a folder of .txt / .md / .log | read whole at first, then whatever is appended (polled every 2 s) |
+| rss feeds | RSS 2.0, RSS 1.0, Atom: each item's title and description | addresses (fetched every 15 minutes on a background thread, the weather's polite user agent) or saved .xml files; an item is taken once |
+| nws discussion | the Area Forecast Discussion for the weather page's place (US only) | from the weather service (it starts it); each new issue, section by section; the header, the watches / warnings list, zone codes, numbers and the forecasters' initials left out |
+| same headers | SAME events decoded from a NOAA Weather Radio relay (weather page) | the event as words (*tornado: a violent turning storm, roaring wind …*), its level and who sent it, at once; county codes and places are left out; the 1050 Hz alarm tone too |
+| journal | your journal entries | one at a time, newest first, at the rate |
+| speech | the last 8 s of the input, through **a local command you set** | written as a 16 kHz mono WAV (deleted after), the command's standard output is the transcript (whisper.cpp's timings removed). Nothing is built in and nothing goes to the cloud: e.g. `whisper-cli -m ggml-base.en.bin -nt -np -f {wav}`, or `python3 tools/words/transcribe.py {wav}` (mlx-audio, faster-whisper or openai-whisper, whichever is installed). *listen* now, or so many listens a minute |
+| decoded inbox | **an interface, not a decoder**: neurosonde decodes no CW, FT8 or RTTY. A folder (default `inbox/` next to the brain) or one file that an outside decoder writes into | new lines only (what was there before is left alone): WSJT-X's `ALL.TXT` lines (`261203_120015  14.074 Rx FT8  -12  0.2 1234 CQ DX K1ABC FN42`: the exchange as words — CQ *calling*, DX *distant*, 73 *parting*, RR73 *heard*, the SNR as *faint* / *clear*; call signs and locators dropped), `CW: …`, `RTTY: …`, `[psk31] …` (fldigi or any program; the text as it is) and plain lines |
+
+Numbers, links and codes are taken out of feeds, the discussion, SAME and the inbox (in the words, numbers set the ring
+size). The session keeps every source's settings.
+
+**your lexicon: what the journal teaches the words.** A journal entry saved from 1.3 on keeps the sound it was written
+with (`HEARD` in journal.xml: the measured axes below and the engines heard; and a 4 s recording of the input as
+`journal/<id>.flac`, plus the latest capture's path when one was made in the last 30 minutes). Each word the entries use is
+nudged toward their sounds:
+
+    target_a(w) = mean over the entries using w of the sound's axis a      (only axes the sound measured)
+    η(n)        = 0.5 · n / (n + 3)                                       (n entries: 1 → 0.125, 3 → 0.25, many → 0.5)
+    Δ_a(w)      = clamp (η(n) · (target_a − built-in_a), ±0.5)
+    Δ_e(w)      = clamp (η(n) · (½ share_e − built-in_e), ±0.3)          (engines; not from negated uses)
+
+Each entry counts a word once; a negated use ("not bright") counts with the opposite sign. Unknown words learn the same
+way (from their hash vector) and then count fully. It is recomputed from the whole journal at every save, overwrite or
+delete (deterministic; deleting an entry takes its influence away), kept apart from the built-in lexicon
+(`lexicon-personal.txt` next to the brain, in the lexicon's own `axis+value | engine+value` syntax, shared by every
+instance) — the built-in lexicon is never changed. The view: *keep learning*, *use my words* (this instance reads the
+built-in vocabulary when off), *learn now*, *whole journal* (learn again from every entry, undoing a reset), *export* /
+*import* (an imported lexicon pauses learning so the next save does not replace it), *reset* (back to the built-in
+vocabulary; only entries written after it teach again); the learned words by size of change; a word inspector (its 35
+axes, learned as bars and built-in as hollow ticks, the engines that changed, its nearest words before and after, how
+far it moved); and **how meanings moved**: the whole lexicon on its two principal axes, each learned word an arrow from
+its built-in meaning (hollow) to the learned one (solid). The network's own condition vector (TextEmbed) is unchanged.
+
+**describe: the notes in reverse.** The network says, in the lexicon's words, what it is playing — an approximate
+interpretation (a reading of measurements through a vocabulary), not an objective account of the sound. From what it
+decodes (centroid, flatness, flux, loudness, voicing, pitch, the mel envelope), the latent code's speed and the echo-state
+network's surprise, a listener keeps a few seconds and measures the 13 axes that have a measurable counterpart: bright
+(centroid), warm, dense (bands near the loudest), motion (latent speed), rough, heavy (pitch, or centroid), loud, fast
+(flux, onsets), chaos (surprise), noise (flatness), pulse (onsets per second), drone (steady loudness, voicing), rise
+(centroid trend). The other 22 (dream, memory, joy, spirit …) are left unmeasured, not guessed. Shown: the line
+(*light, dense, thin-high — tweeter, hf, square*), the **closest words** with their similarity (the cosine between the
+measured axes and each word's whole axis vector, so a word mostly about unmeasured things scores low; synonyms with the
+same vector shown once; with *use my words*, as your lexicon has them), the **measured axes**, the **latent** z with the
+four dimensions furthest from zero, **the map** (the output's and the input's nodes, the words written at that node and
+next to it, the nodes where the closest words were written), **confidence** = presence × best similarity / (1 + map
+error), the engines heard, and **over time**: a column a second for the last three minutes (solid +, hollow −), the top
+word where it changes, and a line of how much the description changed (1 − cosine between successive ones).
+
 ## presets, snapshots, the timeline, songs
 Every control is one normalised value; the instrument plays, block by block: the knobs → the **preset morph** (when
 on) → the **timeline** (while it plays) → a **recall glide** → the words → the weather maps. Choices change at the
@@ -751,6 +821,13 @@ sharing the same brain.
 - brain sizes: `ArchCheck` (each size learns, saves, loads; no size reads another's file; a 1.3 brain file loads,
   computes the same and writes back byte for byte; the setting is shared; switching while instances play) and
   `BrainBench` (the measured table; see *brain sizes*).
+- 1.3 words: `WordsCheck` (each source's parser on fixtures in tests/data/words and the weather's AFD: RSS, Atom, the
+  forecast discussion, SAME headers from text and from audio, the inbox; the wire's weighting and its reader — no
+  allocation, the cursor, the fade; the personal lexicon's rule — exact, bounded, only measured axes, negation, reset
+  = built-in, export / import round trip, the built-in lexicon untouched; describe — deterministic, ordered, the
+  similarity is the cosine) and `NeuroTest` (every source through the hub, a stand-in transcriber while the audio
+  thread keeps time, a watched inbox, the session, the journal's sound and recording, export / reset / import, the three
+  views' screenshots; `NS_WORDS13_ONLY=1` runs just these, `NS_STT_COMMAND` + `NS_STT_WAV` add a real local recogniser).
 - ASan fuzz (`NS_FUZZ=1`); the component checks below; every check runs on macOS, Windows and
   Linux in CI on every push.
 - pluginval (Tracktion) can be run on the installed bundles as well:
@@ -774,7 +851,8 @@ The shared brain lives in the user's application data folder: `~/Library/Applica
 Mac, `%APPDATA%\Neurosonde` on Windows, `~/.config/Neurosonde` on Linux (brain.nsb, the other sizes' brain-small.nsb /
 brain-large.nsb and brain-size.txt, the journal, memories, presets, songs, and the radio's and the weather's caches).
 
-**The network**: neurosonde only goes online when asked (the radio, the weather page or maps, the weather radio). It
+**The network**: neurosonde only goes online when asked (the radio, the weather page or maps, the weather radio; 1.3:
+the rss and nws discussion sources, once turned on). It
 then talks to public KiwiSDR receivers, hamqsl.com and NOAA SWPC (space weather), api.weather.gov and Open-Meteo, and
 wxradio.us relays, with a generic user agent and no personal data.
 
@@ -799,7 +877,8 @@ portable matrix product, which tests hold to Accelerate's results (see validatio
 | ![gain](docs/img/gain.png) gain staging | ![timeline](docs/img/timeline.png) timeline |
 | ![radio](docs/img/radio.png) radio | ![match](docs/img/radio-match.png) the shortwave engine (match) |
 | ![stations](docs/img/radio-stations.png) stations | ![space weather](docs/img/space-weather.png) space weather |
-| ![weather](docs/img/weather.png) weather | |
+| ![weather](docs/img/weather.png) weather | ![describe](docs/img/describe.png) describe (1.3) |
+| ![sources](docs/img/sources.png) text sources (1.3) | ![lexicon](docs/img/lexicon.png) your lexicon (1.3) |
 
 ## build / test
     cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build

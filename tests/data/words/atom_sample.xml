@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a hand-made Atom sample (tests/WordsCheck.cpp) -->
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Sample field recordings</title>
+  <id>urn:uuid:60a76c80-d399-11d9-b93C-0003939e0af6</id>
+  <updated>2026-12-02T18:30:02Z</updated>
+  <entry>
+    <title type="html">Wind in the pines</title>
+    <link href="https://example.org/rec/pines"/>
+    <id>urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a</id>
+    <updated>2026-12-02T18:30:02Z</updated>
+    <summary>Soft wind, a creaking wooden fence, birds far away.</summary>
+  </entry>
+  <entry>
+    <title>Underground train</title>
+    <link href="https://example.org/rec/train"/>
+    <id>urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6b</id>
+    <updated>2026-12-01T09:00:00Z</updated>
+    <content type="html">&lt;p&gt;A heavy metal rumble, brakes screeching, a loud rushing tunnel.&lt;/p&gt;</content>
+  </entry>
+</feed>

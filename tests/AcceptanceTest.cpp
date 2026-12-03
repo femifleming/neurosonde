@@ -1682,6 +1682,84 @@ static void recording()
 }
 
 // ---- the radio and the weather, offline parts (requests 34, 41, 43, 44, 58, 63) -----------------------------------
+// ---- (1.3 words) outside text, your lexicon, describe (phase 3, items 3, 7, 8) ----------------------------------------
+static void words13()
+{
+    if (! section ("1.3 words: outside text, your lexicon, describe (phase 3 items 3, 7, 8; manual 1.3)")) return;
+    namespace S = ns::words::sources;
+    Host H; UI U (*H.P); U.page (3);
+    auto& hub = H.P->wordsHub();
+    auto* wv = dynamic_cast<ns::ui::WordsView*> (U.byType ("WordsView"));
+    check ("phase 3", "the notes page's centre panel has the notes / describe / sources / lexicon tabs", wv != nullptr);
+    if (! wv) return;
+    auto tab = [&] (int k) { U.click (wv, wv->tabCentre (k)); pump (60); };
+    // describe (item 8): the network says what it plays; silence says nothing
+    tab (1);
+    check ("phase 3.8", "the describe tab shows the describe view (the notes editor steps aside)", wv->mode() == 1 && ! U.all<juce::TextEditor>()[0]->isEnabled());
+    H.render (3.0, noise (0.25f), true);
+    pump (1200);
+    const auto& d = hub.description();
+    check ("phase 3.8", "describe: closest words with similarities, best first", d.valid && d.words.size() == 8 && d.words[0].second >= d.words[7].second, juce::String (d.line));
+    check ("phase 3.8", "describe: the active axes, the latent dimensions, the map node, a confidence", ! d.axes.empty() && d.latent.size() == 4 && d.bmu >= 0 && d.confidence > 0 && d.confidence <= 1,
+           juce::String ((int) d.axes.size()) + " axes, node " + juce::String (d.bmu) + ", confidence " + f2 (d.confidence));
+    check ("phase 3.8", "describe: only measurable axes are claimed (13 of 35)", [&] { int n = 0; for (auto m : d.heard.mask) n += m; return n == 13; }());
+    const size_t h0 = hub.history().items.size();
+    H.render (3.0, sine (110.0, 0.25f), true); pump (1200);
+    check ("phase 3.8", "describe: the description over time (one a second), and how much it changed", hub.history().items.size() > h0 + 1 && hub.history().items.back().change >= 0,
+           juce::String ((int) hub.history().items.size()) + " in the history, now: " + juce::String (hub.description().line));
+    // sources (item 3): every source has its switch; the journal and a text file feed the wire, which moves the sound
+    tab (2);
+    juce::StringArray missing;
+    for (int k = 0; k < S::kKinds; ++k) if (U.button (S::kindName (k)) == nullptr) missing.add (S::kindName (k));
+    check ("phase 3.3", "the sources view has text files, rss feeds, nws discussion, same headers, journal, speech, decoded inbox", missing.isEmpty(), "missing: " + missing.joinIntoString (", "));
+    H.set ("notesinf", 0); H.P->setNotes ("");
+    hub.clearWire(); hub.readAlong = false; hub.amount = 1.0f;
+    auto dir = scratch().getChildFile ("words13"); dir.createDirectory();
+    auto txt = dir.getChildFile ("night.txt"); txt.replaceWithText ("A dark, slow, vast cathedral in the fog.", false, false, "\n");
+    hub.setPath (S::kFile, txt.getFullPathName()); hub.source (S::kFile).rate = 30;
+    U.press (U.button ("text files"));
+    H.render (3.0, silence(), true); pump (800);
+    bool inWire = false; for (auto& it : hub.wireItems()) inWire = inWire || juce::String (it.text).contains ("cathedral");
+    check ("phase 3.3", "a text file reaches the wire when its source is switched on", hub.source (S::kFile).on && inWire, hub.source (S::kFile).status);
+    check ("phase 3.3", "the wire moves the sound like the notes do (notes' influence at 0)", H.eff ("tilt") < H.knob ("tilt") - 0.05f && H.eff ("width") > H.knob ("width") + 0.05f,
+           "tilt " + f2 (H.eff ("tilt")) + " (knob " + f2 (H.knob ("tilt")) + "), width " + f2 (H.eff ("width")) + " (knob " + f2 (H.knob ("width")) + ")");
+    U.press (U.button ("text files"));
+    // the inbox: neurosonde decodes no CW / FT8 / RTTY; an outside decoder's lines are taken
+    auto inbox = dir.getChildFile ("inbox"); inbox.createDirectory();
+    auto all = inbox.getChildFile ("ALL.TXT"); all.replaceWithText ("", false, false, "\n");
+    hub.setPath (S::kInbox, inbox.getFullPathName()); hub.source (S::kInbox).rate = 30;
+    U.press (U.button ("decoded inbox")); H.render (1.5, silence(), true); pump (400);
+    all.appendText ("261203_120015    14.074 Rx FT8    -12  0.2 1234 CQ DX K1ABC FN42\nCW: WIND AND RAIN TONIGHT\n", false, false, "\n");
+    H.render (2.5, silence(), true); pump (800);
+    bool calling = false; for (auto& it : hub.wireItems()) calling = calling || (it.source == S::kInbox && juce::String (it.text).contains ("calling distant"));
+    check ("phase 3.3", "decoded text (an outside decoder's FT8 / CW lines in the inbox) reaches the wire, call signs left out", calling, hub.source (S::kInbox).status);
+    U.press (U.button ("decoded inbox"));
+    // the speech source without a command says what it needs (nothing is built in)
+    U.press (U.button ("listen"));
+    check ("phase 3.3", "speech without a local command set says so (nothing in the cloud, nothing built in)", hub.source (S::kSpeech).status.contains ("command"), hub.source (S::kSpeech).status);
+    // your lexicon (item 7): an entry saved with its sound teaches its words; reset goes back to the built-in vocabulary
+    tab (0);
+    auto* ed = U.all<juce::TextEditor>()[0];
+    ed->setText ("zorblax glass shimmer", true); pump (40);
+    H.render (2.0, noise (0.25f), true); pump (600);
+    U.press (U.button ("save")); pump (800);
+    tab (3);
+    auto pl = hub.personal();
+    check ("phase 3.7", "a journal entry saved with its sound teaches its words (and a word the lexicon did not know)", pl && pl->find ("glass") && pl->find ("zorblax"), hub.lexiconStatus);
+    const auto file = juce::File (juce::String (H.P->brain().folder())).getChildFile ("lexicon-personal.txt");
+    check ("phase 3.7", "kept apart from the built-in lexicon (a file next to the brain)", file.existsAsFile());
+    juce::StringArray lexButtons; for (auto* t : { "keep learning", "use my words", "learn now", "whole journal", "export...", "import...", "reset" }) if (U.button (t) == nullptr && U.toggle (t) == nullptr) lexButtons.add (t);
+    check ("phase 3.7", "the lexicon view has keep learning, use my words, learn now, whole journal, export, import, reset", lexButtons.isEmpty(), "missing: " + lexButtons.joinIntoString (", "));
+    auto exported = dir.getChildFile ("lexicon.txt");
+    check ("phase 3.7", "export writes the personal lexicon", hub.exportPersonal (exported) && exported.loadFileAsString().contains ("zorblax"));
+    U.press (U.button ("reset"));
+    if (auto* m = juce::ModalComponentManager::getInstance()->getModalComponent (0)) { if (auto* aw = dynamic_cast<juce::AlertWindow*> (m)) aw->exitModalState (1); pump (120); }
+    check ("phase 3.7", "reset: back to the default vocabulary", hub.personal()->empty() && ! file.existsAsFile() && hub.overlay() == nullptr);
+    juce::String err;
+    check ("phase 3.7", "import brings an exported lexicon back", hub.importPersonal (exported, err) && hub.personal()->find ("zorblax"), err);
+    hub.resetPersonal(); tab (0);
+}
+
 static void radioOffline()
 {
     if (! section ("the radio and the weather pages, without the network (req 34, 43, 44, 58, 63)")) return;
@@ -1933,6 +2011,7 @@ int main (int argc, char** argv)
     acc::gain();
     acc::words();
     acc::journal();
+    acc::words13();   // (1.3 words)
     acc::presets();
     acc::timeline();
     acc::convolution();

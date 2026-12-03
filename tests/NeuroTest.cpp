@@ -3,6 +3,7 @@
 #include "../Source/Editor.h"
 #include "TestDir.h"
 #include <iostream>
+#include "NeuroTest13.h"   // (1.3 words)
 int main (int argc, char** argv)
 {
     // never train the user's real brain; NS_TEST_BRAIN_NAME gives a run its own folder (two runs at once on one machine
@@ -396,6 +397,7 @@ int main (int argc, char** argv)
     }
     int fails = 0;
     auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  ok   " : "  FAIL ") << what << "\n"; if (! ok) ++fails; };
+    if (std::getenv ("NS_WORDS13_ONLY") != nullptr) { words13Test (check, shots); std::cout << (fails ? juce::String (fails) + " FAILED" : juce::String ("all passed")) << "\n"; return fails ? 1 : 0; }   // (1.3 words: just these)
     auto proc = std::make_unique<ns::Processor>();
     proc->setPlayConfigDetails (2, 2, 48000, 512);
     proc->prepareToPlay (48000, 512);
@@ -1083,6 +1085,7 @@ int main (int argc, char** argv)
         check (proc->getCurrentProgram() == 1 && q->getCurrentProgram() == 1, "the preset comes back with the session (" + juce::String (proc->getCurrentProgram()) + " -> " + juce::String (q->getCurrentProgram()) + ")");
         proc->setCurrentProgram (0);
     }
+    words13Test (check, shots);   // (1.3 words) text sources, the personal lexicon, describe
     // ---- resizing: the window scales to any size (and fullscreen); every control stays inside
     {
         const auto dir = shots != juce::File() ? shots.getChildFile ("sizes") : juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("ns_sizes");

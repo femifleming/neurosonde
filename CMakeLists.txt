@@ -255,6 +255,13 @@ foreach(ns_weather_target Neurosonde Neurogrande NeuroTest NeurograndeTest)
 endforeach()
 # ---- end weather ----
 
+# (1.3 words) the text sources' fixtures (tests/data/words, and the weather's AFD) for WordsCheck and NeuroTest
+foreach(t WordsCheck NeuroTest NeurograndeTest)
+    if(TARGET ${t})
+        target_compile_definitions(${t} PRIVATE NS_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    endif()
+endforeach()
+
 # Windows gives a program 1 MB of stack (macOS and Linux 8 MB); the radio tests keep receivers, fake servers and
 # seconds of audio on the stack in main, so the test programs get 16 MB there (the plug-ins keep these on the heap)
 if(WIN32)
