@@ -165,6 +165,7 @@ struct EngineApi
     static float follow();                                     // Listen-mode loudness 0..1
     static float followOnset();                                // 1 on a detected onset (decays)
     static float quality();                                    // 1 normal .. 0.5 when the CPU is overloaded: cut voices/grains
+    static float quality(int forModule);                       // the same for a given app (threads of its own: pass its id)
     static void sendNote(int toModule, int type, int tag, float pitch, float vel, float z); // audio thread only
     static const float* tapHistory(int& size, int& writePos);  // rolling 30 s Tap history (mono L/R interleaved? no: L then R)
     static const float* tapHistoryR();

@@ -24,7 +24,23 @@ namespace tf
 Clock& EngineApi::clock() { return Engine::get().clock; }
 float EngineApi::follow() { return Engine::get().follow.load(std::memory_order_relaxed); }
 float EngineApi::followOnset() { return Engine::get().followOnset.load(std::memory_order_relaxed); }
-float EngineApi::quality() { Engine& e = Engine::get(); return std::min(e.quality.load(std::memory_order_relaxed), e.mprm[MP_QCAP].load(std::memory_order_relaxed)); }
+// the module running on this thread now (runModule sets it), so quality() can answer per app
+static thread_local int tlModule = -1;
+// Priorities under load (the user, 2026-12-03: "prioritize the quality of neurosonde over everything", then
+// obliqsound as the synth under it; the rest can be cheaper). The guard's level q steps 1 -> 0.75 -> 0.5 -> 0.25;
+// every other app sheds first, obliqsound only from 0.5, neurosonde only at the last step.
+float EngineApi::quality(int forModule)
+{
+    Engine& e = Engine::get();
+    const float q = e.quality.load(std::memory_order_relaxed), cap = e.mprm[MP_QCAP].load(std::memory_order_relaxed);
+    const int id = forModule >= 0 ? forModule : tlModule;
+    float v;
+    if (id == M_NEURO) v = q >= 0.5f ? 1.0f : 0.7f;
+    else if (id == M_OBLIQ) v = q >= 0.75f ? 1.0f : (q >= 0.5f ? 0.75f : 0.5f);
+    else v = q >= 1.0f ? 1.0f : (q >= 0.75f ? 0.6f : 0.5f);
+    return std::min(v, cap);
+}
+float EngineApi::quality() { return quality(-1); }
 void EngineApi::sendNote(int to, int type, int tag, float pitch, float vel, float z) { Engine::get().sendNoteNow(to, type, tag, pitch, vel, z); }
 const float* EngineApi::tapHistory(int& size, int& writePos)
 {
@@ -396,6 +412,7 @@ void threadAudioHelper()
 void Engine::runModule(int id, int n, float* iL, float* iR)
 {
     Module* m = mods[id];
+    tlModule = id;
     const auto t0 = std::chrono::steady_clock::now();
     std::memset(iL, 0, sizeof(float) * n);
     std::memset(iR, 0, sizeof(float) * n);
@@ -466,9 +483,9 @@ void Engine::guard(float load)
     if (mprm[MP_GUARD].load() < 0.5f) { quality.store(1.0f); mst[MS_QUALITY].store(1.0f); return; }
     float q = quality.load();
     if (cpuAvg > 0.70f) { ++overCount; underCount = 0; } else if (cpuAvg < 0.45f) { ++underCount; overCount = 0; } else { overCount = 0; underCount = 0; }
-    if (overCount > perSec && q > 0.5f)
+    if (overCount > perSec && q > 0.25f)
     {
-        q = std::max(0.5f, q - 0.25f);
+        q = std::max(0.25f, q - 0.25f);
         overCount = 0;
         mst[MS_GUARD_WHAT].store(1);
         mst[MS_GUARD_SEQ].store(mst[MS_GUARD_SEQ].load() + 1);
@@ -490,9 +507,9 @@ void Engine::guard(float load)
         if (settle.load() > 0) { /* apps just started: their first blocks are expensive; don't count it */ }
         else if (dx > 0)
         {
-            if (q > 0.5f)
+            if (q > 0.25f)
             {
-                q = std::max(0.5f, q - 0.25f);
+                q = std::max(0.25f, q - 0.25f);
                 overCount = 0;
                 mst[MS_GUARD_WHAT].store(1);
                 mst[MS_GUARD_SEQ].store(mst[MS_GUARD_SEQ].load() + 1);
@@ -508,15 +525,17 @@ void Engine::guard(float load)
     quality.store(q);
     mst[MS_QUALITY].store(q);
     // hard limit: over budget for 3 s even at reduced quality -> stop the hungriest app not on screen
-    if (cpuAvg > 0.85f && q <= 0.5f && settle.load() == 0) ++hardCount; else hardCount = std::max(0, hardCount - 2);
+    if (cpuAvg > 0.85f && q <= 0.25f && settle.load() == 0) ++hardCount; else hardCount = std::max(0, hardCount - 2);
     if (hardCount > perSec * 3)
     {
         hardCount = 0;
         int worst = -1;
         float wc = 0;
         const int focus = focusMod.load();
-        for (int s = 1; s < kMaxModules; ++s)
-            if (mods[s] && on[s].load() && s != focus && cost[s] > wc) { wc = cost[s]; worst = s; }
+        // never neurosonde or obliqsound while another app could go instead (their priority, see quality())
+        for (int pass = 0; pass < 2 && worst < 0; ++pass)
+            for (int s = 1; s < kMaxModules; ++s)
+                if (mods[s] && on[s].load() && s != focus && (pass == 1 || (s != M_NEURO && s != M_OBLIQ)) && cost[s] > wc) { wc = cost[s]; worst = s; }
         if (worst < 0 && focus > 0 && on[focus].load()) worst = focus;
         if (worst > 0)
         {

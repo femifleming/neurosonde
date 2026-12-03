@@ -175,7 +175,7 @@ private:
         {
             auto o = r.getMatchOptions();
             // under CPU pressure the shortwave engine keeps fewer receivers going (each is a whole signal chain)
-            const float q = EngineApi::quality();
+            const float q = EngineApi::quality(M_NEURO);
             const int cap = q >= 0.95f ? 4 : (q >= 0.75f ? 2 : 1);
             o.voices = std::min (cap, swVoices.load());
             o.targetMix = swTarget.load();
