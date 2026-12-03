@@ -10,6 +10,8 @@
 //              USB (RF f..f+B -> audio 0..B), LSB (mirrored), and AM on carriers only (both sidebands folded onto
 //              the audio band, as an envelope detector hears them; carriers put on the broadcast raster); best
 //              candidates, a score curve, and a choice with hysteresis (dwell, gain to jump, follow speed)
+//   (1.3)      the width matched follows the target's content (AM / both: 3 to 4.5 kHz); the score of staying is
+//              measured where each voice is; why each voice holds or moves, and a retune log, for the visual
 // JUCE-free; the analysers' push() is realtime-safe, everything else runs on a worker (Radio's matcher thread).
 #pragma once
 #include "RadioDsp.h"
@@ -380,6 +382,7 @@ struct TunerOptions
     float targetMix = 0.0f;            // 0 = the input's spectrum, 1 = the network's decoded mel spectrum
     bool shaping = true;               // EQ each voice so the sum follows the target envelope
     float minContrastDb = 3.0f;        // a target flatter than this (std of its dB shape) is not matched
+    bool judgeStay = true;             // (1.3) staying is scored where the voice is (false: only if its place is a candidate, as before)
 };
 
 /** the "radios use" choice (parameter swdemod): sidebands matched to 3 kHz (as always); AM on broadcast carriers,
@@ -533,12 +536,58 @@ private:
 };
 
 //==============================================================================
+/** why a voice is where it is, as of the last update (each is one branch of the decision in update()) */
+enum class Why : int
+{
+    Off = 0,             // not one of the voices in use
+    NoTarget,            // the target is silent or has no structure (flatter than minContrastDb): it holds still
+    NoCandidates,        // nothing to compare yet (no live slice, the atlas not scanned)
+    Jumped,              // it just retuned to the best place
+    Here,                // the best place is where it is
+    BelowMin,            // the best place scores below minScore: not worth a retune
+    Dwell,               // it retuned a moment ago and waits (the follow speed's dwell)
+    NotClearlyBetter     // the best place does not beat staying by the follow speed's margin
+};
+inline const char* whyText (Why w)
+{
+    switch (w)
+    {
+        case Why::Off: return "off";
+        case Why::NoTarget: return "holds: nothing to match (silence, or a flat spectrum)";
+        case Why::NoCandidates: return "waits: no part of the band seen yet";
+        case Why::Jumped: return "retuned: the best place beat staying by the threshold";
+        case Why::Here: return "on the best place";
+        case Why::BelowMin: return "holds: the best place scores below the minimum";
+        case Why::Dwell: return "holds: it retuned a moment ago (dwell)";
+        case Why::NotClearlyBetter: return "holds: the best place is not clearly better than staying";
+    }
+    return "";
+}
+
+/** a retune, for the log in the visual */
+struct RetuneEvent
+{
+    int64_t atMs = 0;            // the tuner's clock (TunerView::nowMs)
+    int voice = 0;
+    double fromKHz = 0; Side fromSide = Side::USB;
+    Candidate to;
+    float stayScore = -1;        // what staying scored at that moment (-1: its place was not judged)
+    int matchCells = 0;          // the width matched then
+};
+
 /** one voice, for the visual */
 struct VoiceView
 {
     bool active = false;
-    Candidate chosen;
+    Candidate chosen;                    // where it is (the score as last judged there)
+    Candidate best;                      // the best place it could go now
+    float stay = -1;                     // the score of staying where it is, now (-1: not judged: no data there)
+    Why why = Why::Off;
+    bool stayRemembered = false;         // stay is the place's last score: neither its live slice nor the atlas has it now
+    int jumps = 0;                       // retunes since the tuner was made
+    int64_t sinceMs = 0;                 // when it got where it is (TunerView::nowMs's clock)
     float gain = 0;                      // its weight in the fit (linear power)
+    std::vector<float> segment;          // the RF it plays, as audio cells (dB, modeCells)
     std::vector<float> shaped;           // its contribution after shaping (dB, kAudioCells)
     std::vector<float> eqDb;             // the shaping EQ (dB, kAudioCells)
     std::string status;                  // set by Radio: receiver and link state
@@ -550,11 +599,14 @@ struct TunerView
     std::vector<float> input, target, radio;          // current dB, kAudioCells each (target = what is matched)
     std::vector<float> inputHistory, radioHistory;    // kHistory rows x kAudioCells, oldest first
     std::vector<float> curve;                         // voice 1's score over the search range (max over sides), pooled
+    std::vector<float> curveUsb, curveLsb;            // the same for each sideband alone (-1: not judged there)
+    std::vector<std::pair<double, float>> amPoints;   // AM: the carriers found in the atlas (kHz) and their scores
     double curveLoKHz = 0, curveHiKHz = 0;
     std::vector<Candidate> candidates;                // voice 1's best candidates, best first
     Candidate chosen;                                 // voice 1
     int64_t chosenSinceMs = 0;
     std::vector<float> chosenSegment;                 // the RF dB voice 1 was matched on, as audio cells
+    std::vector<float> matchShape, matchWeights;      // what voice 1's scores compare: the target's dB shape and each cell's weight (matchCells)
     std::vector<float> live;                          // voice 1's live slice dB (IqSpectrum::kCells), centred on liveCentreKHz
     double liveCentreKHz = 0;
     std::array<VoiceView, 4> voices;
@@ -562,8 +614,17 @@ struct TunerView
     float fitError = 1;                               // |target - fit| / |target| (linear power) with all voices
     float atlasCoverage = 0;                          // fraction of the range seen in the last 30 s
     int localRetunes = 0, serverRetunes = 0, matchCells = 0;
+    int modeCells = 0, contentCells = 0;              // the mode's width; where the target's content ends (cells)
     float retuneLatencyMs = 0, bufferMs = 0;
     bool targetActive = false;
+    float contrastDb = 0;                             // the target's spectral contrast (std of its dB shape)
+    // the rules in force (TunerOptions, and what the follow speed makes of them)
+    bool usb = true, lsb = true, am = false;
+    float minScore = 0.35f, minContrastDb = 3.0f, jumpGain = 0.085f, followSpeed = 0.5f, liveBonus = 0.03f;
+    int64_t dwellMs = 270;
+    std::vector<RetuneEvent> retunes;                 // the latest, oldest first (up to kRetuneLog)
+    int64_t nowMs = 0;                                // the tuner's clock at its last update
+    static constexpr int kRetuneLog = 12;
 };
 
 class SpectralTuner
@@ -584,7 +645,11 @@ public:
         opt.targetMix = std::clamp (opt.targetMix, 0.0f, 1.0f);
     }
     TunerOptions options() const { std::lock_guard<std::mutex> l (m); return opt; }
-    void setRange (double loKHz, double hiKHz) { std::lock_guard<std::mutex> l (m); atlas.setRange (loKHz, hiKHz); scores.assign ((size_t) atlas.cells(), -1.0f); lastAtlas = -1000000; }
+    void setRange (double loKHz, double hiKHz)
+    {
+        std::lock_guard<std::mutex> l (m);
+        atlas.setRange (loKHz, hiKHz); scores.assign ((size_t) atlas.cells(), -1.0f); scoresUsb.clear(); scoresLsb.clear(); amScores.clear(); lastAtlas = -1000000;
+    }
     void rangeOf (double& lo, double& hi) const { std::lock_guard<std::mutex> l (m); lo = atlas.loKHz(); hi = atlas.hiKHz(); }
     void addRow (double startKHz, double spanKHz, const uint8_t* bins, int n, int64_t t) { std::lock_guard<std::mutex> l (m); atlas.addRow (startKHz, spanKHz, bins, n, t); }
     void setAtlasCells (int from, const float* v, int n, int64_t t) { std::lock_guard<std::mutex> l (m); atlas.setCells (from, v, n, t); }
@@ -605,7 +670,7 @@ public:
     }
 
     /** where a voice is now (the radio tells it: "same place" and the score of staying) */
-    void setCurrent (int voice, double dialKHz, Side side) { std::lock_guard<std::mutex> l (m); auto& v = vs[(size_t) std::clamp (voice, 0, kVoices - 1)]; v.dial = dialKHz; v.side = side; }
+    void setCurrent (int voice, double dialKHz, Side side) { std::lock_guard<std::mutex> l (m); auto& v = vs[(size_t) std::clamp (voice, 0, kVoices - 1)]; v.dial = dialKHz; v.side = side; v.knownStay = -1; }
     void noteRetune (bool local, float latencyMs) { std::lock_guard<std::mutex> l (m); (local ? localCount : serverCount)++; if (latencyMs >= 0) lastLatency = latencyMs; }
     void setRetuneStats (int local, int server, float latencyMs, float bufMs) { std::lock_guard<std::mutex> l (m); localCount = local; serverCount = server; lastLatency = latencyMs; bufferMs = bufMs; }
     void setVoiceStatus (int voice, const std::string& s) { std::lock_guard<std::mutex> l (m); vs[(size_t) std::clamp (voice, 0, kVoices - 1)].status = s; }
@@ -621,20 +686,34 @@ public:
         for (int v = 0; v < kVoices; ++v) { live[(size_t) v].update(); pre[(size_t) v].update(); }
         std::lock_guard<std::mutex> l (m);
         std::vector<Decision> out;
-        const int K = std::clamp ((int) std::lround (opt.bandwidthHz / kCellHz), 8, kAudioCells);
+        const int Kmode = std::clamp ((int) std::lround (opt.bandwidthHz / kCellHz), 8, kAudioCells);
         const int V = opt.voices;
-        matchCells = K;
         buildTarget();
+        lastUpdateMs = nowMs;
         float mx = -200; double mean = 0, var = 0;
-        for (int k = 0; k < K; ++k) { mx = std::max (mx, tgtDb[(size_t) k]); mean += tgtDb[(size_t) k]; }
-        mean /= K;
-        for (int k = 0; k < K; ++k) var += (tgtDb[(size_t) k] - mean) * (tgtDb[(size_t) k] - mean);
-        contrast = (float) std::sqrt (var / K);
+        for (int k = 0; k < Kmode; ++k) { mx = std::max (mx, tgtDb[(size_t) k]); mean += tgtDb[(size_t) k]; }
+        mean /= Kmode;
+        for (int k = 0; k < Kmode; ++k) var += (tgtDb[(size_t) k] - mean) * (tgtDb[(size_t) k] - mean);
+        contrast = (float) std::sqrt (var / Kmode);
         // silence, or no spectral structure (white-ish noise): nothing to match, hold still
         targetActive = mx > -90.0f && contrast >= opt.minContrastDb && (useOverride || input.ready() || opt.targetMix > 0);
-        if (! targetActive) { cands.clear(); return out; }
+        modeCells = Kmode;
+        if (! targetActive)
+        {
+            cands.clear(); kEff = 0; matchCells = std::min (Kmode, 120);
+            for (int v = 0; v < kVoices; ++v) vs[(size_t) v].why = v < V ? Why::NoTarget : Why::Off;
+            return out;
+        }
+        // (1.3) the width matched (the scores): up to where the target has content, never narrower than a sideband's
+        // 3 kHz nor wider than the mode's. AM and "both" match to 4.5 kHz so that content above 3 kHz can be found; a
+        // target with nothing up there gained nothing from it and lost a lot: every place was then also judged on
+        // 3-4.5 kHz, which the target says is silent, so the very stretch the input came from (with stations above
+        // 3 kHz) scored 0.24-0.95 against 0.99 at 3 kHz, and places that merely happened to be quiet up there won
+        // (tests/RadioDspCheck, "both", 11 of 16 seeds). The fit and the shaping still cover the mode's whole width.
+        const int K = matchWidthFor (Kmode, nowMs);
+        matchCells = K;
         std::array<float, kAudioCells> T {}, res {};
-        for (int k = 0; k < K; ++k) T[(size_t) k] = res[(size_t) k] = std::pow (10.0f, tgtDb[(size_t) k] / 10.0f);
+        for (int k = 0; k < Kmode; ++k) T[(size_t) k] = res[(size_t) k] = std::pow (10.0f, tgtDb[(size_t) k] / 10.0f);
         const bool atlasPass = opt.useAtlas && atlas.cells() > 0 && nowMs - lastAtlas >= atlasEveryMs * V;
         if (atlasPass) lastAtlas = nowMs;
         std::vector<const float*> cols;
@@ -650,6 +729,7 @@ public:
                 a[(size_t) k] = std::max (a[(size_t) k], rmx - 60.0f);
                 w[(size_t) k] = opt.energyWeighted ? std::clamp ((a[(size_t) k] - (rmx - 40.0f)) / 40.0f, 0.05f, 1.0f) : 1.0f;
             }
+            if (v == 0) { a0 = a; w0 = w; k0 = K; }
             std::vector<Candidate> found;
             searchLive (v, K, found);
             if (atlasPass) { vs_.atlasCands.clear(); searchAtlas (v, K, nowMs, vs_.atlasCands); }
@@ -672,36 +752,60 @@ public:
             // the score of staying
             float stay = -1;
             for (auto& c : found) if (c.side == vs_.side && std::abs (c.dialKHz - vs_.dial) * 1000.0 < 1.5 * kCellHz) stay = std::max (stay, c.score);
+            // (1.3) the score of staying is measured where the voice is, not only looked up among the candidates. The atlas
+            // hands over its best places only, and a voice after the first matches a residual that changes whenever an
+            // earlier voice moves, so its place often was not among them; after a server retune its live slice is still
+            // the old one (0.2-0.9 s of IQ buffered). Its place then counted -1, "not judged", anything above the minimum
+            // beat it, and the voice left places it had just chosen (the match view's retune log showed it; measured in
+            // tests/RadioDspCheck). Where there is no data at all, the place keeps its last score for kStayMemoryMs.
+            if (opt.judgeStay)
+            {
+                stay = std::max (stay, scoreHere (v, K, vs_.dial, vs_.side));
+                if (stay > -1) { vs_.knownStay = stay; vs_.knownStayMs = nowMs; vs_.stayRemembered = false; }
+                else if (vs_.knownStay > -1 && nowMs - vs_.knownStayMs <= kStayMemoryMs) { stay = vs_.knownStay; vs_.stayRemembered = true; }
+                else vs_.stayRemembered = false;
+            }
             if (v == 0) cands = kept;
-            if (! kept.empty())
+            vs_.stay = stay;
+            vs_.best = kept.empty() ? Candidate {} : kept.front();
+            if (kept.empty()) vs_.why = Why::NoCandidates;
+            else
             {
                 const auto& best = kept.front();
-                const float f = std::clamp (opt.followSpeed, 0.0f, 1.0f);
-                const int64_t dwell = (int64_t) (1000.0 * (1 - f) * (1 - f) + 20.0);
-                const float gain = 0.15f * (1 - f) + 0.01f;
+                const int64_t dwell = dwellMs();
+                const float gain = jumpGain();
                 const bool same = best.side == vs_.side && std::abs (best.dialKHz - vs_.dial) * 1000.0 < 1.5 * kCellHz;
                 if (best.score >= opt.minScore && ! same && nowMs - vs_.lastJump >= dwell && best.score > stay + gain)
                 {
                     out.push_back ({ v, true, best, best.live });
+                    log.push_back ({ nowMs, v, vs_.dial, vs_.side, best, stay, K });
+                    if ((int) log.size() > TunerView::kRetuneLog) log.erase (log.begin());
                     vs_.lastJump = nowMs; vs_.chosen = best; vs_.since = nowMs; vs_.dial = best.dialKHz; vs_.side = best.side;
+                    vs_.why = Why::Jumped; ++vs_.jumps; vs_.stay = best.score;
+                    vs_.knownStay = best.score; vs_.knownStayMs = nowMs; vs_.stayRemembered = false;
+                    if (stay <= -1) ++unjudgedJumps;
                 }
-                else if (same) vs_.chosen = best;
+                else
+                {
+                    if (same) vs_.chosen = best;
+                    vs_.why = same ? Why::Here : best.score < opt.minScore ? Why::BelowMin : nowMs - vs_.lastJump < dwell ? Why::Dwell : Why::NotClearlyBetter;
+                }
             }
             // its contribution and the residual for the next voice
-            segment (v, vs_.dial, vs_.side, K, vs_.R.data());
+            segment (v, vs_.dial, vs_.side, Kmode, vs_.R.data());
             double num = 0, den = 0;
-            for (int k = 0; k < K; ++k) { num += (double) res[(size_t) k] * vs_.R[(size_t) k]; den += (double) vs_.R[(size_t) k] * vs_.R[(size_t) k]; }
+            for (int k = 0; k < Kmode; ++k) { num += (double) res[(size_t) k] * vs_.R[(size_t) k]; den += (double) vs_.R[(size_t) k] * vs_.R[(size_t) k]; }
             vs_.gain = den > 0 ? (float) std::max (0.0, num / den) : 0.0f;
-            for (int k = 0; k < K; ++k) res[(size_t) k] = std::max (res[(size_t) k] - vs_.gain * vs_.R[(size_t) k], 0.0f);
+            for (int k = 0; k < Kmode; ++k) res[(size_t) k] = std::max (res[(size_t) k] - vs_.gain * vs_.R[(size_t) k], 0.0f);
             cols.push_back (vs_.R.data());
         }
         for (int v = V; v < kVoices; ++v) vs[(size_t) v].active = false;
         // fit all gains together, then shape each voice towards its share of the target
         std::array<float, kVoices> g {};
         for (int v = 0; v < V; ++v) g[(size_t) v] = vs[(size_t) v].gain;
-        nnls (cols, T.data(), K, g.data());
+        nnls (cols, T.data(), Kmode, g.data());
         double e = 0, t2 = 0;
-        for (int k = 0; k < K; ++k)
+        for (int k = 0; k < Kmode; ++k)
         {
             double fit = 0; for (int v = 0; v < V; ++v) fit += (double) g[(size_t) v] * vs[(size_t) v].R[(size_t) k];
             e += (T[(size_t) k] - fit) * (T[(size_t) k] - fit); t2 += (double) T[(size_t) k] * T[(size_t) k];
@@ -712,18 +816,18 @@ public:
             auto& vs_ = vs[(size_t) v];
             vs_.gain = g[(size_t) v];
             const auto& P = pre[(size_t) v].power();
-            float pmx = -200; for (int k = 0; k < K; ++k) pmx = std::max (pmx, toDb (P[(size_t) k]));
+            float pmx = -200; for (int k = 0; k < Kmode; ++k) pmx = std::max (pmx, toDb (P[(size_t) k]));
             for (int k = 0; k < kAudioCells; ++k)
             {
                 float want = 0.0f;
                 if (opt.shaping && pmx > -100.0f)
                 {
-                    const int kk = std::min (k, K - 1);
+                    const int kk = std::min (k, Kmode - 1);
                     double sum = 0; for (int u = 0; u < V; ++u) sum += (double) g[(size_t) u] * vs[(size_t) u].R[(size_t) kk];
                     const double share = sum > 1e-20 ? g[(size_t) v] * vs_.R[(size_t) kk] / sum : 1.0 / V;
                     const double desired = T[(size_t) kk] * share;
                     want = std::clamp ((float) (10.0 * std::log10 (std::max (desired, 1e-14) / std::max ((double) P[(size_t) kk], 1e-14))), -30.0f, 24.0f);
-                    if (k >= K) want = std::min (want, 0.0f) - 12.0f;      // beyond the matched band: quieter
+                    if (k >= Kmode) want = std::min (want, 0.0f) - 12.0f;      // beyond the voice's band: quieter
                 }
                 vs_.eqDb[(size_t) k] += 0.3f * (want - vs_.eqDb[(size_t) k]);
                 vs_.shaped[(size_t) k] = toDb (P[(size_t) k]) + vs_.eqDb[(size_t) k];
@@ -734,6 +838,8 @@ public:
     }
 
     float fitErrorNow() const { std::lock_guard<std::mutex> l (m); return fitError; }
+    /** retunes made from a place that could not be judged (tests: what TunerOptions::judgeStay is for) */
+    int unjudgedRetunes() const { std::lock_guard<std::mutex> l (m); return unjudgedJumps; }
     /** the target's spectral contrast (std of its dB over the matched cells) */
     float targetContrastDb() const { std::lock_guard<std::mutex> l (m); return contrast; }
     /** tests / offline use: match this target (dB per cell) instead of the input */
@@ -743,6 +849,24 @@ public:
     float voiceGain (int voice) const { std::lock_guard<std::mutex> l (m); return vs[(size_t) std::clamp (voice, 0, kVoices - 1)].gain; }
     /** the target that is being matched (dB per cell) */
     std::array<float, kAudioCells> targetDb() const { std::lock_guard<std::mutex> l (m); return tgtDb; }
+    /** voice 1's score at a dial position on the atlas, as the last update judged places (its target shape, weights
+        and width); AM looks for the carrier within +-50 Hz. -1 where it cannot be judged (outside the range, too
+        near its edge, nothing matched yet). */
+    float scoreOf (double dialKHz, Side side) const
+    {
+        std::lock_guard<std::mutex> l (m);
+        const int n = atlas.cells();
+        if (k0 <= 0 || n <= 0) return -1;
+        const float* rf = atlas.dB().data();
+        if (side == Side::AM)
+        {
+            const int cd = atlas.cellAt (dialKHz);
+            int c = -1;
+            for (int d = -2; d <= 2; ++d) if (cd + d >= 0 && cd + d < n && (c < 0 || rf[cd + d] > rf[c])) c = cd + d;
+            return c < 0 ? -1.0f : nccAt (a0.data(), w0.data(), k0, rf, n, c, Side::AM);
+        }
+        return nccAt (a0.data(), w0.data(), k0, rf, n, (int) std::lround ((dialKHz - atlas.loKHz()) * 1000.0 / kCellHz), side);
+    }
 
     /** the full picture for the visual */
     void view (TunerView& v, int curvePoints = 1024) const
@@ -756,43 +880,116 @@ public:
         std::lock_guard<std::mutex> l (m);
         v.target.assign (tgtDb.begin(), tgtDb.end());
         v.curveLoKHz = atlas.loKHz(); v.curveHiKHz = atlas.hiKHz();
-        v.curve.assign ((size_t) curvePoints, -1.0f);
-        const int n = (int) scores.size();
-        for (int c = 0; c < n; ++c)
+        auto pool = [&] (const std::vector<float>& src, std::vector<float>& dst)
         {
-            const int p = (int) ((int64_t) c * curvePoints / std::max (1, n));
-            v.curve[(size_t) p] = std::max (v.curve[(size_t) p], scores[(size_t) c]);
-        }
+            dst.assign ((size_t) curvePoints, -1.0f);
+            const int n = (int) src.size();
+            for (int c = 0; c < n; ++c)
+            {
+                const int p = (int) ((int64_t) c * curvePoints / std::max (1, n));
+                dst[(size_t) p] = std::max (dst[(size_t) p], src[(size_t) c]);
+            }
+        };
+        pool (scores, v.curve); pool (scoresUsb, v.curveUsb); pool (scoresLsb, v.curveLsb);
+        v.amPoints = amScores;
         v.candidates = cands; v.chosen = vs[0].chosen; v.chosenSinceMs = vs[0].since;
         v.live = liveDb; v.liveCentreKHz = liveCentre;
         v.localRetunes = localCount; v.serverRetunes = serverCount; v.retuneLatencyMs = lastLatency; v.bufferMs = bufferMs;
-        v.matchCells = matchCells; v.targetActive = targetActive; v.fitError = fitError; v.voiceCount = opt.voices;
+        v.matchCells = matchCells; v.modeCells = modeCells; v.contentCells = contentCells;
+        v.targetActive = targetActive; v.contrastDb = contrast; v.fitError = fitError; v.voiceCount = opt.voices;
+        v.usb = opt.usb; v.lsb = opt.lsb; v.am = opt.am; v.minScore = opt.minScore; v.minContrastDb = opt.minContrastDb;
+        v.jumpGain = jumpGain(); v.dwellMs = dwellMs(); v.followSpeed = opt.followSpeed; v.liveBonus = opt.useLive ? opt.liveBonus : 0.0f;
+        v.retunes = log; v.nowMs = lastUpdateMs;
         v.atlasCoverage = atlas.coverage (lastAtlas, 30000);
+        const int segCells = std::clamp (modeCells, 0, kAudioCells);
         for (int i = 0; i < kVoices; ++i)
         {
             auto& o = v.voices[(size_t) i]; const auto& s = vs[(size_t) i];
-            o.active = s.active; o.chosen = s.chosen; o.gain = s.gain; o.status = s.status;
+            o.active = s.active; o.chosen = s.chosen; o.best = s.best; o.stay = s.stay; o.why = s.active ? s.why : Why::Off;
+            o.jumps = s.jumps; o.sinceMs = s.since; o.gain = s.gain; o.status = s.status; o.stayRemembered = s.stayRemembered;
             o.eqDb.assign (s.eqDb.begin(), s.eqDb.end()); o.shaped.assign (s.shaped.begin(), s.shaped.end());
+            o.segment.assign ((size_t) segCells, -140.0f);
+            for (int k = 0; k < segCells; ++k) o.segment[(size_t) k] = toDb (s.R[(size_t) k]);
         }
-        v.chosenSegment.assign ((size_t) matchCells, -140.0f);
-        for (int k = 0; k < matchCells; ++k) v.chosenSegment[(size_t) k] = toDb (vs[0].R[(size_t) k]);
+        v.chosenSegment = v.voices[0].segment;
+        v.matchShape.assign (a0.begin(), a0.begin() + std::clamp (k0, 0, kAudioCells)); v.matchWeights.assign (w0.begin(), w0.begin() + std::clamp (k0, 0, kAudioCells));
     }
 
 private:
     struct VoiceState
     {
         bool active = false;
-        Candidate chosen;
+        Candidate chosen, best;
         int64_t lastJump = -1000000, since = 0;
         double dial = 0;
         Side side = Side::USB;
-        float gain = 0;
+        float gain = 0, stay = -1, knownStay = -1;
+        int64_t knownStayMs = 0;
+        bool stayRemembered = false;
+        Why why = Why::Off;
+        int jumps = 0;
         std::array<float, kAudioCells> R {}, eqDb {}, shaped {};
         std::vector<Candidate> atlasCands;
         std::string status;
     };
+    static constexpr int64_t kStayMemoryMs = 1500;    // a place with no data at all keeps its last score this long
+    /** voice v's score at its own place on its live slice if that covers the stretch (with the live bonus, as its live
+        candidates have), else on the atlas if the atlas has seen the stretch; -1 where neither has the data */
+    float scoreHere (int v, int K, double dial, Side side) const
+    {
+        auto judge = [&] (const float* rf, int n, double baseKHz) -> float
+        {
+            if (side == Side::AM)
+            {
+                const int cd = (int) std::floor ((dial - baseKHz) * 1000.0 / kCellHz);
+                int c = -1;
+                for (int d = -2; d <= 2; ++d) if (cd + d >= 0 && cd + d < n && (c < 0 || rf[cd + d] > rf[c])) c = cd + d;
+                return c < 0 ? -1.0f : nccAt (a.data(), w.data(), K, rf, n, c, Side::AM);
+            }
+            return nccAt (a.data(), w.data(), K, rf, n, (int) std::lround ((dial - baseKHz) * 1000.0 / kCellHz), side);
+        };
+        const auto& lv = live[(size_t) v];
+        if (opt.useLive && lv.ready())
+        {
+            const float s = judge (lv.dB().data(), IqSpectrum::kCells, lv.centreKHz() - IqSpectrum::kHalf * kCellHz / 1000.0);
+            if (s > -1) return s + opt.liveBonus;
+        }
+        const int n = atlas.cells();
+        if (n <= 0) return -1;
+        const int c0 = atlas.cellAt (dial);
+        const int lo = side == Side::USB ? c0 : c0 - K, hi = side == Side::LSB ? c0 : c0 + K;
+        if (lo < 0 || hi > n) return -1;
+        for (int c = lo; c < hi; ++c) if (atlas.times()[(size_t) c] <= 0) return -1;        // not seen yet
+        return judge (atlas.dB().data(), n, atlas.loKHz());
+    }
+    /** the follow speed's rules: how long a voice waits after a retune, and by how much a place must beat staying */
+    int64_t dwellMs() const { const float f = std::clamp (opt.followSpeed, 0.0f, 1.0f); return (int64_t) (1000.0 * (1 - f) * (1 - f) + 20.0); }
+    float jumpGain() const { const float f = std::clamp (opt.followSpeed, 0.0f, 1.0f); return 0.15f * (1 - f) + 0.01f; }
     static int64_t wallMs() { return (int64_t) std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now().time_since_epoch()).count(); }
     bool sideOn (Side s) const { return s == Side::USB ? opt.usb : s == Side::LSB ? opt.lsb : opt.am; }
+
+    /** the cells matched (see update()): up to the target's content edge (the last cell within kContentDb of its
+        peak, what the energy weighting counts with a quarter or more, less the analysis' own leakage: a Hann
+        window's main lobe reaches 2 bins, ~2 cells, past the last component), between min (3 kHz, the mode's width)
+        and the mode's width. It widens at once when content appears and narrows after the target has been narrower
+        for kWidthHoldMs (speech: fricatives come and go). */
+    static constexpr float kContentDb = 30.0f;
+    static constexpr int kLeakCells = 2;
+    static constexpr int64_t kWidthHoldMs = 500;
+    int matchWidthFor (int Kmode, int64_t nowMs)
+    {
+        constexpr int kSidebandCells = 120;
+        const int lo = std::min (Kmode, kSidebandCells);
+        float rmx = -200; for (int k = 0; k < Kmode; ++k) rmx = std::max (rmx, tgtDb[(size_t) k]);
+        int edge = 0; for (int k = Kmode; --k >= 0;) if (tgtDb[(size_t) k] > rmx - kContentDb) { edge = k + 1; break; }
+        edge = edge >= Kmode ? Kmode : std::max (0, edge - kLeakCells);
+        contentCells = edge;
+        const int want = std::clamp (edge, lo, Kmode);
+        if (want >= kEff) { kEff = want; widthMs = nowMs; }
+        else if (nowMs - widthMs >= kWidthHoldMs) kEff = want;
+        kEff = std::clamp (kEff, lo, Kmode);
+        return kEff;
+    }
 
     void buildTarget()
     {
@@ -847,11 +1044,18 @@ private:
         const float* rf = atlas.dB().data();
         const int step = std::max (1, n / 16000);
         // sidebands: every dial position (on a coarser step for very wide ranges)
+        std::vector<float> su, sl;                       // (voice 1: each sideband's own, for the visual)
+        if (v == 0) { su.assign ((size_t) n, -1.0f); sl.assign ((size_t) n, -1.0f); }
         auto bestSsb = [&] (int c, Side& bs)
         {
             float b = -2;
             for (Side s : { Side::USB, Side::LSB })
-                if (sideOn (s)) { const float sc = nccAt (a.data(), w.data(), K, rf, n, c, s); if (sc > b) { b = sc; bs = s; } }
+                if (sideOn (s))
+                {
+                    const float sc = nccAt (a.data(), w.data(), K, rf, n, c, s);
+                    if (v == 0) (s == Side::USB ? su : sl)[(size_t) c] = sc;
+                    if (sc > b) { b = sc; bs = s; }
+                }
             return b;
         };
         std::vector<float> sc ((size_t) n, -1.0f);
@@ -859,12 +1063,14 @@ private:
         if (opt.usb || opt.lsb)
             for (int c = 0; c < n; c += step) { Side bs = Side::USB; sc[(size_t) c] = bestSsb (c, bs); sd[(size_t) c] = (uint8_t) bs; }
         // AM: only on carriers (anywhere else an envelope detector makes a mess of whatever is there, not this)
+        std::vector<std::pair<double, float>> amp;
         if (opt.am)
         {
             findCarriers (rf, n, K, carriers);
             for (int c : carriers)
             {
                 const float b = nccAt (a.data(), w.data(), K, rf, n, c, Side::AM);
+                if (v == 0 && b > -1) amp.push_back ({ carrierKHz (rf, n, c, atlas.loKHz()), b });
                 if (b > sc[(size_t) c]) { sc[(size_t) c] = b; sd[(size_t) c] = (uint8_t) Side::AM; }
             }
         }
@@ -894,7 +1100,7 @@ private:
                 if (b > -1) add (c, bs, b);
             }
         }
-        if (v == 0) scores.swap (sc);
+        if (v == 0) { scores.swap (sc); scoresUsb.swap (su); scoresLsb.swap (sl); amScores.swap (amp); }
     }
     /** linear power of the RF at a dial position, as audio cells: the voice's live slice if it covers it, else the atlas */
     void segment (int v, double dial, Side side, int K, float* out) const
@@ -935,11 +1141,18 @@ private:
     std::vector<float> scores, liveDb;
     std::vector<int> carriers;                        // scratch (worker)
     std::array<float, kAudioCells> a {}, w {}, tgtDb {};
+    std::array<float, kAudioCells> a0 {}, w0 {};      // voice 1's shape and weights as last matched (scoreOf)
+    int k0 = 0;
     std::array<VoiceState, kVoices> vs;
     std::vector<Candidate> cands;
     double liveCentre = 0;
     int64_t lastAtlas = -1000000;
-    int localCount = 0, serverCount = 0, matchCells = 0;
+    int localCount = 0, serverCount = 0, matchCells = 0, unjudgedJumps = 0;
+    int kEff = 0, contentCells = 0, modeCells = 0;    // the width matched, the target's content edge, the mode's width (cells)
+    int64_t widthMs = -1000000, lastUpdateMs = 0;
+    std::vector<RetuneEvent> log;                     // the latest retunes (TunerView::kRetuneLog)
+    std::vector<float> scoresUsb, scoresLsb;          // voice 1's atlas scores per sideband
+    std::vector<std::pair<double, float>> amScores;   // voice 1's AM carriers (kHz) and scores
     float lastLatency = 0, bufferMs = 0, fitError = 1, contrast = 0;
     bool targetActive = false, useOverride = false;
     std::array<float, kAudioCells> overrideDb {};

@@ -26,7 +26,7 @@ public:
         auto top = r.removeFromTop (r.getHeight() * 0.5f);
         g.setFont (font (11.5f)); g.setColour (isMouseOverOrDragging() ? C::text : C::text2);
         g.drawText (name.toLowerCase(), top.reduced (2, 0), juce::Justification::bottomLeft);
-        g.setFont (mono (11)); g.setColour (C::text); g.drawText (param.getCurrentValueAsText(), top.reduced (2, 0), juce::Justification::bottomRight);
+        g.setFont (mono (11)); g.setColour (C::text); g.drawText (valueText ? valueText() : param.getCurrentValueAsText(), top.reduced (2, 0), juce::Justification::bottomRight);
         if (badge.isNotEmpty())
         {
             const float bx = 2 + textWidth (font (11.5f), name.toLowerCase()) + 8, bw = textWidth (mono (9), badge) + 8;
@@ -73,6 +73,7 @@ public:
         param.beginChangeGesture(); param.setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, param.getValue() + w.deltaY * 0.05f)); param.endChangeGesture();
     }
     juce::String badge;   // e.g. "wx 3": a weather source is mapped here
+    std::function<juce::String()> valueText;   // (optional) what the value means, instead of the parameter's own text
 private:
     bool menuOpen = false;
     void set (const juce::MouseEvent& e) { param.setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, (e.position.x - 4) / (float) juce::jmax (1, getWidth() - 8))); }

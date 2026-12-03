@@ -1,7 +1,9 @@
 // NeuroTest: instantiate the processor like a host would, play into it, check the output, and screenshot every page.
 //   NeuroTest [--shots dir]
+//   NeuroTest --radio-shots dir     the radio page drawn from a fake receiver's data (offline): receiver, zoom, match
 #include "../Source/Editor.h"
 #include "TestDir.h"
+#include "FakeKiwi.h"
 #include <iostream>
 int main (int argc, char** argv)
 {
@@ -391,6 +393,117 @@ int main (int argc, char** argv)
         run (1.0, false);
         std::cout << (fails2 ? juce::String (fails2) + " FAILED" : juce::String ("all passed")) << "\n";
         return fails2 ? 1 : 0;
+    }
+    juce::File radioShots;
+    for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--radio-shots" && i + 1 < argc) radioShots = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
+    if (radioShots != juce::File())
+    {
+        // (1.3) the radio page drawn from received data, offline and repeatable: a fake KiwiSDR on localhost
+        // (tests/FakeKiwi.h) with a 40 m band of stations; the receiver view (not connected, zoomed out, zoomed in), the
+        // match view and the receiver view while match mode scans. Real time: the rows arrive as they would.
+        radioShots.createDirectory();
+        int fails4 = 0;
+        auto check4 = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  ok   " : "  FAIL ") << what << "\n"; if (! ok) ++fails4; };
+        auto shot = [&] (ns::Processor& Q, int view, const juce::String& name) { const auto f = radioShots.getChildFile (name + ".png"); check4 (ns::Editor::snapshot (Q, 9, f, view), "screenshot " + f.getFileName()); };
+        {
+            ns::Processor Q; Q.setPlayConfigDetails (2, 2, 48000, 512); Q.prepareToPlay (48000, 512);
+            shot (Q, 0, "receiver-not-connected");
+        }
+        using ns::test::FakeStation;
+        ns::test::FakeKiwi fk;
+        for (double f : { 7004.5, 7012.0, 7019.3, 7023.8, 7031.1, 7036.6 }) fk.band.push_back ({ FakeStation::Cw, f, 18.0f + (float) std::fmod (f * 13.0, 25.0) });
+        for (double f : { 7047.5, 7074.0 }) fk.band.push_back ({ FakeStation::Digital, f, 28.0f });
+        for (double f : { 7088.0, 7101.0, 7113.5, 7128.0, 7146.0, 7160.0, 7171.5, 7183.0, 7194.0 }) fk.band.push_back ({ FakeStation::Lsb, f, 22.0f + (float) std::fmod (f * 7.0, 26.0) });
+        for (double f : { 7205.0, 7215.0, 7225.0, 7240.0, 7250.0, 7260.0, 7275.0, 7285.0, 7295.0 }) fk.band.push_back ({ FakeStation::Am, f, 38.0f + (float) std::fmod (f * 3.0, 20.0) });
+        fk.band.push_back ({ FakeStation::Carrier, 7232.5, 50.0f });
+        check4 (fk.start(), "fake receiver on " + juce::String (fk.url()));
+        ns::Processor P; P.setPlayConfigDetails (2, 2, 48000, 512); P.prepareToPlay (48000, 512);
+        juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; double ph[4] = {}; int64_t n = 0;
+        auto run = [&] (double seconds, bool voice)
+        {
+            const auto end = juce::Time::getMillisecondCounterHiRes() + seconds * 1000;
+            while (juce::Time::getMillisecondCounterHiRes() < end)
+            {
+                for (int i = 0; i < 512; ++i, ++n)
+                {
+                    float x = 0;
+                    if (voice)        // a voice-like input: a 180 Hz buzz through two formants, phrases with pauses
+                    {
+                        const double t = (double) n / 48000, env = std::max (0.0, std::sin (t * 2.1));
+                        const double fr[4] = { 180, 540, 720, 2340 }, a[4] = { 0.10, 0.08, 0.07, 0.03 };
+                        for (int k = 0; k < 4; ++k) { ph[k] += 2 * M_PI * fr[k] / 48000; x += (float) (env * a[k] * std::sin (ph[k])); }
+                    }
+                    b.setSample (0, i, x); b.setSample (1, i, x);
+                }
+                P.processBlock (b, m);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            }
+        };
+        auto& rx = P.radioRx();
+        rx.connectTo (fk.url());
+        rx.setFrequency (7101.0); rx.setMode (ns::radio::Mode::LSB);
+        rx.setWaterfallZoom (7); rx.setWaterfallCentre (7150.0); rx.setWaterfallSpeed (4);
+        P.radioUserOn.store (true);
+        for (int k = 0; k < 20 && rx.linkState() != ns::radio::LinkState::Connected; ++k) run (0.5, false);
+        run (22.0, false);
+        check4 (rx.waterfallRowsWritten() > 300, "rows from the fake receiver: " + juce::String (rx.waterfallRowsWritten()));
+        shot (P, 0, "receiver");
+        rx.setWaterfallZoom (10); rx.setWaterfallCentre (7074.0); rx.setFrequency (7074.0); rx.setMode (ns::radio::Mode::USB);
+        run (1.0, false);
+        shot (P, 0, "receiver-zoom-just-changed");
+        run (12.0, false);
+        shot (P, 0, "receiver-zoom");
+        {   // the waterfall alone, the pointer on a station: what a click would do; then auto levels in 10 dB steps
+            ns::ui::WaterfallView wv (P); wv.setSize (920, 600);
+            auto draw = [&] (const juce::String& name)
+            {
+                juce::Image im (juce::Image::ARGB, 920 * 2, 600 * 2, true);
+                { juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale (2.0f)); wv.paintEntireComponent (g, false); }
+                const auto f = radioShots.getChildFile (name + ".png"); f.deleteFile();
+                juce::FileOutputStream os (f); check4 (os.openedOk() && juce::PNGImageFormat().writeImageToStream (im, os), "screenshot " + f.getFileName());
+            };
+            { juce::Image warm (juce::Image::ARGB, 920, 600, true); juce::Graphics g (warm); wv.paintEntireComponent (g, false); }   // (the history drawn once)
+            {   // what a frame costs here (into a native image, as on screen)
+                juce::Image fr (juce::Image::ARGB, 920, 600, true);
+                std::vector<double> t; for (int k = 0; k < 60; ++k) { run (0.03, false); juce::Graphics g (fr); const double t0 = juce::Time::getMillisecondCounterHiRes(); wv.paintEntireComponent (g, false); t.push_back (juce::Time::getMillisecondCounterHiRes() - t0); }
+                std::sort (t.begin(), t.end());
+                std::cout << "  (waterfall 920 x 600: a frame " << juce::String (t[t.size() / 2], 2) << " ms median, " << juce::String (t.back(), 2) << " ms worst)\n";
+            }
+            wv.showPointer ({ wv.xAtKHz (7074.7), (float) wv.waterfallArea().getY() + 90.0f });
+            draw ("waterfall-pointer");
+            wv.showPointer ({ -1, -1 });
+            wv.autoRange(); wv.stepDb = 10;
+            draw ("waterfall-auto-steps");
+            wv.stepDb = 0; rx.setWaterfallRange (-130, -30);
+        }
+        // match mode: the shortwave engine on layer 1, two voices, sidebands and AM, the 40 m range
+        rx.setWaterfallZoom (7); rx.setWaterfallCentre (7150.0); rx.setFrequency (7101.0); rx.setMode (ns::radio::Mode::LSB);
+        P.apvts.getParameter ("l1mode")->setValueNotifyingHost (P.apvts.getParameter ("l1mode")->convertTo0to1 ((float) ns::Mode::Shortwave));
+        P.apvts.getParameter ("l1on")->setValueNotifyingHost (1.0f);
+        P.apvts.getParameter ("swvoices")->setValueNotifyingHost (P.apvts.getParameter ("swvoices")->convertTo0to1 (1.0f));
+        P.apvts.getParameter ("swdemod")->setValueNotifyingHost (P.apvts.getParameter ("swdemod")->convertTo0to1 (2.0f));
+        P.apvts.getParameter ("swtarget")->setValueNotifyingHost (0.0f);
+        rx.setMatchRange (7000.0, 7300.0);
+        for (int k = 0; k < 48; ++k)
+        {
+            run (0.5, true);
+            if (std::getenv ("NS_DBG")) { ns::radio::match::TunerView q; rx.getMatchView (q); std::cout << "  [dbg] " << k << " active " << q.targetActive << " K " << q.matchCells << " content " << q.contentCells << " mode " << q.modeCells << " v1 " << q.voices[0].chosen.dialKHz << " jumps " << q.voices[0].jumps << "\n"; }
+        }
+        ns::radio::match::TunerView tv; rx.getMatchView (tv);
+        // (the input pauses: a shot while it holds, and one in the middle of a phrase)
+        for (int k = 0; k < 60 && tv.targetActive; ++k) { run (0.1, true); rx.getMatchView (tv); }
+        shot (P, 1, "match-holding");
+        for (int k = 0; k < 60 && ! tv.targetActive; ++k) { run (0.1, true); rx.getMatchView (tv); }
+        run (0.7, true); rx.getMatchView (tv);
+        check4 (rx.isMatchMode() && tv.atlasCoverage > 0.5f && tv.voices[0].active && tv.targetActive, "match mode: atlas " + juce::String ((int) (tv.atlasCoverage * 100)) + " %, voice 1 at "
+                + juce::String (tv.voices[0].chosen.dialKHz, 3) + " khz " + ns::radio::match::sideName (tv.voices[0].chosen.side) + ", " + juce::String (tv.voices[0].jumps) + " retunes");
+        shot (P, 1, "match");
+        shot (P, 0, "receiver-match-scan");
+        P.radioUserOn.store (false); P.apvts.getParameter ("l1mode")->setValueNotifyingHost (0.0f);
+        run (0.5, false);
+        fk.shutdown();
+        std::cout << (fails4 ? juce::String (fails4) + " FAILED" : juce::String ("all passed")) << "\n";
+        return fails4 ? 1 : 0;
     }
     int fails = 0;
     auto check = [&] (bool ok, const juce::String& what) { std::cout << (ok ? "  ok   " : "  FAIL ") << what << "\n"; if (! ok) ++fails; };
@@ -1043,6 +1156,56 @@ int main (int argc, char** argv)
         P.radioBecomesInput (1); ok = ok && cur() == 3;
         check (ok, "listening to a radio makes it what the network hears (input -> that radio; input + a radio keeps the input)");
         setSrc (0);
+    }
+    // ---- (1.3) the receiver view's waterfall on received rows (a fake KiwiSDR on localhost, tests/FakeKiwi.h): it says
+    //      when it has nothing, the rows arrive at the receiver's pace, a carrier is drawn where it is on the dial, a click
+    //      tunes to the frequency under the pointer, the wheel zooms about it, and what a frame costs
+    {
+        std::cout << "radio: the receiver view's waterfall\n";
+        ns::Processor Q; Q.setPlayConfigDetails (2, 2, 48000, 512); Q.prepareToPlay (48000, 512);
+        ns::ui::WaterfallView wv (Q); wv.setSize (900, 560);
+        const auto none = wv.emptyText();
+        ns::test::FakeKiwi fk;
+        fk.band = { { ns::test::FakeStation::Carrier, 7074.0, 55.0f }, { ns::test::FakeStation::Lsb, 7088.0, 35.0f }, { ns::test::FakeStation::Am, 7130.0, 45.0f } };
+        const bool up = fk.start();
+        auto& rx = Q.radioRx();
+        rx.connectTo (fk.url()); rx.setFrequency (7100.0); rx.setMode (ns::radio::Mode::USB);
+        rx.setWaterfallView (8, 7100.0); rx.setWaterfallSpeed (4);
+        Q.radioUserOn.store (true);
+        juce::AudioBuffer<float> qb (2, 512); juce::MidiBuffer qm;
+        auto run = [&] (double ms) { const auto end = juce::Time::getMillisecondCounterHiRes() + ms; while (juce::Time::getMillisecondCounterHiRes() < end) { qb.clear(); Q.processBlock (qb, qm); juce::MessageManager::getInstance()->runDispatchLoopUntil (5); } };
+        for (int k = 0; k < 40 && rx.waterfallRowsWritten() < 20; ++k) run (100);
+        juce::Image im (juce::Image::ARGB, 900, 560, true);
+        const auto rows0 = rx.waterfallRowsWritten();
+        std::vector<double> ms;
+        for (int f = 0; f < 90; ++f) { run (33); juce::Graphics g (im); const auto c0 = wv.paintTime.count; wv.paintEntireComponent (g, false); if (wv.paintTime.count > c0) ms.push_back (wv.paintTime.lastMs); }
+        const auto rows1 = rx.waterfallRowsWritten();
+        const auto& pl = wv.dataPlane();
+        // the carrier: the brightest pixel of the newest row is where 7074 kHz is
+        int best = 0; for (int x = 0; x < pl.w(); ++x) if (pl.at (x, 0) > pl.at (best, 0)) best = x;
+        const double kHzPx = rx.getWaterfallView().spanKHz / wv.plotWidth();
+        const double seenAt = wv.kHzAtX (wv.plotX0() + best + 0.5f);
+        const double first = ms.empty() ? 0 : ms.front();
+        std::vector<double> rest (ms.size() > 1 ? ms.begin() + 1 : ms.end(), ms.end());
+        std::sort (rest.begin(), rest.end());
+        const double med = rest.empty() ? 0 : rest[rest.size() / 2], worst = rest.empty() ? 0 : rest.back();
+        check (up && none == "not connected" && wv.emptyText().isEmpty() && rows1 - rows0 >= 40 && pl.rows() >= 60 && std::abs (pl.rowsPerSecond() - 20.0) < 4.0
+               && std::abs (seenAt - 7074.0) <= kHzPx + 0.02,
+               "waterfall: \"" + none + "\" before it connects; then " + juce::String ((int) (rows1 - rows0)) + " rows in 3 s drawn as they came (" + juce::String (pl.rowsPerSecond(), 1)
+               + " a second, the receiver's 20); the 7074 kHz carrier drawn at " + juce::String (seenAt, 2) + " kHz (a pixel is " + juce::String (juce::roundToInt (kHzPx * 1000)) + " Hz)");
+        check (med < 12.0 && worst < 30.0 && first < 80.0, "waterfall: a frame (900 x 560, with the spectrum, axes, legend; it repaints at most 30 times a second) takes " + juce::String (med, 2) + " ms (median of " + juce::String ((int) rest.size()) + "), "
+               + juce::String (worst, 1) + " ms at worst; the first, which draws the history, " + juce::String (first, 1) + " ms");
+        // click-to-tune and zoom about the pointer
+        wv.tuneAt (wv.xAtKHz (7095.0));
+        const double tuned = rx.getFrequency();
+        const float xa = wv.xAtKHz (7090.0); const int z0 = rx.getWaterfallView().zoom;
+        wv.zoomAbout (1, 7090.0);
+        const float xb = wv.xAtKHz (7090.0); const int z1 = rx.getWaterfallView().zoom;
+        wv.zoomAbout (-3, 7090.0);
+        check (std::abs (tuned - 7095.0) < 1e-6 && z1 == z0 + 1 && std::abs (xa - xb) < 0.5f && rx.getWaterfallView().zoom == z0 - 2,
+               "waterfall: a click tunes to the frequency under it (" + juce::String (tuned, 2) + " kHz); the wheel zooms about the pointer (7090 kHz stays at x " + juce::String (xa, 1) + " -> " + juce::String (xb, 1) + ")");
+        Q.radioUserOn.store (false); run (200);
+        fk.shutdown();
     }
     // ---- every engine alone on layer 1 sounds from a played input (grains and mosaic need the memory it records)
     {
