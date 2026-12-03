@@ -100,7 +100,7 @@ Test hooks (intents to HomeActivity, see `TestHooks.java`): `--es setparam 9:gai
   OSC too (`/tafel/<command> args`). Started in `TafelApp.onCreate` with the link server and the beacon.
   The beacon (UDP 47801, every 1.5 s, always on) says `TAFEL 47800 <model> remote=47802 name=<name> link=0|1`.
   Names default to `tafel-<last 3 of the serial>` (`tafel-HKM`), renamed with `name <text>`.
-- **Audio**: the conductor opens one Mac-link TCP stream (47800) per tablet; a WiFi peer gets a 500 ms jitter buffer
+- **Audio**: the conductor opens one Mac-link TCP stream (47800) per tablet; a WiFi peer gets a 1 s jitter buffer
   and a high-performance WiFi lock (`Tap.linkTarget`), USB stays at 70 ms. Loose timing: tablets aren't sample-locked.
   ~1.4 Mbit/s per tablet; a tablet that falls >1 s behind drops its oldest audio, the others don't wait.
 - **Mac side**: `link/make-conductor.sh` builds `link/Tafel Conductor.app` (Swift/AppKit, one file
