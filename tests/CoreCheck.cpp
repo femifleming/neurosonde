@@ -341,11 +341,16 @@ int main()
         // (reported, not checked: the sources also move with the network, differently on every machine; the scene's turn
         // above is the exact measure of the wind)
         std::printf ("  info weather -> space: the sources' mean direction moved %.0f deg (their own movement included)\n", turn * 180 / M_PI);
-        auto windy = make (1, 0.25f, 1, 0, 1, 0); std::vector<float> a2; run (*windy, 8, &a2);
-        // spin is a steady net rotation (the wander only wobbles about): unwrap and compare where it ends up
+        auto windy = make (1, 0.25f, 1, 0, 1, 0); std::vector<float> a2;
+        // (1.3) the spin measured exactly: the scene's orbit phase, which the wind's speed turns at 0.1 rev/s at full wind.
+        // (It used to be inferred from the sources' directions, which also move with the network: on a slower CI runner
+        // their own movement came out as large as the spin.)
+        run (*windy, 4, nullptr); const float o0 = windy->telemetry().orbitNow; run (*windy, 4, &a2); const float o1 = windy->telemetry().orbitNow;
+        const float c0 = east->telemetry().orbitNow; run (*east, 4, nullptr); const float c1 = east->telemetry().orbitNow;
+        const double spin = o1 - o0, calm = c1 - c0, want = 0.1 * 2 * M_PI * 4;
+        CHECK (std::abs (spin - want) < 0.05 * want && std::abs (calm) < 1e-3, "weather -> space: a strong wind spins the scene (%.2f rad in 4 s, %.2f expected; calm %.3f)", spin, want, calm);
         auto net = [] (const std::vector<float>& v) { double sum = 0; for (size_t q = v.size() / 2 + 1; q < v.size(); ++q) sum += std::remainder (v[q] - v[q - 1], 2 * M_PI); return std::abs (sum); };
-        const double n0 = net (a1), n2 = net (a2);
-        CHECK (n2 > 1.0 && n2 > n0 * 2, "weather -> space: a strong wind spins the scene (net %.2f rad in 4 s against %.2f calm)", n2, n0);
+        std::printf ("  info weather -> space: the sources' own net turn in the wind %.2f rad (their movement with the network included)\n", net (a2));
         auto foggy = make (1, 0.25f, 0, 1, 0, 1); run (*foggy, 4, nullptr);
         const auto tf = foggy->telemetry(), tc = east->telemetry();
         CHECK (tf.sources[0].dist > tc.sources[0].dist * 1.5f, "weather -> space: cloud and fog push the sources away (%.1f m against %.1f m)", tf.sources[0].dist, tc.sources[0].dist);

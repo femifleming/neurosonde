@@ -1,6 +1,7 @@
 // (1.3) the process's resident memory, for the health panel. Its own file: <windows.h> must never reach the shared
 // headers (its near / far macros break them).
 #include <cstdint>
+#include <cstdio>   // (snprintf, on every platform: Windows CI failed without it)
 #if defined (_WIN32)
  #define WIN32_LEAN_AND_MEAN
  #include <winsock2.h>

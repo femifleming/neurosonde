@@ -72,6 +72,7 @@ struct Telemetry
     // the room: measured from the input, predicted by the room network, and what the renderer is using
     float roomIn[kRoom] {}, roomPred[kRoom] {}, roomSd[kRoom] {}; bool roomValid = false; uint64_t roomSteps = 0;
     float wxYawNow = 0;   // how far live weather has turned the scene (radians)
+    float orbitNow = 0;   // (1.3) the scene's orbit phase (radians, unwrapped): the orbit control and the wind's spin
     float roomSizeNow = 1, roomRt60Now = 0.6f, roomHfNow = 0.8f, roomEarlyNow = 0.35f, roomLateNow = 0.3f, roomPreDelayMs = 0, wanderNow = 0;
     std::array<float, 256> scopeL {}, scopeR {};
     float weights[Synth::kLayers] {};
@@ -872,7 +873,7 @@ private:
             std::copy (roomNow.begin(), roomNow.end(), tel.roomIn); std::copy (roomPredNow.begin(), roomPredNow.end(), tel.roomPred);
             std::copy (roomSdNow.begin(), roomSdNow.end(), tel.roomSd); tel.roomValid = roomValid; tel.roomSteps = S.roomSteps;
             tel.roomSizeNow = scene.roomSize; tel.roomRt60Now = scene.rt60; tel.roomHfNow = scene.hfRatio; tel.roomEarlyNow = scene.early;
-            tel.roomLateNow = scene.late; tel.roomPreDelayMs = scene.preDelayMs; tel.wanderNow = wanderLevel; tel.wxYawNow = std::clamp (params.wxSpace, 0.0f, 1.0f) * wxYaw;
+            tel.roomLateNow = scene.late; tel.roomPreDelayMs = scene.preDelayMs; tel.wanderNow = wanderLevel; tel.wxYawNow = std::clamp (params.wxSpace, 0.0f, 1.0f) * wxYaw; tel.orbitNow = orbitPhase;
             for (int k = 0; k < 256; ++k) { tel.scopeL[(size_t) k] = scope[(size_t) ((scopePos + k) % 256)].first; tel.scopeR[(size_t) k] = scope[(size_t) ((scopePos + k) % 256)].second; }
         }
         brain->release();

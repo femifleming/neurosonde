@@ -561,10 +561,14 @@ struct VoiceEngine : Engine
     static constexpr int F = 5;
     SVF fm[F][2]; float fhz[F] { 500, 1500, 2500, 3500, 4500 }, ft[F] { 500, 1500, 2500, 3500, 4500 }, fg[F] {}, fgt[F] {};
     double ph = 0; float f0 = 120, f0t = 120, voiced = 1, amp = 0, ampT = 0, shift = 1; Rand rnd; SVF tilt;
+    // (1.3) a leveller on the output: a decoded formant landing on a strong harmonic made the formant filters ring
+    // up 12-15 dB within 100 ms (GainCheck: the "weird gain staging"); power follower 3 ms up / 150 ms down, the gain
+    // held to the decoded loudness (x1/16..x2), itself smoothed 2 ms down / 50 ms up
+    float lvPow = 0, lvGain = 1, lvTgt = 0;
     void prepare (float s) override { Engine::prepare (s); tilt.set (2500, 0.5f, s); }
     void setControl (const Control& c, float character) override
     {
-        f0t = c.f0; voiced = std::clamp (c.voicing * 1.3f - 0.2f, 0.0f, 1.0f); ampT = dbToGain (c.loud + 10) * c.gate;
+        f0t = c.f0; voiced = std::clamp (c.voicing * 1.3f - 0.2f, 0.0f, 1.0f); ampT = dbToGain (c.loud + 10) * c.gate; lvTgt = c.loud > -70 ? dbToGain (c.loud) * c.gate : 0.0f;
         shift = 0.7f + 0.6f * character;
         // find peaks of the envelope between 200 Hz and 5 kHz
         float pk[F] {}; float pd[F]; for (auto& v : pd) v = -300; int found = 0;
@@ -582,6 +586,8 @@ struct VoiceEngine : Engine
     void render (float* L, float* R, int n) override
     {
         const float sm = 1 - std::exp (-1.0f / (0.015f * sr));
+        const float aUp = 1 - std::exp (-1.0f / (0.003f * sr)), aDn = 1 - std::exp (-1.0f / (0.15f * sr));
+        const float gDn = 1 - std::exp (-1.0f / (0.002f * sr)), gUp = 1 - std::exp (-1.0f / (0.05f * sr));
         for (int i = 0; i < n; ++i)
         {
             f0 += (f0t - f0) * sm; amp += (ampT - amp) * sm;
@@ -593,7 +599,19 @@ struct VoiceEngine : Engine
             const float x = tilt.lp (src);
             float l = 0, r = 0;
             for (int k = 0; k < F; ++k) { l += fg[k] * fm[k][0].bp (x); r += fg[k] * fm[k][1].bp (x); }
-            L[i] += l * amp * 0.64f; R[i] += r * amp * 0.64f;     // (1.1: +12 dB, it sat far under the others)
+            l *= amp * 0.64f; r *= amp * 0.64f;     // (1.1: +12 dB, it sat far under the others)
+            {
+                const float p = 0.5f * (l * l + r * r);
+                lvPow += (p - lvPow) * (p > lvPow ? aUp : aDn);
+                if (lvTgt > 0 && lvPow > 1e-14f)
+                {
+                    const float want = std::clamp (lvTgt / std::sqrt (lvPow), 0.0625f, 2.0f);
+                    lvGain += (want - lvGain) * (want < lvGain ? gDn : gUp);
+                }
+                if (! std::isfinite (lvGain) || ! std::isfinite (lvPow)) { lvGain = 1; lvPow = 0; }
+                l *= lvGain; r *= lvGain;
+            }
+            L[i] += l; R[i] += r;
         }
     }
 };
@@ -1530,10 +1548,10 @@ struct Synth
     // not played), measures the new engine fast for its first 150 ms, and always lets an overshoot fall in 100 ms.
     int lastMode[kLayers] { -1, -1, -1, -1 }; bool wasLive[kLayers] {};
     float memoDb[kLayers][(int) Mode::Count] {}; bool memoSet[kLayers][(int) Mode::Count] {};
-    int fastLeft[kLayers] {};
+    int fastLeft[kLayers] {}; float layerPk[kLayers] {};
     void prepare (float sr, int maxBlock, Corpus* corpus)
     {
-        sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; lastMode[l] = -1; wasLive[l] = false; fastLeft[l] = 0; }
+        sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; lastMode[l] = -1; wasLive[l] = false; fastLeft[l] = 0; layerPk[l] = 0; }
         for (auto* e : all) e->prepare (sr);
         grains.corpus = mosaic.corpus = tape.corpus = corpus;
         psola.corpus = wavesets.corpus = rquell.corpus = corpus;
@@ -1619,6 +1637,15 @@ struct Synth
             // only the boost is taken back (never below 0 dB of correction): an impulsive engine (pulsar, tape's dust)
             // jumps over its own average all the time and is left as it plays; the danger was a boost built on silence
             if (blockDb > targetDb + 6 && corrDb[l] > 0) { corrDb[l] = std::max (0.0f, corrDb[l] - (blockDb - (targetDb + 6))); burstRamp = true; }   // (over 2 ms: a glide across the whole block let the strike's start through at the old gain; a step clicks)
+        }
+        // (1.3) the correction never lifts this layer's peaks past ~3.5 (+11 dBFS): a sparse, high-crest layer (grainlets,
+        // struck engines, voice's formant bursts) is matched on its average power, and a boost for that average lifted
+        // its peaks too far (CI: grainlets 4.68). Peak-aware: the RMS match yields to the peak where the crest is high.
+        if (matchLevels)
+        {
+            float pk = 0; for (int i = 0; i < n; ++i) pk = std::max (pk, std::max (std::abs (bufL[(size_t) l][(size_t) i]), std::abs (bufR[(size_t) l][(size_t) i])));
+            layerPk[l] = std::max (pk, layerPk[l] * std::exp (-(float) n / (0.5f * sampleRate)));   // held, decaying over ~0.5 s
+            if (layerPk[l] > 1e-6f) { const float maxDb = 20 * std::log10 (3.5f / layerPk[l]); if (corrDb[l] > maxDb) { corrDb[l] = maxDb; burstRamp = burstRamp || pk * dbToGain (maxDb) > 3.0f; } }
         }
         // the gain glides across the segment from where the last one left it (a step per segment is a click)
         const float g1 = dbToGain (corrDb[l]), g0 = corrGain[l] > 0 ? corrGain[l] : g1;

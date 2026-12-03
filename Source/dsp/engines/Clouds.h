@@ -186,17 +186,37 @@ struct Scheduler
 struct OutStage
 {
     float g = 0, gT = 0, a = 0.002f;
-    void prepare (float sr) { a = 1 - std::exp (-1.0f / (0.01f * sr)); g = 0; gT = 0; }
+    // (1.3 integration) a downward-only burst hold: a sparse cloud can cluster into a burst far over the decoded
+    // loudness (GainCheck: grainlets +24 dB in 100 ms); power follower 3 ms up / 150 ms down, ceiling = loudness
+    // + 6 dB, the hold gain smoothed 2 ms down / 50 ms up. Under the ceiling the cloud keeps all its dynamics.
+    float ceil2 = 0, pw = 0, h = 1, aUp = 0.01f, aDn = 0.0001f, hDn = 0.01f, hUp = 0.0004f;
+    void prepare (float sr)
+    {
+        a = 1 - std::exp (-1.0f / (0.01f * sr)); g = 0; gT = 0; pw = 0; h = 1;
+        aUp = 1 - std::exp (-1.0f / (0.003f * sr)); aDn = 1 - std::exp (-1.0f / (0.15f * sr));
+        hDn = 1 - std::exp (-1.0f / (0.002f * sr)); hUp = 1 - std::exp (-1.0f / (0.05f * sr));
+    }
     void target (float loudDb, float gate, float norm)
     {
         gT = dbToGain (std::clamp (fin (loudDb, -100.0f), -120.0f, 12.0f)) * std::clamp (fin (gate, 1.0f), 0.0f, 1.0f) * std::clamp (fin (norm, 1.0f), 0.0f, 16.0f);
+        const float c = 2.0f * dbToGain (std::clamp (fin (loudDb, -100.0f), -120.0f, 12.0f)) * std::clamp (fin (gate, 1.0f), 0.0f, 1.0f);
+        ceil2 = c * c;
     }
     static float safe (float x) { const float m = std::abs (x); return m <= 2.0f ? x : std::copysign (2.0f + 1.9f * std::tanh ((m - 2.0f) / 1.9f), x); }
     bool mix (const float* bl, const float* br, float* L, float* R, int n)
     {
         float s = 0; for (int i = 0; i < n; ++i) s += std::abs (bl[i]) + std::abs (br[i]);
         if (! std::isfinite (s)) return false;
-        for (int i = 0; i < n; ++i) { g += (gT - g) * a; L[i] += safe (bl[i] * g); R[i] += safe (br[i] * g); }
+        for (int i = 0; i < n; ++i)
+        {
+            g += (gT - g) * a;
+            const float l = bl[i] * g, r = br[i] * g, p = 0.5f * (l * l + r * r);
+            pw += (p - pw) * (p > pw ? aUp : aDn);
+            const float want = (ceil2 > 0 && pw > ceil2) ? std::sqrt (ceil2 / pw) : 1.0f;
+            h += (want - h) * (want < h ? hDn : hUp);
+            L[i] += safe (l * h); R[i] += safe (r * h);
+        }
+        if (! std::isfinite (pw) || ! std::isfinite (h)) { pw = 0; h = 1; }
         if (! std::isfinite (g) || g < 1e-20f) g = 0;   // (no denormals as it fades out)
         return true;
     }
