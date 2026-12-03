@@ -5,6 +5,8 @@
 // Every knob is one of 36 steps (0-z) as in the app, each with an LFO (tri/ramp/slewed/random, rate, depth).
 // Notes 36..51 (C1..D#2, the plug-in's mapping; others wrap) play tapes 0..F in the tape's mode; loops stop on
 // release. New on the tablet: a scrub head per tape (drag the reel), and tapes recorded from the Tap.
+// In kt1 · cassetter: the kit's steps play tapes (notes at a sample offset in Event::w, started on the 64-sample
+// grid of the block), and C_REC_BARS records exactly N bars of the input from the next downbeat.
 #include "../core/Module.h"
 #include "../core/Dsp.h"
 #include "../core/Engine.h"
@@ -596,7 +598,8 @@ const ParamSpec kSpecs[NPARAMS] = {
 
 // commands
 enum Cmd { C_TRIGGER = 1, C_STOP = 2, C_STEP = 3, C_LFO = 4, C_MODE = 5, C_CLEAR = 6, C_STOPALL = 7, C_SELECT = 8,
-           C_SCRUB = 9, C_RESETKNOBS = 10, C_REC_FREEZE = 11, C_REC_RESUME = 12 };
+           C_SCRUB = 9, C_RESETKNOBS = 10, C_REC_FREEZE = 11, C_REC_RESUME = 12,
+           C_REC_BARS = 13 }; // x = bars (1..8): freeze the input history after N bars from the next downbeat
 constexpr int kRec = 44100 * 30;     // input history (stereo)
 constexpr int kChunk = 8192;         // frames per readArray chunk when exporting it
 } // namespace
@@ -638,6 +641,8 @@ public:
     {
         for (int t = 0; t < kTapes; ++t) { tapes[t].player.stop(); tapes[t].scrubbing = false; tapes[t].clearFx(); }
         reverb.clear();
+        nPendT = 0;
+        armBars = 0;
     }
 
     void onEvent(const Event& e) override
@@ -648,8 +653,12 @@ public:
             {
                 const int t = tapeFor(e.x);
                 lastNote = (int)std::lround(e.x);
-                trigger(t, mode[t]);
                 noteTape[noteSlot(e.a)] = t;
+                setState(107, (float)++notesIn);
+                // a note from another module (kt1's steps) can land inside the block: start it there
+                const int off = (int)e.w;
+                if (off > 0 && nPendT < kPendT) { pendT[nPendT].tape = t; pendT[nPendT].at = off; ++nPendT; }
+                else trigger(t, mode[t]);
                 break;
             }
             case EV_NOTE_OFF:
@@ -711,9 +720,13 @@ public:
                         break;
                     case C_REC_FREEZE: // hold the input history still and mark the last x seconds for export
                         recFrozen = true;
+                        armBars = 0;
                         recLen = clampi((int)(e.x * kSR), 0, std::min(recFill, kRec - 1));
                         break;
-                    case C_REC_RESUME: recFrozen = false; recLen = 0; break;
+                    case C_REC_RESUME: recFrozen = false; recLen = 0; armBars = 0; break;
+                    case C_REC_BARS: // arm: the next downbeat starts it, N bars later the history freezes (process)
+                        if (!recFrozen) { armBars = clampi((int)std::lround(e.x), 1, 8); armStart = -1; armCount = 0; }
+                        break;
                     default: break;
                 }
                 break;
@@ -793,16 +806,40 @@ public:
         std::memset(outR, 0, sizeof(float) * n);
         // input history (what the rack routes in), for recording tapes from any app
         float ipk = inPeak * 0.92f;
+        int writeN = n;
+        bool freezeNow = false;
+        if (armBars > 0 && !recFrozen)
+        {
+            // bar recording on the engine clock. Routed apps arrive one block late (we hear their previous block),
+            // so beat B of the clock sits at history index i of this block where beat + (i - n) * bps = B.
+            const Clock& ck = EngineApi::clock();
+            const double bps = std::max(1e-9, ck.beatsPerSample);
+            if (armStart < 0) { armStart = std::ceil(ck.beat / 4.0 - 1e-6) * 4.0; armEnd = armStart + 4.0 * armBars; }
+            const double ks = (armStart - ck.beat) / bps + n, ke = (armEnd - ck.beat) / bps + n;
+            const int a = (int)std::max(0.0, std::min((double)n, std::ceil(ks))), b = (int)std::max(0.0, std::min((double)n, std::ceil(ke)));
+            armCount += std::max(0, b - a);
+            if (ke <= n || armCount >= kRec - 1 - kMaxBlock) { writeN = b; freezeNow = true; }
+            setState(105, ks <= n ? 2.0f : 1.0f);
+            setState(106, (float)clampf((float)(armCount * bps / (armEnd - armStart)), 0.0f, 1.0f));
+        }
+        else setState(105, 0.0f);
         if (!recFrozen)
         {
-            for (int i = 0; i < n; ++i)
+            for (int i = 0; i < writeN; ++i)
             {
                 recL[recW] = inL[i];
                 recR[recW] = inR[i];
                 if (++recW >= kRec) recW = 0;
                 ipk = std::max(ipk, std::max(std::fabs(inL[i]), std::fabs(inR[i])));
             }
-            recFill = std::min(kRec - 1, recFill + n);
+            recFill = std::min(kRec - 1, recFill + writeN);
+            if (freezeNow)
+            {
+                recFrozen = true;
+                recLen = std::min(armCount, recFill);
+                armBars = 0;
+                setState(105, 0.0f);
+            }
         }
         inPeak = ipk;
         // overload guard: fewer grains per tape, and the FFT smear fades out below 3/4 quality
@@ -813,6 +850,7 @@ public:
         for (int done = 0; done < n;)
         {
             const int m = std::min(64, n - done);
+            if (nPendT > 0) firePending(done + m);
             float sL[64] = {}, sR[64] = {};
             for (int t = 0; t < kTapes; ++t)
             {
@@ -827,6 +865,7 @@ public:
             reverb.process(sL, sR, outL + done, outR + done, m);
             done += m;
         }
+        if (nPendT > 0) firePending(1 << 30); // (offsets past the block: start them now)
         const float g = dbToGain(p(VOLUME));
         for (int i = 0; i < n; ++i) { outL[i] *= g; outR[i] *= g; }
         // state for the UI
@@ -883,6 +922,22 @@ private:
                         -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     int noteTape[32] = {};
     int noteNext = 0;
+    // tapes started inside the block by another module's notes (offset in samples)
+    static constexpr int kPendT = 32;
+    struct PendT { int tape, at; } pendT[kPendT];
+    int nPendT = 0;
+    // bar recording (C_REC_BARS)
+    int armBars = 0, armCount = 0, notesIn = 0;
+    double armStart = -1, armEnd = -1;
+
+    void firePending(int before)
+    {
+        for (int i = 0; i < nPendT;)
+        {
+            if (pendT[i].at < before) { const int t = pendT[i].tape; trigger(t, mode[t]); pendT[i] = pendT[--nPendT]; }
+            else ++i;
+        }
+    }
 
     static int tapeFor(float pitch) { const int n = (int)std::lround(pitch) - kFirstNote; return ((n % kTapes) + kTapes) % kTapes; }
     int noteSlot(int tag)

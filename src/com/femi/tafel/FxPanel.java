@@ -36,7 +36,7 @@ public class FxPanel extends TView {
         for (Object[] a : HomeActivity.APPS) {
             int d = (Integer) a[0];
             if (d == mod || !Native.exists(d) || !Native.takesInput(d)) continue;
-            row(mod, d, lc((String) a[1]));
+            row(mod, d, HomeActivity.nameOf(d));
         }
         row(mod, Native.MASTER, "master (dry)");
         if (Native.takesInput(mod)) {
@@ -45,7 +45,7 @@ public class FxPanel extends TView {
             for (Object[] a : HomeActivity.APPS) {
                 int s = (Integer) a[0];
                 if (s == mod || !Native.exists(s)) continue;
-                row(s, mod, lc((String) a[1]));
+                row(s, mod, HomeActivity.nameOf(s));
             }
         }
     }

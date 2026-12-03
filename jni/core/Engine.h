@@ -120,6 +120,7 @@ public:
     std::atomic<float> follow { 0 }, followOnset { 0 };
     std::atomic<float> quality { 1.0f };  // overload guard scale, modules may read EngineApi::quality()
     std::atomic<int> focusMod { -1 };    // the app on screen (never stopped by the guard; may be a shareCode = two)
+    std::atomic<int> focusMod2 { -1 };   // its partner when one screen plays two modules (kt1 · cassetter)
     std::atomic<int> settle { 0 };       // callbacks left in which the guard ignores start-up load
 
     Clock clock;
@@ -129,7 +130,7 @@ public:
     std::atomic<int> histW { 0 };
 
     void render(float* outInterleaved, int frames); // audio thread
-    void sendNoteNow(int toModule, int type, int tag, float pitch, float vel, float z);
+    void sendNoteNow(int toModule, int type, int tag, float pitch, float vel, float z, int offset = 0);
 
     // freed-later list: buffers handed back by modules (freed on the UI thread)
     void collectGarbage();
@@ -161,6 +162,12 @@ private:
     Module* mods[kMaxModules] = {};
     std::atomic<bool> on[kMaxModules];
     bool wasOn[kMaxModules] = {};
+
+    // module-to-module notes while two cores run modules (delivered at the start of the next block)
+    static constexpr int kXq = 256;
+    Event xq[kXq];
+    std::atomic<int> xqN { 0 };
+    std::atomic<bool> parallel { false }; // modules of this block run on two cores
 
     // event ring (MPSC via producer mutex)
     static constexpr int kEv = 4096;

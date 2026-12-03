@@ -21,7 +21,7 @@ LOCK=/tmp/tafel-device${ANDROID_SERIAL:+-$ANDROID_SERIAL}.lock
 RADIO="http://ice1.somafm.com/groovesalad-128-mp3"
 
 SCREENS_CORE="HomeActivity TapActivity SystemActivity MasterActivity SetupActivity RecordingsActivity BrowserActivity"
-SCREENS_APPS="apps.PartialsActivity apps.GrainActivity apps.TantriActivity apps.OneiroActivity apps.OpenprocActivity apps.CassetterActivity apps.NeuroActivity apps.ObliqActivity apps.KitActivity"
+SCREENS_APPS="apps.PartialsActivity apps.GrainActivity apps.TantriActivity apps.OneiroActivity apps.OpenprocActivity apps.NeuroActivity apps.ObliqActivity apps.KitCassetterActivity"
 
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
 result() { printf "%-34s %-5s %s\n" "$1" "$2" "$3" >> "$RES"; log "RESULT $1 $2 $3"; }
