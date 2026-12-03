@@ -1,0 +1,97 @@
+# Tafel — how to build, install, test and fix it
+
+Tafel is a touch audio suite for the 3rd-gen Kindle Fire HD 7 (KFSOWI "soho", Fire OS 4.5.5 = Android 4.4,
+armv7 NEON, 1280x800). One native audio engine runs every app; each app is a "module" plus a Java screen.
+This file is for fixing bugs later without having to rediscover how things fit together.
+
+## Apps (Home tiles) and module ids
+
+| Tile | Module id(s) | Native | Screen |
+|---|---|---|---|
+| Partials | 1 | `jni/mods/Partials.cpp` | `apps/PartialsActivity.java` |
+| Grainfield (clouds + paths) | 2 + 5 | `Grainfield.cpp`, `Soundgrain.cpp` | `apps/GrainActivity.java` |
+| Tantri | 3 | `Tantri.cpp`, `tantri/*` | `apps/TantriActivity.java` |
+| Oneirophone | 4 | `Oneiro.cpp`, `oneiro/*` (`Listen.h` = pitch tracker) | `apps/OneiroActivity.java` |
+| openprocess | 7 | `Openproc.cpp` | `apps/OpenprocActivity.java` |
+| kt1 · Cassetter | 13 + 8 | `Kit.cpp` + `faltung/*`, `Cassetter.cpp` | see HomeActivity APPS |
+| Neurosonde | 9 | `Neuro.cpp`, `NeuroConv.h`, `NeuroRadio.*`, `ns_radio/*`, `ns_weather/*`, `neuro_words/*` | `apps/NeuroActivity.java`, `NeuroRadioPage.java`, `Ikeda.java` |
+| ObliqSound | 10 | `Obliq.cpp` | `apps/ObliqActivity.java` |
+| Spreekbuis | 14 | `Spreek.cpp`, `spreek/*` | `apps/SpreekActivity.java` |
+
+Ids 6 (ConvoSolution), 11 (Seaflake Grid) and 12 (Balloon Shop) were removed on 2026-12-03 and stay free.
+Id 0 is the Tap (input), 15 the master. Module ids are also patch-bay node ids and preset folder names
+(`assets/presets/<id>/`), so never renumber.
+
+## Signal flow
+
+Tap (Mac link / internet radio / URL / browser-caught media / files) → route matrix → modules → master:
+tone tilt → glue → volume → **limiter** (Neurosonde's, clean or soft, at the ceiling; Quell was removed
+2026-12-03) → OpenSL output. `jni/core/Engine.cpp` (`processBlock`, `runModule`), `jni/core/Master.h`.
+
+Overload guard (`Engine::guard`): under sustained load the quality level steps 1 → 0.75 → 0.5 → 0.25. Modules
+read `EngineApi::quality()`, which is per app: every other app sheds first, ObliqSound from 0.5, Neurosonde
+only at the last step (the user's priority). If dropouts continue, the hungriest app not on screen is stopped,
+never Neurosonde or ObliqSound while another app could go instead.
+
+Module rules (`jni/core/Module.h`): no allocation, locks or I/O on the audio thread; params by name via
+`specs()` (append new params at the END so presets and scenes keep their indices); state out through `st[]`.
+
+## Build
+
+```
+./build.sh                 # -> build/tafel.apk (NDK r25c, aapt2, javac -bootclasspath android-19, dx under JDK 17)
+```
+Needs `~/Library/Android/sdk` with build-tools 34.0.0 + 30.0.3 (dx), platforms/android-19, ndk/android-ndk-r25c,
+and a JDK 17. The signing key is `debug.keystore` (gitignored, keep it: updates must be signed with the same key).
+
+## Install
+
+```
+adb devices                                 # tablets show as 00D2070834560xxx
+adb -s <serial> install -r build/tafel.apk
+dist/install-all.sh                         # every connected tablet
+```
+A fresh start: `adb shell am force-stop com.femi.tafel; adb shell rm /sdcard/Tafel/session.json`.
+Files on the tablet: `/sdcard/Tafel/` (Sounds, Recordings, Neuro memories/notes/scenes/radio, session.json).
+
+## Test
+
+Host (on the Mac, fast): build only what you need — `host/build.sh` builds everything and takes >10 min.
+```
+CXX="clang++ -std=c++17 -O2 -g -Ijni/core"
+$CXX host/hosttest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/hosttest
+host/out/hosttest all          # every module: params, fuzz, peak, cost per block (~tablet %)
+host/out/neurorobust           # Neurosonde: NaN/inf storms, all 9 engines, ear-tone tracking (same build line)
+host/out/oneirolisten          # Oneirophone listening (pitch tracker)
+host/out/costbench <id>        # worst-case block cost; accepts norand and name=value
+host/out/dsptest               # FFT, master chain (limiter, soft clip, NaN guard)
+```
+On the tablets (`tests/kt.sh` has helpers; every script takes the tablet serial):
+```
+tests/ns-engines.sh <serial>          # internet radio into Neurosonde, every engine, two layers, master limiter
+tests/ns-features.sh <serial>         # memories, snapshots, morph, timeline, route, dream, notes, ear, forget
+tests/pair-neuro.sh <serial> <id>     # one instrument (3 tantri, 1 partials, 10 obliq, 14 spreek) only into Neurosonde
+tests/stress.sh                       # touch storms, screen switching, all-on, presets, recording, restarts
+tests/routing.sh                      # patch bay scenarios
+```
+Test hooks (intents to HomeActivity, see `TestHooks.java`): `--es setparam 9:gain:0`, `--es getparam 9:gain`,
+`--es cmd 9:10:2` (module command), `--es getstate 9:5,6` (state values), `--es route 3:9:1`, `--es power 3,9`,
+`--es note 3:60`, `--ez alloff true`, `--ez resetmaster true`. Results go to logcat tag `tafeltest`;
+`tafelstat` logs cpu, peaks, routes and per-app cost every few seconds; `tafelradio` the radio.
+
+## Where to look when something breaks
+
+- Crash on a screen: `adb logcat -d | grep -E "FATAL|AndroidRuntime"` (Java), `signal 11|Abort message` (native).
+- Silence: master volume / limiter (`MasterActivity`), routes (`tafelstat` "routes", `>m:off` = not to master),
+  `takesInput()` / `tapByDefault()` of the module, Neurosonde sleeps until it hears something (`woke`).
+- Clicks / dropouts: `tafelstat` xruns + `peakms` per app; System page; `EngineApi::quality()` users.
+- Neurosonde radio: `tests/nsradio.txt`, `host/neuroradiotest`; radio + weather code is synced unchanged from
+  `~/neural-instrument` with `tools/sync_ns_radio.sh` (check with `tools/check_ns_radio_sync.sh`).
+- Fire OS quirks: one H.264 decoder; KitKat TLS needs `Net.java`'s bundled roots (https media goes through a
+  local proxy); the lock screen can't be disabled without root.
+
+## Known limits
+
+- Android 4.4 can't capture other apps' audio: browser audio comes from the Mac (`link/tafel-link`) or from
+  media the in-app browser catches. DRM / segmented players (Spotify, YouTube) only through the Mac link.
+- `tafel-link` streams to one tablet at a time (see the 4-tablet plan in the handoff notes).
