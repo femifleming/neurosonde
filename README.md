@@ -650,9 +650,20 @@ the shortwave, the weather radio, or the input with either. To hear the radio it
   wider / narrower), band presets (broadcast, amateur, time signals, utility). The receiver sends IQ; demodulation, AGC
   (fast / slow / manual), squelch, noise reduction (spectral subtraction with minimum statistics), the autonotch (an LMS
   line enhancer), the noise blanker and the resampling to the host rate happen here (Source/radio/RadioDsp.h).
-- **the waterfall**: 0–30 MHz down to the receiver's finest zoom (wheel zooms where you point; z centres), speed, floor
-  and ceiling, the spectrum (average and peak) over it, the receiver's own station labels (or EiBi, or the community
-  list), and the band plan under it.
+- **the waterfall** (1.3): 0–30 MHz down to the receiver's finest zoom. Under the spectrum, a kHz scale whose ticks
+  follow the zoom carries the passband (filled), the dial, the other VFO (hollow) and, in match mode, every voice; on
+  the left of the waterfall the seconds since each row arrived, on the right the brightness legend in dB. Brightness
+  rises evenly in perceived lightness (CIE L*) from the floor (black) to the ceiling (white); *auto levels* puts the
+  floor under the noise and the ceiling over the strongest signals, *10 db steps* draws the levels as bands you can
+  read off the legend. One pixel row per received row (it scrolls with the data, not with the screen), each pixel the
+  strongest bin under it, so a carrier narrower than a pixel stays visible; where nothing was received it shows a dot
+  grid, never black (black is a level), and it says "not connected" or "no waterfall data yet" when it has nothing.
+  Zoom with the wheel or a pinch about the pointer (or the buttons, about the dial; z centres), pan by dragging the
+  scale or scrolling sideways; after a zoom the rows already received are redrawn at the new scale at once, as coarse
+  as they came. Point anywhere for the frequency, the level and how long ago; click to tune there (the passband you
+  would get is drawn on the scale), drag a passband edge to set it. Speed, the spectrum (average and dotted peak)
+  on the same dB scale, the receiver's own station labels (or EiBi, or the community list), and the band plan under
+  it.
 - **s-meter** in S units and dBm with its peak, and its plot over the last minute; **memories** (store, recall, reorder,
   delete), the **logbook** (time, frequency, mode, receiver, a call and a comment; export as CSV), **recording** (a wav
   of what you hear).
@@ -679,14 +690,31 @@ and the words change what the radios search for.
   cross-correlation, energy-weighted); *radios use* chooses sidebands (matched to 3 kHz), **AM** (broadcast carriers
   on the 5 / 9 / 10 kHz raster, both sidebands folded as an envelope detector hears them, matched and played to
   4.5 kHz: content above 3 kHz) or both (each voice whichever matches best, sidebands then also to 4.5 kHz); voices 2–4 match what is left (matching pursuit); their gains are fitted
-  together (non-negative least squares) and each voice is shaped by a short-STFT EQ toward its share.
+  together (non-negative least squares) and each voice is shaped by a short-STFT EQ toward its share. (1.3) With AM
+  or both, the width matched follows the target: up to where it has content (never under 3 kHz), so a target with
+  nothing above 3 kHz is not also judged on 3–4.5 kHz, which it says is silent (that made "both" miss the very stretch
+  an input came from on 11 of 16 test bands; now none). The voices still play and are shaped to the mode's full width.
+- **when a voice moves** (every 10 ms): to the best place, if that place scores at least the *lowest score to move*
+  (0.15–0.65), beats staying by the margin *follow speed* sets (0.16 sticky .. 0.01 eager), and the voice last moved
+  longer ago than the dwell *follow speed* sets (1 s .. 20 ms); places in a voice's own live slice count 0.03 more
+  (no server round trip). (1.3) The score of staying is measured where the voice is (on its live slice, or the atlas
+  where it has seen it); before, a place not among the atlas' best counted as "not judged" and anything beat it, so
+  voices left places they had just chosen.
 - **retuning**: inside a receiver's slice the retune happens here, at once (a crossfade of a few milliseconds); outside
   it the receiver is retuned and the new audio crossfades in when it arrives (about 50 ms after the decision).
 - while match mode scans, the receiver view's waterfall and spectrum show the whole search range, put together from
   the scan's views (each part as last seen) at the speed set, with each voice marked where it is tuned.
-- the **match** view shows the target's spectrogram against the radios', the score over the search range with the
-  candidates and each voice's place, each voice's frequency, score, gain and shaped spectrum, the fit error, the atlas
-  coverage, the retunes and their latency.
+- the **match** view (1.3) says what match mode is doing in a word (matching, holding, scanning, no receiver, off) and
+  why (a silent or flat target holds the voices still), the width matched and what the radios may use. Then: the
+  target's spectrogram against the radios'; each voice: where it is and for how long, the score of staying and of
+  the best place now, and why it holds or moves, in the rule's own numbers; the target against the stretch voice 1
+  plays, as the shapes the score compares, with each cell's weight; voice 1's best places now (where each was seen:
+  its live slice or the atlas, and how old); and the score over the whole search range, usb above a centre line and
+  lsb below it, am on carriers across it, with the lowest score to move, the candidates, the voices, voice 1's live
+  slice and the parts not seen yet. Beside the controls: the rules in force and the latest retunes (from where to
+  where, the score against staying, in the slice or a server retune). *jump threshold* is now called what it is,
+  *lowest score to move*, and shows that score; *follow speed* shows the margin and the dwell it sets. *search range*
+  shows the range and offers the ±150 kHz around the dial as well as the bands.
 
 ## live weather
 The **weather** page and the weather maps start the weather service; nothing is fetched before. A place is found by
@@ -815,6 +843,12 @@ sharing the same brain.
   moon against the NWS, every API response parsed, a local MP3 stream end to end), the room and wander checks in
   `SpatialCheck` / `CoreCheck`, and the scenes, journal, words and convolution checks in `NeuroTest`. `NeuroTest
   --radio-live dir` runs the radio, match mode, the solar feed, the weather and the weather radio live.
+- 1.3 radio: `RadioDspCheck` also checks "both" on 16 random bands, the width matched, the match view's explanation
+  against the tuner's rules after every update, the staying score, and the waterfall model (kHz to pixel at every zoom,
+  zoom about the pointer, ticks, the brightness map's evenness, rows scrolled by data, peaks kept, no data marked).
+  `NeuroTest` draws the waterfall from a fake KiwiSDR on localhost (tests/FakeKiwi.h, shared with `RadioTest`):
+  empty states, rows at the receiver's pace, a carrier where it is, click-to-tune, zoom, the cost of a frame.
+  `NeuroTest --radio-shots dir` screenshots the radio page from that fake receiver's band, offline.
 - 1.3: `HealthCheck` (the network never goes dead: 40 minutes, faults injected, many instances, a damaged brain
   file; `NS_HEALTH_MINUTES` sets the length), `GainCheck` (levels against the input across silence, level steps,
   lucidity, every engine change, the combine modes), and master drift / speeds in `NeuroTest`.
@@ -886,6 +920,7 @@ portable matrix product, which tests hold to Accelerate's results (see validatio
                                                                      # NS_TEST_BRAIN_NAME=x gives a run its own folder)
     build/NeurograndeTest_artefacts/Release/NeurograndeTest --shots s # the same for neurogrande (+ 7th-order bus)
     build/NeuroTest_artefacts/Release/NeuroTest --radio-live dir     # the radio, match mode, space weather, weather and weather radio, live
+    build/NeuroTest_artefacts/Release/NeuroTest --radio-shots dir    # the radio page from a fake receiver on localhost (offline)
     NS_FUZZ=1 build/NeuroTest_artefacts/Release/NeuroTest            # + random rates, blocks, parameters, MIDI (run under ASan too)
     cd build && ctest                                                # the component checks: AnalysisCheck, BrainCheck, CoreCheck,
                                                                      # GradCheck, OfflineCheck, SpatialCheck, StereoCheck, FFTCheck,

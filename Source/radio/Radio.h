@@ -485,6 +485,8 @@ public:
     void setWaterfall (bool on) { std::lock_guard<std::mutex> l (lock); wf.on = on; pushWaterfall(); }
     void setWaterfallZoom (int z) { std::lock_guard<std::mutex> l (lock); wf.zoom = std::clamp (z, 0, kiwi.zoomMax()); clampCentre(); pushWaterfall(); }
     void setWaterfallCentre (double kHz) { std::lock_guard<std::mutex> l (lock); wf.centre = kHz; clampCentre(); pushWaterfall(); }
+    /** zoom and centre at once (one request to the receiver; the view kept inside its band) */
+    void setWaterfallView (int z, double centreKHz) { std::lock_guard<std::mutex> l (lock); wf.zoom = std::clamp (z, 0, kiwi.zoomMax()); wf.centre = centreKHz; clampCentre(); pushWaterfall(); }
     /** 1 (slow) .. 4 (fast, ~23 rows a second) */
     void setWaterfallSpeed (int s) { std::lock_guard<std::mutex> l (lock); wf.speed = std::clamp (s, 1, 4); pushWaterfall(); }
     void setWaterfallFollow (WaterfallFollow f) { std::lock_guard<std::mutex> l (lock); wf.follow = f; followWaterfall(); }

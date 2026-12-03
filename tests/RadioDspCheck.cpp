@@ -1,11 +1,16 @@
-// Neurosonde radio — JUCE-free checks of the receiver chain (Source/radio/RadioDsp.h) and the band tables:
+// Neurosonde radio — JUCE-free checks of the receiver chain (Source/radio/RadioDsp.h) and the band tables, match
+// mode (SpectralTuner.h) and the receiver view's waterfall model (Source/ui/WaterfallModel.h):
 // every demodulator on synthesised IQ, passband edges, AGC, squelch, noise reduction, autonotch, noise blanker,
 // the resampler's accuracy and its clock recovery against a drifting server, and robustness on bad input.
 #include "../Source/radio/RadioDsp.h"
 #include "../Source/radio/Bands.h"
 #include "../Source/radio/SpectralTuner.h"
+#include "../Source/ui/WaterfallModel.h"
+#include <algorithm>
 #include "../Source/dsp/Analysis.h"
 #include <chrono>
+#include <complex>
+#include <functional>
 #include <cstdio>
 #include <random>
 #include <string>
@@ -444,6 +449,136 @@ int main()
         const double want = 7000.0 + D * kCellHz / 1000.0;
         CHECK (std::abs (c.dialKHz - want) < 0.0251 && c.side == Side::USB, "both: a USB stretch is still found as USB (%.3f kHz %s, wanted %.3f, score %.2f)", c.dialKHz, sideName (c.side), want, c.score);
     }
+    // (1.3) "both" on 16 other bands (their own generators, whatever NS_SEED is): a 3 kHz input from a USB or an LSB
+    // stretch is found where it came from, on its sideband. (Before 1.3 "both" scored every place on 4.5 kHz, which
+    // this input does not have, and found it on 5 of 16 bands.) The width matched: 3 kHz for this input, the mode's
+    // 4.5 kHz for an input that has content up there, always 3 kHz with sidebands only. And the explanation the
+    // match view shows (why each voice is where it is, the per-sideband curves, the retune log) is the tuner's own
+    // state: checked against its rules after every update of one run.
+    {
+        auto genBand = [] (unsigned seed, std::vector<float>& b)
+        {
+            std::mt19937 g (seed); PUniform u (0, 1);
+            b.assign ((size_t) 12000, -120.0f);
+            for (auto& v : b) v += 2.0f * (float) u (g);
+            for (int st = 0; st < 320; ++st)
+            {
+                const int c = (int) (u (g) * 12000), wdt = 1 + (int) (u (g) * 30);
+                const float amp = 15 + 40 * (float) u (g);
+                for (int k = -3 * wdt; k <= 3 * wdt; ++k)
+                    if (c + k >= 0 && c + k < 12000)
+                    {
+                        const float gg = amp * std::exp (-0.5f * (float) (k * k) / (float) (wdt * wdt));
+                        b[(size_t) (c + k)] = 10.0f * std::log10 (std::pow (10.0f, b[(size_t) (c + k)] / 10.0f) + std::pow (10.0f, (-120.0f + gg) / 10.0f));
+                    }
+            }
+        };
+        // K cells of the band from D (USB) or below it (LSB) as audio, sines on the cell centres (a rotating phasor each)
+        auto stretch = [] (const std::vector<float>& b, int D, bool lsb, int K, double seconds, unsigned seed, std::vector<float>& out)
+        {
+            std::mt19937 g (seed + 1000); const double sr = 48000;
+            float mx = -200; for (int k = 0; k < K; ++k) mx = std::max (mx, b[(size_t) (lsb ? D - 1 - k : D + k)]);
+            out.assign ((size_t) (seconds * sr), 0.0f);
+            for (int k = 0; k < K; ++k)
+            {
+                const double amp = 0.05 * std::pow (10.0, (b[(size_t) (lsb ? D - 1 - k : D + k)] - mx) / 20.0), w = kTwoPi * (k + 0.5) * kCellHz / sr;
+                std::complex<double> z = std::polar (amp, kTwoPi * PUniform() (g)), rot = std::polar (1.0, w);
+                for (size_t i = 0; i < out.size(); ++i) { out[i] += (float) z.imag(); z *= rot; if ((i & 4095) == 0) z *= amp / std::abs (z); }
+            }
+        };
+        auto run = [] (SpectralTuner& t, const std::vector<float>& x, std::function<void (const TunerView&, const std::vector<Decision>&)> each = {})
+        {
+            int64_t now = 0; TunerView tv;
+            for (size_t i = 0; i + 480 <= x.size(); i += 480)
+            {
+                t.input.push (x.data() + i, 480, 48000); now += 10;
+                const auto d = t.update (now, 100);
+                if (each) { t.view (tv); each (tv, d); }
+            }
+        };
+        auto make = [] (SpectralTuner& t, const std::vector<float>& b, RadiosUse use)
+        {
+            TunerOptions o; o.voices = 1; o.followSpeed = 0.7f; o.useLive = false; setRadiosUse (o, use);
+            t.setOptions (o); t.setRange (7000.0, 7300.0); t.setAtlasCells (0, b.data(), (int) b.size(), 1);
+        };
+        int found[2] = { 0, 0 }, explained = 0, sameAsSsb = 0, widthOk = 0; float worst[2] = { 1, 1 }; std::string missed;
+        int ruleChecks = 0, ruleFails = 0, curveOk = 0; std::string ruleWhy;
+        std::vector<float> b, x;
+        for (unsigned seed = 1; seed <= 16; ++seed)
+        {
+            genBand (seed, b);
+            for (int lsb = 0; lsb < 2; ++lsb)
+            {
+                const int D = lsb ? 7654 : 4321;
+                stretch (b, D, lsb != 0, 120, 2.0, seed, x);
+                SpectralTuner t; make (t, b, RadiosUse::Both);
+                const bool audit = seed == 1 && lsb == 0;
+                run (t, x, [&] (const TunerView& v, const std::vector<Decision>& d)
+                {
+                    if (! audit || ! v.targetActive) return;
+                    const auto& vc = v.voices[0];
+                    auto fail = [&] (const char* why) { ++ruleFails; if (ruleWhy.empty()) ruleWhy = why; };
+                    ++ruleChecks;
+                    if (! v.candidates.empty() && (std::abs (v.candidates[0].dialKHz - vc.best.dialKHz) > 1e-9 || v.candidates[0].score != vc.best.score)) fail ("best != first candidate");
+                    switch (vc.why)
+                    {
+                        case Why::Jumped:
+                            if (d.empty() || v.retunes.empty() || v.retunes.back().atMs != v.nowMs || ! (v.retunes.back().to.score > v.retunes.back().stayScore + v.jumpGain)
+                                || v.retunes.back().to.score < v.minScore) fail ("jumped without beating staying");
+                            break;
+                        case Why::Here: if (std::abs (vc.best.dialKHz - vc.chosen.dialKHz) * 1000.0 >= 1.5 * kCellHz || vc.best.side != vc.chosen.side) fail ("here, but best elsewhere"); break;
+                        case Why::NotClearlyBetter: if (vc.best.score > vc.stay + v.jumpGain + 1e-6f || vc.best.score < v.minScore || ! d.empty()) fail ("held though clearly better"); break;
+                        case Why::BelowMin: if (vc.best.score >= v.minScore) fail ("below min, but not"); break;
+                        case Why::Dwell: if (v.nowMs - vc.sinceMs >= v.dwellMs) fail ("dwell over"); break;
+                        default: if (! d.empty()) fail ("retuned without saying so"); break;
+                    }
+                });
+                const auto c = t.chosenCandidate();
+                const Side side = lsb ? Side::LSB : Side::USB;
+                const double want = 7000.0 + D * kCellHz / 1000.0;
+                TunerView v; t.view (v);
+                if (std::abs (c.dialKHz - want) < 0.0251 && c.side == side) { ++found[lsb]; worst[lsb] = std::min (worst[lsb], c.score); }
+                else
+                {
+                    // the band repeats itself: sidebands only pick the same place, and the origin is not clearly better
+                    // than it (the voice moves for a place that beats staying by the jump threshold, not for a tie)
+                    SpectralTuner ts; make (ts, b, RadiosUse::Sidebands); run (ts, x); const auto cs = ts.chosenCandidate();
+                    const float so = t.scoreOf (want, side), sc = t.scoreOf (c.dialKHz, c.side);
+                    const bool same = std::abs (cs.dialKHz - c.dialKHz) < 0.0251 && cs.side == c.side;
+                    if (so <= sc + v.jumpGain) ++explained;
+                    if (same) ++sameAsSsb;
+                    char m[160]; std::snprintf (m, sizeof m, " %u%s (%.3f %s %.3f; the origin %.3f%s)", seed, lsb ? "L" : "U", c.dialKHz, sideName (c.side), sc, so, same ? ", sidebands only the same" : ", sidebands only differ");
+                    missed += m;
+                }
+                if (v.matchCells == 120 && v.modeCells == 180) ++widthOk;
+                // the per-sideband curve shows the real score at the origin; its top is the best candidate's
+                const auto& cv = lsb ? v.curveLsb : v.curveUsb;
+                const float top = *std::max_element (v.curve.begin(), v.curve.end());
+                if (cv.size() == 1024 && cv[(size_t) (D * 1024 / 12000)] >= t.scoreOf (want, side) - 0.01f && ! v.candidates.empty() && std::abs (top - v.candidates[0].score) < 0.01f
+                    && v.amPoints.size() < 400) ++curveOk;
+            }
+        }
+        CHECK (found[0] + found[1] + explained == 32 && found[0] + found[1] >= 28,
+               "both, 16 bands: a 3 kHz input is found where it came from, on its sideband: USB %d/16 (lowest score %.2f), LSB %d/16 (%.2f); the other %d are ties "
+               "(the origin does not beat the place found by the follow speed's margin; %d of them sidebands only pick too):%s",
+               found[0], worst[0], found[1], worst[1], 32 - found[0] - found[1], sameAsSsb, missed.c_str());
+        CHECK (widthOk == 32, "both: the width matched for a 3 kHz input is 3 kHz (120 cells of the mode's 180) on %d/32 runs", widthOk);
+        CHECK (curveOk == 32, "the match view's per-sideband score curves hold the real score at the origin, and top out at the best candidate (%d/32)", curveOk);
+        CHECK (ruleChecks > 150 && ruleFails == 0, "the match view's explanation agrees with the tuner's rules after every update (%d updates, %d disagreements%s%s)",
+               ruleChecks, ruleFails, ruleWhy.empty() ? "" : ": ", ruleWhy.c_str());
+        // content up to 4.5 kHz: the width opens; with sidebands only it never does
+        {
+            genBand (3, b); const int D = 4321;
+            stretch (b, D, false, 180, 2.0, 3, x);
+            SpectralTuner tb; make (tb, b, RadiosUse::Both); run (tb, x);
+            SpectralTuner ts; make (ts, b, RadiosUse::Sidebands); run (ts, x);
+            TunerView vb, vs2; tb.view (vb); ts.view (vs2);
+            const auto c = tb.chosenCandidate();
+            CHECK (vb.matchCells >= 172 && vs2.matchCells == 120 && std::abs (c.dialKHz - (7000.0 + D * kCellHz / 1000.0)) < 0.0251 && c.side == Side::USB,
+                   "a 4.5 kHz input: both matches %d cells (content to %.2f kHz) and finds it (%.3f kHz %s, score %.2f); sidebands only match %d", vb.matchCells,
+                   vb.contentCells * kCellHz / 1000.0, c.dialKHz, sideName (c.side), c.score, vs2.matchCells);
+        }
+    }
     {
         SpectralTuner t; makeTuner (t, 1, 0.5f, false);
         std::vector<float> x ((size_t) 48000 * 3); for (auto& v : x) v = 0.05f * gauss (rng);
@@ -471,6 +606,41 @@ int main()
         }
         CHECK (err[2] < err[1] && err[3] < err[2] * 1.001f && err[4] < err[3] * 1.001f && err[4] < 0.6f * err[1],
                "matching pursuit: fit error with 1..4 voices %.3f %.3f %.3f %.3f", err[1], err[2], err[3], err[4]);
+    }
+    // (1.3) the score of staying is measured where the voice is (TunerOptions::judgeStay). Before, it was looked up among
+    // the candidates, and the atlas hands over its best places only: a voice after the first matches what the earlier
+    // ones leave, a residual that shifts as they move, so its place was often not among them, counted -1 ("not judged"),
+    // and any place above the minimum beat it. A steady target (four stretches of the band, a little live wobble), three
+    // voices, 12 s: count the retunes made from a place not judged, all retunes, and the fit, the old rule against now.
+    {
+        const int D[4] = { 1500, 4200, 7100, 9900 }; const float G[4] = { 1.0f, 0.6f, 0.35f, 0.2f };
+        float tgt[kAudioCells];
+        for (int k = 0; k < kAudioCells; ++k)
+        {
+            double p = 1e-14;
+            if (k < 120) for (int j = 0; j < 4; ++j) p += G[j] * std::pow (10.0, band[(size_t) (D[j] + k)] / 10.0);
+            tgt[k] = (float) (10.0 * std::log10 (p));
+        }
+        int unjudged[2] = {}, total[2] = {}; float fit[2] = {};
+        for (int mode = 0; mode < 2; ++mode)
+        {
+            SpectralTuner t; makeTuner (t, 3, 0.5f, false);
+            TunerOptions o = t.options(); o.judgeStay = mode == 1; t.setOptions (o);
+            std::mt19937 wob (3); PUniform u (-1, 1);
+            double fsum = 0; int fn = 0;
+            float x[kAudioCells];
+            for (int64_t now = 10; now <= 12000; now += 10)
+            {
+                for (int k = 0; k < kAudioCells; ++k) x[k] = tgt[k] + 1.5f * (float) u (wob);
+                t.overrideTarget (x);
+                for (auto& d : t.update (now, 250)) if (d.retune) ++total[mode];
+                if (now > 2000) { fsum += t.fitErrorNow(); ++fn; }
+            }
+            unjudged[mode] = t.unjudgedRetunes(); fit[mode] = (float) (fsum / std::max (1, fn));
+        }
+        CHECK (unjudged[1] <= 3 && unjudged[0] >= unjudged[1] && total[1] <= total[0] + std::max (2, total[0] / 4) && fit[1] <= fit[0] + 0.02f,
+               "staying is scored where a voice is: on a steady target, retunes from a place not judged %d -> %d (its first moves), all retunes in 12 s %d -> %d, fit error after 2 s %.3f -> %.3f (old rule -> now)",
+               unjudged[0], unjudged[1], total[0], total[1], fit[0], fit[1]);
     }
     // shaping EQ: white noise through it comes out with the asked-for envelope
     {
@@ -668,6 +838,106 @@ int main()
         const float steady = (float) (2 * std::sin (kPi * 1500 / FS) * 0.1);
         CHECK (toneFraction (after, 1500, FS, 0) > 0.9 && maxJump < steady * 1.6f, "local retune by 2 kHz: the new station is there 50 ms later (%.0f %%), largest step %.4f (a steady tone's %.4f)",
                toneFraction (after, 1500, FS, 0) * 100, maxJump, steady);
+    }
+
+    // ================= the receiver view's waterfall (Source/ui/WaterfallModel.h) =================
+    std::printf ("waterfall\n");
+    {
+        namespace wf = ns::ui::wf;
+        const double bw = 30000.0; const double W = 700;
+        // kHz <-> pixel at every zoom, the view inside the band
+        double worstRound = 0; bool edgesOk = true, inBand = true;
+        for (int z = 0; z <= 14; ++z)
+        {
+            const double span = wf::spanAt (z, bw), c = wf::clampCentre (7100.0, span, bw), s0 = wf::startOf (c, span, bw);
+            inBand = inBand && s0 >= 0 && s0 + span <= bw + 1e-9;
+            for (double x : { 0.0, 1.0, W / 3, W - 1, W })
+                worstRound = std::max (worstRound, std::abs (wf::kHzToX (wf::xToKHz (x, s0, span, W), s0, span, W) - x));
+            edgesOk = edgesOk && std::abs (wf::xToKHz (0, s0, span, W) - s0) < 1e-9 && std::abs (wf::xToKHz (W, s0, span, W) - (s0 + span)) < 1e-9
+                      && std::abs (wf::kHzToX (c, s0, span, W) - W / 2) < 1e-6;
+        }
+        CHECK (worstRound < 1e-6 && edgesOk && inBand, "kHz <-> pixel at zooms 0-14: round trip within %.1e px, view edges exact, the view's centre in the middle, the view inside 0-30 MHz", worstRound);
+        // zoom about a point: it stays where it is on screen; the limits hold
+        int z; double c;
+        double moved = 0;
+        for (int z0 : { 2, 6, 10, 13 })
+            for (double u : { 0.1, 0.5, 0.83 })
+            {
+                const double span = wf::spanAt (z0, bw), c0 = wf::clampCentre (7100.0, span, bw), s0 = wf::startOf (c0, span, bw), f = s0 + u * span;
+                for (int dz : { 1, -1 })
+                {
+                    wf::zoomAbout (z0, c0, f, dz, bw, 14, z, c);
+                    const double ns = wf::spanAt (z, bw), n0 = wf::startOf (c, ns, bw);
+                    if (f - u * ns < 0 || f - u * ns + ns > bw) continue;          // (the band's edge stops it: below)
+                    moved = std::max (moved, std::abs (wf::kHzToX (f, n0, ns, W) - u * W));
+                }
+            }
+        int zl, zh; double cl, ch, ce;
+        wf::zoomAbout (0, 15000, 100, -1, bw, 14, zl, cl);
+        wf::zoomAbout (14, 7100, 7100, 1, bw, 14, zh, ch);
+        wf::zoomAbout (4, 1000, 100, -2, bw, 14, z, ce);        // (100 kHz near the left of a 1.9 MHz view; out to 7.5 MHz: -50 kHz would show)
+        CHECK (moved < 1e-6 && zl == 0 && zh == 14 && z == 2 && std::abs (wf::startOf (ce, wf::spanAt (2, bw), bw)) < 1e-9,
+               "zoom about the pointer: the frequency under it stays put (within %.1e px) at zooms 2-13; zoom stays in 0-14; at the band's edge the view stops at 0 kHz", moved);
+        // the frequency axis: 1 / 2 / 5 steps, labels far enough apart, every label inside and on the step
+        bool ticksOk = true; std::string tickInfo;
+        for (double span : { 30000.0, 1875.0, 234.375, 29.3, 3.66, 1.83 })
+            for (double w : { 300.0, 700.0, 1600.0 })
+            {
+                const auto t = wf::freqTicks (7000.0, span, w, 80);
+                const double lead = t.step / std::pow (10.0, std::floor (std::log10 (t.step) + 1e-9));
+                bool ok = t.major.size() >= 2 && t.step / span * w >= 80 && (std::abs (lead - 1) < 1e-6 || std::abs (lead - 2) < 1e-6 || std::abs (lead - 5) < 1e-6);
+                for (double f : t.major) ok = ok && f >= 7000.0 - 1e-9 && f <= 7000.0 + span + 1e-9 && std::abs (f / t.step - std::round (f / t.step)) < 1e-6;
+                for (double f : t.minor) ok = ok && std::abs (f / t.step - std::round (f / t.step)) > 1e-6;
+                if (! ok && tickInfo.empty()) tickInfo = " (failed at span " + std::to_string (span) + ", width " + std::to_string (w) + ")";
+                ticksOk = ticksOk && ok;
+            }
+        const auto tz = wf::freqTicks (7100.0, 29.3, 700, 80);
+        CHECK (ticksOk, "frequency ticks follow the zoom: 1/2/5 steps, labels at least 80 px apart, on the step, inside the view (29.3 kHz across 700 px: every %.0f kHz, %d decimals)%s",
+               tz.step, tz.decimals, tickInfo.c_str());
+        // the brightness map: black at the floor, white at the ceiling, lightness even in dB; 10 dB steps are bands
+        std::array<uint8_t, 256> lut {};
+        wf::buildLut (-130, -30, 0, lut);
+        bool mono = true; for (int b = 2; b < 256; ++b) mono = mono && lut[(size_t) b] >= lut[(size_t) b - 1];
+        double worstL = 0;
+        for (int d = -130; d <= -30; d += 5)
+        {
+            const double L = wf::srgb01ToLstar (lut[(size_t) (d + 255)] / 255.0), want = (d + 130) * 100.0 / 100.0;
+            worstL = std::max (worstL, std::abs (L - want));
+        }
+        std::array<uint8_t, 256> st {}; wf::buildLut (-130, -30, 10, st);
+        bool bands = true;
+        for (int d = -130; d < -30; d += 10)
+        {
+            for (int e = 1; e < 10; ++e) bands = bands && st[(size_t) (d + e + 255)] == st[(size_t) (d + 255)];
+            bands = bands && st[(size_t) (d + 10 + 255)] > st[(size_t) (d + 255)];
+        }
+        CHECK (lut[(size_t) (-130 + 255)] == 0 && lut[(size_t) (-30 + 255)] == 255 && lut[(size_t) (-140 + 255)] == 0 && lut[(size_t) (-20 + 255)] == 255 && mono && worstL < 1.0 && bands,
+               "brightness map -130..-30 dB: black to white, monotonic, perceived lightness (CIE L*) even in dB within %.2f L*, 10 dB steps as flat bands", worstL);
+        // the data plane: one pixel row per received row, scrolled by the data (batches or one by one: the same picture),
+        // the seconds-ago axis from the rows' own times
+        std::vector<uint8_t> bins (1024);
+        auto rowAt = [&] (int i) { for (int b = 0; b < 1024; ++b) bins[(size_t) b] = (uint8_t) (120 + (b * 7 + i * 13) % 40); bins[512] = 230; };
+        wf::Plane a2, b2; a2.resize (500, 400); b2.resize (500, 400);
+        for (int i = 0; i < 300; ++i) { rowAt (i); a2.push (bins.data(), 1024, 7000, 234.375, 7000, 234.375, 1000000 + i * 50); }
+        int pushed = 0;
+        for (int batch : { 1, 7, 13, 50, 229 }) for (int k = 0; k < batch && pushed < 300; ++k, ++pushed) { rowAt (pushed); b2.push (bins.data(), 1024, 7000, 234.375, 7000, 234.375, 1000000 + pushed * 50); }
+        bool same = a2.rows() == 300 && b2.rows() == 300;
+        for (int y = 0; y < 400 && same; ++y) { same = a2.timeAt (y) == b2.timeAt (y); for (int x = 0; x < 500 && same; ++x) same = a2.at (x, y) == b2.at (x, y); }
+        CHECK (same && std::abs (a2.rowsPerSecond() - 20.0) < 1e-6 && a2.yForAge (5000) == 100 && a2.yForAge (1000) == 20 && a2.yForAge (20000) == -1 && a2.at (0, 300) == 0,
+               "rows scroll with the data, not the frames: 300 rows in 1 or in 5 uneven batches give the same picture; 20 rows a second -> 5 s ago is 100 rows down; below the history: no data");
+        // each pixel the strongest bin under it; rows that do not reach the view: no data
+        std::vector<uint8_t> px (300);
+        std::fill (bins.begin(), bins.end(), (uint8_t) 130); bins[613] = 220;                           // one bin, narrower than a pixel
+        wf::resampleRow (bins.data(), 1024, 7000, 234.375, 7000, 234.375, 300, px.data());
+        const int at = (int) (std::max_element (px.begin(), px.end()) - px.begin());
+        std::vector<uint8_t> off (300); wf::resampleRow (bins.data(), 1024, 7000, 234.375, 8000, 100, 300, off.data());
+        std::vector<uint8_t> half (300); wf::resampleRow (bins.data(), 1024, 7000, 234.375, 7117.1875, 234.375, 300, half.data());
+        bool halfOk = true; for (int x = 0; x < 300; ++x) halfOk = halfOk && ((x < 149) ? half[(size_t) x] != 0 : x > 151 ? half[(size_t) x] == 0 : true);
+        CHECK (px[(size_t) at] == 220 && std::abs (at - (int) (613.5 * 300 / 1024)) <= 1 && std::all_of (off.begin(), off.end(), [] (uint8_t v) { return v == 0; }) && halfOk,
+               "a carrier one bin wide stays visible at 300 px (pixel %d, the strongest bin under it); a row that does not reach the view is no data, half a row half", at);
+        float med = 0, top = 0;
+        CHECK (a2.quantileDb (0.5, med) && a2.quantileDb (0.999, top) && med > -135 && med < -95 && top > -30,
+               "levels shown, for 'auto levels': median %.0f dB (the floor), 99.9 %% %.0f dB (the strongest)", med, top);
     }
 
     std::printf (fails ? "\n%d radio DSP check(s) FAILED\n" : "\nall radio DSP checks passed\n", fails);
