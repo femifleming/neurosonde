@@ -764,7 +764,7 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         for (auto* id : { "grainsize", "spray", "focus", "ring" }) make<ParamBar> (pg, P (id), juce::String(), C::star);
         make<ChoiceRow> (pg, P ("space"), "similarity");
         make<ChoiceRow> (pg, P ("playback"), "mosaic");
-        for (auto* id : { "imprint", "tilt", "width", "spin", "nebula", "decay" }) make<ParamBar> (pg, P (id));
+        for (auto* id : { "imprint", "tilt", "width", "learnwidth", "spin", "nebula", "decay" }) make<ParamBar> (pg, P (id));   // (1.3: learned width had no control)
         // the neural convolution (on the master, next to the nebula): its response written live by the network
         impulseView = make<ImpulseView> (pg, proc);
         for (auto* id : { "cvmix", "cvlen", "cvrate", "cvpre" }) make<ParamBar> (pg, P (id));
@@ -1261,7 +1261,7 @@ void Editor::resized()
         // column 3: spectral / input output
         panels[2][4] = col[3].removeFromTop (outerSplit); panelTitle[2][4] = juce::String::fromUTF8 ("spectral · stargate · nebula");
         a = panels[2][4].reduced (8, 0).withTrimmedTop (30);
-        for (int k = 0; k < 6; ++k) place (v, i, a, 38, 2);
+        for (int k = 0; k < 7; ++k) place (v, i, a, 38, 2);
         col[3].removeFromTop (10);
         panels[2][5] = col[3]; panelTitle[2][5] = "neural convolution";
         a = col[3].reduced (8, 0).withTrimmedTop (30);

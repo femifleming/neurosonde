@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")
-project(Neurosonde VERSION 1.2.0 LANGUAGES C CXX)
+project(Neurosonde VERSION 1.3.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(NS_COPY_AFTER_BUILD "Install into ~/Library/Audio/Plug-Ins after building" OFF)
@@ -50,7 +50,7 @@ else()
 endif()
 
 juce_add_plugin(Neurosonde
-    VERSION 1.2.0
+    VERSION 1.3.0
     COMPANY_NAME "Neurosonde"
     BUNDLE_ID "com.neurosonde.neurosonde"
     PLUGIN_MANUFACTURER_CODE Frkp
@@ -82,13 +82,13 @@ target_sources(NeuroTest PRIVATE tests/NeuroTest.cpp Source/Plugin.cpp Source/Ed
 target_include_directories(NeuroTest PRIVATE Source)
 target_compile_definitions(NeuroTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="Neurosonde" JucePlugin_Build_Standalone=1
     JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
-    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e736e64 JucePlugin_VersionString="1.2.0"
+    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e736e64 JucePlugin_VersionString="1.3.0"
     JucePlugin_Manufacturer="Neurosonde" JucePlugin_Desc="Neurosonde" JucePlugin_VersionCode=0x10200 JucePlugin_MaxNumInputChannels=2 JucePlugin_MaxNumOutputChannels=2)
 target_link_libraries(NeuroTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
 
 # Neurogrande (formerly Neurosonde Space): the same instrument, rendered into space (AmbiX to 7th order, binaural, speakers)
 juce_add_plugin(Neurogrande
-    VERSION 1.2.0
+    VERSION 1.3.0
     COMPANY_NAME "Neurosonde"
     BUNDLE_ID "com.neurosonde.neurogrande"
     PLUGIN_MANUFACTURER_CODE Frkp
@@ -119,7 +119,7 @@ target_sources(NeurograndeTest PRIVATE tests/NeuroTest.cpp Source/Plugin.cpp Sou
 target_include_directories(NeurograndeTest PRIVATE Source)
 target_compile_definitions(NeurograndeTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 NS_SPATIAL=1 JucePlugin_Name="Neurogrande" JucePlugin_Build_Standalone=1
     JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
-    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e737370 JucePlugin_VersionString="1.2.0"
+    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e737370 JucePlugin_VersionString="1.3.0"
     JucePlugin_Manufacturer="Neurosonde" JucePlugin_Desc="Neurogrande" JucePlugin_VersionCode=0x10200 JucePlugin_MaxNumInputChannels=2 JucePlugin_MaxNumOutputChannels=64)
 target_link_libraries(NeurograndeTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
 
@@ -129,7 +129,7 @@ target_sources(AcceptanceTest PRIVATE tests/AcceptanceTest.cpp Source/Plugin.cpp
 target_include_directories(AcceptanceTest PRIVATE Source)
 target_compile_definitions(AcceptanceTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="Neurosonde" JucePlugin_Build_Standalone=1
     JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
-    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e736e64 JucePlugin_VersionString="1.2.0"
+    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e736e64 JucePlugin_VersionString="1.3.0"
     JucePlugin_Manufacturer="Neurosonde" JucePlugin_Desc="Neurosonde" JucePlugin_VersionCode=0x10200 JucePlugin_MaxNumInputChannels=2 JucePlugin_MaxNumOutputChannels=2)
 target_link_libraries(AcceptanceTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
 
@@ -138,7 +138,7 @@ target_sources(AcceptanceGrandeTest PRIVATE tests/AcceptanceTest.cpp Source/Plug
 target_include_directories(AcceptanceGrandeTest PRIVATE Source)
 target_compile_definitions(AcceptanceGrandeTest PRIVATE ${NS_DEFS} JUCE_MODAL_LOOPS_PERMITTED=1 NS_SPATIAL=1 JucePlugin_Name="Neurogrande" JucePlugin_Build_Standalone=1
     JucePlugin_IsSynth=0 JucePlugin_WantsMidiInput=0 JucePlugin_ProducesMidiOutput=0 JucePlugin_IsMidiEffect=0
-    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e737370 JucePlugin_VersionString="1.2.0"
+    JucePlugin_ManufacturerCode=0x46726b70 JucePlugin_PluginCode=0x4e737370 JucePlugin_VersionString="1.3.0"
     JucePlugin_Manufacturer="Neurosonde" JucePlugin_Desc="Neurogrande" JucePlugin_VersionCode=0x10200 JucePlugin_MaxNumInputChannels=2 JucePlugin_MaxNumOutputChannels=64)
 target_link_libraries(AcceptanceGrandeTest PRIVATE NeurosondeData juce::juce_audio_utils juce::juce_dsp ${NS_PLATFORM_LIBS} juce::juce_recommended_config_flags)
 

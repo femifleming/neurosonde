@@ -33,7 +33,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True         # no __pycache__ in the repo
-from chapters import CHAPTERS  # noqa: E402
+import importlib  # noqa: E402
+# (1.3) NS_VIDEO_CHAPTERS=chapters13 builds the "what's new in 1.3" video from its own script (default: the manual)
+CHAPTERS = importlib.import_module (os.environ.get ("NS_VIDEO_CHAPTERS", "chapters")).CHAPTERS
 
 WORK = os.path.join(ROOT, "build", "video")
 SHOTS = os.path.join(WORK, "shots")
@@ -630,7 +632,7 @@ def frame_env(voice, t0, dur):
 # ---------------------------------------------------------------------------
 # The audio demonstration: real sound through the real plug-in (render_demos.py), drawn as spectrograms.
 
-DEMOS = os.path.join(WORK, "demos")
+DEMOS = os.path.join(WORK, os.environ.get("NS_VIDEO_DEMOS", "demos"))   # (1.3: demos13 for the 1.3 video)
 DEMO_SRC = os.path.join(WORK, "demo-src")
 DEMO_GAP, DEMO_LEAD = 0.6, 0.7      # between clips; after the voice, before the first clip
 
@@ -647,7 +649,8 @@ def ensure_demos():
                               "and the gulls answer it.", out=voice)], open(jf, "w"))
         subprocess.run([TTS_PY, os.path.join(HERE, "tts_kokoro.py"), jf, "am_michael", "0.95"], check=True)
         os.remove(jf)
-    subprocess.run([AUDIO_PY, os.path.join(HERE, "render_demos.py"), DEMO_SRC, DEMOS], check=True)
+    v13 = ["--v13"] if os.environ.get("NS_VIDEO_DEMOS") == "demos13" else []
+    subprocess.run([AUDIO_PY, os.path.join(HERE, "render_demos.py")] + v13 + [DEMO_SRC, DEMOS], check=True)
     return json.load(open(os.path.join(DEMOS, "demos.json")))
 
 

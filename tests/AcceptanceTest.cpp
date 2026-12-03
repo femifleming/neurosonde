@@ -1510,6 +1510,92 @@ static void dismissAll()
         pump (15);
     }
 }
+// ---- 1.3: every parameter has a control, and every parameter is safe over its whole range --------------------------
+static void paramCoverage()
+{
+    if (! section ("every parameter: reachable from the UI, safe over its whole range (1.3)")) return;
+    Host H; H.render (1.0, sine (220, 0.2f));
+    juce::StringArray seen;
+    {
+        UI U (*H.P, 1280, 800);
+        for (int pg : ns::Editor::tabOrder())
+        {
+            U.page (pg);
+            for (auto* c : U.all<juce::Component> (false))
+            {
+                if (auto* b = dynamic_cast<ns::ui::ParamBar*> (c)) seen.addIfNotAlreadyThere (b->param.paramID);
+                else if (auto* t = dynamic_cast<ns::ui::ParamToggle*> (c)) seen.addIfNotAlreadyThere (t->param.paramID);
+                else if (auto* r = dynamic_cast<ns::ui::ChoiceRow*> (c)) seen.addIfNotAlreadyThere (r->param.paramID);
+                else if (auto* m = dynamic_cast<ns::ui::ChoiceMenu*> (c)) seen.addIfNotAlreadyThere (m->param.paramID);
+            }
+        }
+    }
+    // the controls that are not standard widgets, driven by the mouse: the layers' engine buttons (a menu of engines),
+    // the map (dragging moves the probe), the ecology balance bar (dragging moves the shares)
+    {
+        UI U (*H.P, 1280, 800); U.page (0);
+        int engineMenus = 0, engines = 0;
+        for (auto* c : U.all<juce::Component>())
+            if (typeName (c).contains ("EngineSelect"))
+            {
+                ++engines; bool opened = false;
+                for (int attempt = 0; attempt < 2 && ! opened; ++attempt)   // (a second click if the session's first pop-up was not up yet)
+                { U.click (c, c->getLocalBounds().getCentre().toFloat()); pump (20); opened = juce::PopupMenu::dismissAllActiveMenus(); dismissAll(); }
+                engineMenus += opened ? 1 : 0;
+            }
+        check ("1.3 params", "each layer's engine button opens the engine menu (" + juce::String (engineMenus) + " of " + juce::String (engines) + ")", engines == 4 && engineMenus == 4);
+        if (engines == 4 && engineMenus == 4) for (auto* id : { "l1mode", "l2mode", "l3mode", "l4mode" }) seen.addIfNotAlreadyThere (id);
+        auto* map = U.E->space.get();
+        const auto px0 = H.P->apvts.getParameter ("probex")->getValue(), py0 = H.P->apvts.getParameter ("probey")->getValue();
+        const auto in = map->inner();
+        U.drag (map, in.getRelativePoint (0.2f, 0.2f), in.getRelativePoint (0.8f, 0.7f));
+        const auto px1 = H.P->apvts.getParameter ("probex")->getValue(), py1 = H.P->apvts.getParameter ("probey")->getValue();
+        check ("1.3 params", "dragging on the map moves the probe (x " + f2 (px0) + " -> " + f2 (px1) + ", y " + f2 (py0) + " -> " + f2 (py1) + ")", std::abs (px1 - px0) > 0.05f && std::abs (py1 - py0) > 0.05f);
+        if (std::abs (px1 - px0) > 0.05f && std::abs (py1 - py0) > 0.05f) { seen.addIfNotAlreadyThere ("probex"); seen.addIfNotAlreadyThere ("probey"); }
+        H.P->apvts.getParameter ("probex")->setValueNotifyingHost (px0); H.P->apvts.getParameter ("probey")->setValueNotifyingHost (py0);
+        for (auto* c : U.all<juce::Component>())
+            if (typeName (c).contains ("BalanceBar"))
+            {
+                float before[3], after[3]; const char* ids[3] = { "ecolearn", "ecoimag", "ecolive" };
+                for (int k = 0; k < 3; ++k) before[k] = H.P->apvts.getParameter (ids[k])->getValue();
+                // drag each of the two dividers (at the current shares' boundaries) across
+                const float w = (float) c->getWidth(), h = c->getHeight() * 0.6f;
+                const float s0 = before[0] + before[1] + before[2] > 1e-4f ? before[0] / (before[0] + before[1] + before[2]) : 0.0f;
+                U.drag (c, { s0 * w, h }, { std::min (w - 2, s0 * w + 0.25f * w), h });
+                for (int k = 0; k < 3; ++k) after[k] = H.P->apvts.getParameter (ids[k])->getValue();
+                bool moved = false; for (int k = 0; k < 3; ++k) moved = moved || std::abs (after[k] - before[k]) > 0.01f;
+                check ("1.3 params", "dragging the balance bar moves the learned / imagined / live shares", moved,
+                       "before " + f2 (before[0]) + " " + f2 (before[1]) + " " + f2 (before[2]) + ", after " + f2 (after[0]) + " " + f2 (after[1]) + " " + f2 (after[2]));
+                if (moved) for (auto* id : ids) seen.addIfNotAlreadyThere (id);
+                for (int k = 0; k < 3; ++k) H.P->apvts.getParameter (ids[k])->setValueNotifyingHost (before[k]);
+                break;
+            }
+    }
+    juce::StringArray all, missing;
+    for (auto* p : H.P->getParameters()) if (auto* r = dynamic_cast<juce::RangedAudioParameter*> (p)) { all.add (r->paramID); if (! seen.contains (r->paramID)) missing.add (r->paramID); }
+    std::cout << "    parameters " << all.size() << ", with a control " << (all.size() - missing.size()) << "; without: " << missing.joinIntoString (" ") << "\n";
+    check ("1.3 params", "every parameter has a control in the window (" + juce::String (all.size() - missing.size()) + " of " + juce::String (all.size()) + ")",
+           missing.isEmpty(), missing.joinIntoString (", "));
+    // each parameter at its minimum, middle and maximum while it plays: finite, under the ceiling
+    juce::StringArray bad;
+    for (auto* p : H.P->getParameters())
+    {
+        auto* r = dynamic_cast<juce::RangedAudioParameter*> (p); if (! r) continue;
+        const auto id = r->paramID;
+        if (id == "rdin" || id.startsWith ("wx") || id == "tlplay" || id == "learnmode") continue;   // (network / long-running; their own sections)
+        const float v0 = r->getValue(); float worst = 0; bool fin = true;
+        for (float v : { 0.0f, 0.5f, 1.0f })
+        {
+            r->setValueNotifyingHost (v); H.render (0.25, sine (220, 0.2f));
+            for (float x : H.L) { fin = fin && std::isfinite (x); worst = std::max (worst, std::abs (x)); }
+            for (float x : H.R) { fin = fin && std::isfinite (x); worst = std::max (worst, std::abs (x)); }
+        }
+        r->setValueNotifyingHost (v0); H.render (0.1, sine (220, 0.2f));
+        if (! fin || worst > 1.0001f) bad.add (id + (fin ? " peak " + f2 (worst) : " non-finite"));
+    }
+    check ("1.3 params", "every parameter at its minimum, middle and maximum while it plays: the output finite and at or under 0 dBFS", bad.isEmpty(), bad.joinIntoString (", "));
+}
+
 static void uiSweep()
 {
     if (! section ("every UI element: every page at three sizes, every control used (1.3 sweep)")) return;
@@ -2186,6 +2272,7 @@ int main (int argc, char** argv)
     acc::spatial();
    #endif
     acc::uiSweep();
+    acc::paramCoverage();
     if (acc::live) { acc::liveRadio(); acc::liveWeather(); }
     else std::cout << "\n(the network checks are skipped: run with --live)\n";
     std::cout << "\n" << acc::nOk << " ok, " << acc::nFail << " FAIL, " << acc::nNa << " not testable (" << juce::String ((int) ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0)) << " s)\n";

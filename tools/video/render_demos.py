@@ -209,5 +209,81 @@ def main():
     print("demos ->", out_dir)
 
 
+def main13():
+    """1.3: the new engines, one at a time (and the autonomous mode with no input), through the installed plug-in,
+    from a fresh brain that first listens to the phrase and the pluck, as the 1.1 demos were made."""
+    src_dir, out_dir = sys.argv[2], sys.argv[3]
+    os.makedirs(out_dir, exist_ok=True)
+    brain = os.path.join(out_dir, "brain")
+    shutil.rmtree(brain, ignore_errors=True)
+    os.makedirs(brain)
+    os.environ["NEUROSONDE_BRAIN_DIR"] = brain     # a fresh brain, never the user's
+    voice = load(os.path.join(src_dir, "voice.wav")); voice = 0.5 * voice / (np.abs(voice).max() + 1e-9)
+    pluck_path = os.path.join(src_dir, "pluck.wav")
+    if not os.path.exists(pluck_path):
+        sf.write(pluck_path, pluck_melody(), SR, subtype="FLOAT")
+    pluck = load(pluck_path); pluck = 0.5 * pluck / (np.abs(pluck).max() + 1e-9)
+    import pedalboard
+    s = Session(pedalboard.load_plugin(PLUGIN))
+    s.set(program="first light")
+    s.set(dry_wet=100.0, learning="online", listen=True)
+    demos = []
+    def keep(code, title, point, inp, out, settings, play):
+        sf.write(os.path.join(out_dir, code + "_in.wav"), np.stack([norm(inp), norm(inp)]).T, SR, subtype="FLOAT")
+        o = out.copy(); r = float(np.sqrt((o ** 2).mean())) + 1e-9; o *= 0.08 / r
+        pk = float(np.abs(o).max())
+        if pk > 0.9:
+            o *= 0.9 / pk
+        sf.write(os.path.join(out_dir, code + "_out.wav"), o.T, SR, subtype="FLOAT")
+        demos.append(dict(code=code, title=title, point=point, settings=settings, play=play,
+                          input="plucked melody" if inp is q else ("silence" if code == "37" else "the spoken phrase"),
+                          seconds=len(inp) / SR, heard=round(s.heard, 1), out_rms_raw=r))
+        print("%s %-22s heard %5.1f s  out rms %.4f" % (code, title, s.heard, r), flush=True)
+    def layer1(engine, character):
+        for k in range(4):
+            setattr(s.p, "layer_%d_on" % (k + 1), k == 0)
+        s.p.layer_1_engine = engine
+        s.p.layer_1_character = character
+    p = phrase_with_gap(voice)
+    q = phrase_with_gap(pluck, 0.8)      # (keep() tells the inputs apart by identity)
+    # learn first (as a session does): the phrase and the pluck, twice
+    for _ in range(2):
+        s.play(p); s.play(q)
+    s.set(listen=False)
+    for code, eng, char, point, src in (
+            ("21", "fof", 20.0, "formant particles, one per period", p),
+            ("22", "fof", 90.0, "fof slowed into rhythmic pops", p),
+            ("23", "glissons", 50.0, "a cloud of glissandi", q),
+            ("24", "trainlets", 40.0, "clouds of impulse trains", q),
+            ("25", "grainlets", 50.0, "grains counted in cycles", q),
+            ("26", "wavesets", 70.0, "waveset distortions of the input", p),
+            ("27", "tract", 30.0, "a kelly-lochbaum vocal tract", p),
+            ("28", "reed", 50.0, "a single-reed bore", q),
+            ("29", "flute", 40.0, "an air jet and a bore", q),
+            ("30", "resonators", 50.0, "resonators rung by the noise", q),
+            ("31", "lorenz", 40.0, "the lorenz attractor", q),
+            ("32", "chua", 50.0, "chua's double scroll", q),
+            ("33", "rossler", 40.0, "rossler's spiral, in tune", q),
+            ("34", "psola", 30.0, "its own periods at the decoded pitch", p),
+            ("35", "dictionary", 50.0, "twelve learned spectral atoms", p),
+            ("36", "reverse quell", 50.0, "what quell would take out", p)):
+        layer1(eng, char)
+        s.play(src[: int(2 * SR)])
+        o = s.play(src)
+        keep(code, eng, point, src, o, [("engine", eng), ("character", "%d %%" % char), ("listen", "off")], ["out"])
+    # autonomous: no input at all
+    layer1("harmonic", 30.0)
+    s.set(listen=True, autonomous=True)
+    silence = np.zeros(int(10 * SR), dtype=np.float32)
+    s.play(silence[: int(3 * SR)])
+    o = s.play(silence)
+    keep("37", "autonomous", "no input: it plays on its own", silence, o, [("input", "none"), ("autonomous", "on")], ["out"])
+    json.dump(dict(sr=SR, demos=demos), open(os.path.join(out_dir, "demos.json"), "w"), indent=1)
+    print("demos ->", out_dir)
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--v13":
+        main13()
+    else:
+        main()
