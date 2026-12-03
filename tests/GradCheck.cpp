@@ -140,7 +140,7 @@ int main()
         CHECK (last < first - 0.8, "GRU learns a latent trajectory: NLL %.3f -> %.3f", first, last);
     }
     {
-        EchoState e; e.init (3); std::vector<float> s (EchoState::N, 0.0f);
+        EchoState e; e.init (3); std::vector<float> s ((size_t) e.N, 0.0f);
         double err0 = 0, err1 = 0; float prev[kZ] = {};
         for (int t = 0; t < 3000; ++t)
         {

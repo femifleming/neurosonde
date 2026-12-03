@@ -5,7 +5,9 @@
 #include <iostream>
 int main (int argc, char** argv)
 {
-    setEnv ("NEUROSONDE_BRAIN_DIR", testDir ("neurosonde_test_brain"));   // never train the user's real brain
+    // never train the user's real brain; NS_TEST_BRAIN_NAME gives a run its own folder (two runs at once on one machine
+    // would otherwise share, and merge, one test brain)
+    setEnv ("NEUROSONDE_BRAIN_DIR", testDir (std::getenv ("NS_TEST_BRAIN_NAME") ? std::string (std::getenv ("NS_TEST_BRAIN_NAME")) : std::string ("neurosonde_test_brain")));
     juce::ScopedJuceInitialiser_GUI gui;
     juce::File shots, radioLive;
     for (int i = 1; i < argc; ++i) if (juce::String (argv[i]) == "--shots" && i + 1 < argc) shots = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
@@ -1099,6 +1101,29 @@ int main (int argc, char** argv)
         proc->editorW = 1280; proc->editorH = 800;
         check (ok, "resizing: pages 0 2 3 9 at 1920x1080, 2560x1600, 900x560, 1280x1024, every control inside" + got);
     }
+    // ---- brain sizes: the shared brain switched while the plug-in plays (the network page's choice does this, after asking)
+    {
+        auto& b = proc->brain();
+        juce::AudioBuffer<float> sb (2, 512); bool finite = true; double e = 0; long n = 0;
+        auto play = [&] (int blocks)
+        {
+            for (int k = 0; k < blocks; ++k)
+            {
+                for (int i = 0; i < 512; ++i) { const float x = 0.2f * std::sin ((float) (k * 512 + i) * 0.03f); sb.setSample (0, i, x); sb.setSample (1, i, x); }
+                proc->processBlock (sb, midi);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) { const float y = sb.getSample (c, i); finite = finite && std::isfinite (y); e += (double) y * y; ++n; }
+            }
+        };
+        const auto epoch0 = b.architectureEpoch();
+        std::atomic<bool> switched { false };
+        std::thread t ([&] { switched = b.setArchitecture (ns::ml::Arch::Small); });   // (off this thread, as the page does it)
+        play (200); t.join(); play (100);
+        const bool small = switched && b.architecture() == ns::ml::Arch::Small && proc->instance().archSeen.load() == (int) ns::ml::Arch::Small;
+        const bool back = b.setArchitecture (ns::ml::Arch::Medium); play (100);
+        check (small && back && b.architecture() == ns::ml::Arch::Medium && proc->instance().archSeen.load() == (int) ns::ml::Arch::Medium && b.architectureEpoch() == epoch0 + 2
+                   && finite && e / std::max (1L, n) > 1e-8,
+               "brain sizes: switched to small and back to medium while the plug-in played: it ran each, finite and sounding, the brain folder back on medium");
+    }
     if (shots != juce::File())
     {
         shots.createDirectory();
@@ -1161,6 +1186,17 @@ int main (int argc, char** argv)
             check (os.openedOk() && juce::PNGImageFormat().writeImageToStream (img, os), "screenshot " + f.getFileName());
         }
         if (NS_SPATIAL) live (*proc, 5, "live-page5", 1280, 800);
+        {   // the network page with the large brain (its widths in the diagram, its column framed in the table), then medium again
+            auto& b = proc->brain();
+            if (b.setArchitecture (ns::ml::Arch::Large))
+            {
+                juce::AudioBuffer<float> lb (2, 512);
+                for (int k = 0; k < 400; ++k) { for (int i = 0; i < 512; ++i) { const float x = 0.2f * std::sin ((float) (k * 512 + i) * 0.03f); lb.setSample (0, i, x); lb.setSample (1, i, x * 0.6f); } proc->processBlock (lb, midi); }
+                b.trainFor (50);
+                live (*proc, 1, "live-page1-large", 1280, 800);
+                b.setArchitecture (ns::ml::Arch::Medium);
+            }
+        }
         {
             juce::MemoryBlock st; proc->getStateInformation (st);
             juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);

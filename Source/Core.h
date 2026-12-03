@@ -10,6 +10,7 @@
 #include "dsp/NeuralConv.h"
 #include <mutex>
 #include <functional>
+#include <ctime>
 
 namespace ns
 {
@@ -182,7 +183,7 @@ public:
         dryL.assign ((size_t) std::max (maxBlock, 2048), 0.0f); dryR = dryL;
         wetL.assign ((size_t) std::max (maxBlock, 2048), 0); wetR = wetL; mono = wetL;
         for (auto& b : safeIn) b.assign ((size_t) std::max (maxBlock, 2048), 0.0f);
-        std::fill (gruH, gruH + kGruH, 0.0f); esnS.assign (EchoState::N, 0.0f);
+        std::fill (gruH, gruH + kMaxGruH, 0.0f); esnS.assign ((size_t) EchoState::kMaxN, 0.0f);   // (the largest brain's: a size switch never allocates here)
         std::fill (zPrev, zPrev + kZ, 0.0f); std::fill (driftV, driftV + kZ, 0.0f); std::fill (zDNext, zDNext + kZ, 0.0f); std::fill (zDCur, zDCur + kZ, 0.0f); std::fill (zEvo, zEvo + kZ, 0.0f); dreamPhase = 0;
         stargate.sr = sr; hopCount = 0; presence = 0; held.reserve (128);
         limiter.prepare (sr, ambi::kCh); meters.reset(); autoGainDb = 0; inPowSlow = wetPowSlow = 0;
@@ -612,6 +613,11 @@ private:
 
         // ---- inference
         const Snapshot& S = brain->acquire();
+        const auto tInfer0 = std::chrono::steady_clock::now(); const double cpu0 = timeCpu.load (std::memory_order_relaxed) ? threadCpuUs() : 0.0;
+        // the brain changed size (small / medium / large): the GRU's memory and the reservoir's state belong to the old
+        // networks (their sizes may differ) and start again; the latent, the drift and everything else carry on
+        if (S.archEpoch != seenArchEpoch) { std::fill (gruH, gruH + kMaxGruH, 0.0f); std::fill (esnS.begin(), esnS.end(), 0.0f); seenArchEpoch = S.archEpoch; archSeen.store ((int) S.arch, std::memory_order_relaxed); }
+        const int gH = std::min (S.gru.gru.H, kMaxGruH);
         float xs[kFeat]; S.feat.apply (it.x, xs); for (auto& v : xs) v = std::clamp (v, -6.0f, 6.0f);
         float zIn[kZ]; S.vae.encode (xs, cond.data(), zIn);
         // (1.3) every state carried from hop to hop is checked: one non-finite value used to stay in the GRU's memory,
@@ -620,7 +626,7 @@ private:
         auto finiteN = [] (const float* v, int n) { for (int i = 0; i < n; ++i) if (! std::isfinite (v[i])) return false; return true; };
         bool recovered = false;
         if (! finiteN (zPrev, kZ) || ! finiteN (driftV, kZ)) { std::fill (zPrev, zPrev + kZ, 0.0f); std::fill (driftV, driftV + kZ, 0.0f); recovered = true; }
-        if (! finiteN (gruH, kGruH)) { std::fill (gruH, gruH + kGruH, 0.0f); recovered = true; }
+        if (! finiteN (gruH, gH)) { std::fill (gruH, gruH + kMaxGruH, 0.0f); recovered = true; }
         if (! finiteN (zIn, kZ)) { std::fill (zIn, zIn + kZ, 0.0f); recovered = true; }
         // dream forward: the dreamer steps each time its phase passes 1 (dream speed; up to 4 steps a hop), each step
         // fed the last; between steps the dream glides to where it stepped (at speed 1: one step a hop, no glide, as before)
@@ -633,9 +639,9 @@ private:
         {
             const float* from = st == 0 ? zPrev : zDNext;
             S.gru.step (from, cond.data(), gruH, zG, params.temperature, rng);
-            if (! finiteN (zG, kZ) || ! finiteN (gruH, kGruH)) { std::fill (gruH, gruH + kGruH, 0.0f); std::copy (from, from + kZ, zG); recovered = true; }
+            if (! finiteN (zG, kZ) || ! finiteN (gruH, gH)) { std::fill (gruH, gruH + kMaxGruH, 0.0f); std::copy (from, from + kZ, zG); recovered = true; }
             float ein[EchoState::I]; std::copy (from, from + kZ, ein); std::copy (cond.begin(), cond.end(), ein + kZ);
-            if (! S.esn.W.empty()) { S.esn.advance (esnS.data(), ein); S.esn.readout (esnS.data(), zE); }
+            if (! S.esn.W.empty() && (int) esnS.size() >= S.esn.N) { S.esn.advance (esnS.data(), ein); S.esn.readout (esnS.data(), zE); }
             else std::copy (from, from + kZ, zE);
             if (! finiteN (zE, kZ) || ! finiteN (esnS.data(), (int) esnS.size())) { std::fill (esnS.begin(), esnS.end(), 0.0f); std::copy (zG, zG + kZ, zE); recovered = true; }
             for (int j = 0; j < kZ; ++j)
@@ -674,7 +680,7 @@ private:
         const float dDecay = std::pow (0.97f, evo), dStep = dr * 0.12f * std::sqrt (evo);
         for (int j = 0; j < kZ; ++j) { driftV[j] = dDecay * driftV[j] + dStep * nd (rng); z[j] = std::clamp (z[j] + driftV[j], -5.0f, 5.0f); labDrift[j] = driftV[j]; }
         labDriftMix = dr;
-        if (! finiteN (z, kZ)) { std::fill (z, z + kZ, 0.0f); std::fill (driftV, driftV + kZ, 0.0f); std::fill (gruH, gruH + kGruH, 0.0f); recovered = true; }
+        if (! finiteN (z, kZ)) { std::fill (z, z + kZ, 0.0f); std::fill (driftV, driftV + kZ, 0.0f); std::fill (gruH, gruH + kMaxGruH, 0.0f); recovered = true; }
         // the network's evolution speed: the latent moves toward where it is pulled by at most `evo` of the way a hop
         if (evo < 0.999f) { if (! finiteN (zEvo, kZ)) std::copy (z, z + kZ, zEvo); for (int j = 0; j < kZ; ++j) { zEvo[j] += evo * (z[j] - zEvo[j]); z[j] = zEvo[j]; } }
         else std::copy (z, z + kZ, zEvo);
@@ -735,6 +741,12 @@ private:
                 for (int j = 0; j < kRoom; ++j) roomPredNow[(size_t) j] = std::clamp (roomPredNow[(size_t) j], lo[j], hi[j]);
             }
             else { roomPredNow = roomNow; roomSdNow.fill (0); }
+        }
+        {   // (the network's own cost this hop: encode, dream, decode, the map, the spatial / room networks; for the network page)
+            const float us = std::chrono::duration<float, std::micro> (std::chrono::steady_clock::now() - tInfer0).count();
+            inferUs.store (0.98f * inferUs.load (std::memory_order_relaxed) + 0.02f * us, std::memory_order_relaxed);
+            lastInferUs.store (us, std::memory_order_relaxed);
+            if (cpu0 > 0) lastInferCpuUs.store ((float) (threadCpuUs() - cpu0), std::memory_order_relaxed);
         }
         const bool trained = S.steps > 200 && decodedOk;
 
@@ -891,11 +903,26 @@ private:
     std::array<float, kCond> cond {}, pendingCond {}; std::atomic<bool> notesChanged { false }; std::mutex notesLock; std::vector<std::string> noteWords;
     std::vector<int> route, pendingRoute; std::atomic<bool> routeChanged { false }; std::mutex routeLock; float routePos = 0;
     std::array<std::vector<float>, 4> safeIn;   // (1.3) the input with non-finite samples silenced, when needed
-    float gruH[kGruH] {}; std::vector<float> esnS; float zPrev[kZ] {}, driftV[kZ] {};
+    float gruH[kMaxGruH] {}; std::vector<float> esnS; float zPrev[kZ] {}, driftV[kZ] {}; uint64_t seenArchEpoch = ~0ull;
     float zDNext[kZ] {}, zDCur[kZ] {}, zEvo[kZ] {}, dreamPhase = 0;
     float fluxAvg = 0; int sinceOnset = 1000;   // (1.3) the dream's step and glide; the evolving latent
 public:
     std::atomic<uint64_t> recoveries { 0 }, lastHopMs { 0 };
+    /** the network's inference per 10 ms hop on this instance's audio thread (µs, smoothed over ~50 hops), and the
+        brain size it last ran (Arch as int; -1 before the first hop) */
+    std::atomic<float> inferUs { 0 }, lastInferUs { 0 }; std::atomic<int> archSeen { -1 };
+    /** benchmarks only (tests/BrainBench.cpp): also time the inference in this thread's CPU time (lastInferCpuUs), which
+        other programs' load does not inflate; off in the plug-in (no clock call the audio thread does not need) */
+    static inline std::atomic<bool> timeCpu { false };
+    std::atomic<float> lastInferCpuUs { 0 };
+    static double threadCpuUs()
+    {
+       #if defined(_WIN32)
+        return std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now().time_since_epoch()).count();   // (Windows: wall time)
+       #else
+        timespec ts {}; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &ts); return (double) ts.tv_sec * 1e6 + (double) ts.tv_nsec * 1e-3;
+       #endif
+    }
     /** why the network is or is not learning from this instance now: 0 learning, 1 learning off / offline, 2 listen off,
         3 under the loudness gate, 4 voicing under its gate, 5 activity under its gate, 6 the transient rule,
         7 the learn gate closed */

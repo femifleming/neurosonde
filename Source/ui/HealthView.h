@@ -107,6 +107,7 @@ struct HealthView : juce::Component
         row (right, "audio thread load (avg / peak)", juce::String (100 * proc.cpuLoad.load(), 1) + "% / " + juce::String (juce::roundToInt (100 * proc.cpuPeak.load())) + "% of the block's time", proc.cpuPeak.load() > 0.8f);
         row (right, "audio blocks processed", num (proc.blocks.load()));
         row (right, "process memory (resident)", juce::String ((double) processResidentBytes() / 1048576.0, 1) + " MB");
+        row (right, "brain size", juce::String (ml::archName (b.architecture())) + "  (" + juce::String ((juce::int64) (ml::archParams (b.architecture()).total() / 1000)) + "k learned parameters)");
         row (right, "the brain's structures (estimate)", juce::String ((double) h.modelBytes.load() / 1048576.0, 1) + " MB");
         row (right, "non-finite input samples silenced", num (proc.inputNonFinite.load()), proc.inputNonFinite.load() > 0);
         row (right, "convolution responses refused", num (inst.convolution().rejectedCount()));
