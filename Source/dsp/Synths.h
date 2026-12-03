@@ -1660,6 +1660,12 @@ struct Synth
             const float dg = (g1 - g0) / (float) std::max (1, ramp);
             for (int i = 0; i < n; ++i) { const float g = i < ramp ? g0 + dg * (float) (i + 1) : g1; bufL[(size_t) l][(size_t) i] *= g; bufR[(size_t) l][(size_t) i] *= g; }
         }
+        {   // (1.3) a final soft safety on the layer, as each engine has inside: the gain glides into a block from the last
+            // one, so a cluster at a block's very start could meet the old, higher gain (CI: grainlets 4.68 on Linux and
+            // Windows). Above |3| it bends toward 3.9 and never reaches 4; normal levels never get near it.
+            auto safe = [] (float x) { const float m = std::abs (x); return m <= 3.0f ? x : std::copysign (3.0f + 0.9f * std::tanh ((m - 3.0f) / 0.9f), x); };
+            for (int i = 0; i < n; ++i) { bufL[(size_t) l][(size_t) i] = safe (bufL[(size_t) l][(size_t) i]); bufR[(size_t) l][(size_t) i] = safe (bufR[(size_t) l][(size_t) i]); }
+        }
     }
     /** morph weights: equal-power crossfade along the live layers at position m (0..1) */
     void morphWeights (float m, float* w) const
