@@ -7,7 +7,7 @@ s="$1"; id="$2"; secs="${3:-30}"; source "$(dirname "$0")/kt.sh"
 H=com.femi.tafel/.HomeActivity
 adb -s $s shell am start -n $H --ez alloff true >/dev/null; sleep 1
 adb -s $s shell am start -n $H --es power "$id,9" >/dev/null
-adb -s $s shell am start -n $H --es route "0:9:0;$id:9:1;$id:15:0;9:15:1" >/dev/null
+adb -s $s shell am start -n $H --es route "'0:9:0;$id:9:1;$id:15:0;9:15:1'" >/dev/null
 adb -s $s logcat -c
 notes() { case $id in
   3|14) adb -s $s shell am start -n $H --es note "$id:$1" >/dev/null ;;            # plucked / spoken: one at a time
@@ -24,4 +24,4 @@ st=$(kstat $s 2 | tr '\n' ' ')
 echo "app $id -> neurosonde: $(echo "$st" | sed -E 's/.*cpu=([0-9.]+) cpupeak=([0-9.]+) peak=([0-9.]+).*underruns=([0-9]+) xruns=([0-9]+) quality=([0-9.]+).*mods (.*) routes.*peakms (.*)/cpu \1 peak \2 out \3 underruns \4 xruns \5 quality \6 | mods \7 | ms \8/')  learned: $f0 -> $f1"
 c=$(kcrash $s); [ -n "$c" ] && echo "CRASH: $c"
 adb -s $s shell am start -n $H --ez alloff true >/dev/null
-adb -s $s shell am start -n $H --es route "0:9:1;$id:15:1;$id:9:0" >/dev/null
+adb -s $s shell am start -n $H --es route "'0:9:1;$id:15:1;$id:9:0'" >/dev/null

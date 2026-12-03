@@ -4,7 +4,7 @@
 s="$1"; source "$(dirname "$0")/kt.sh"
 H=com.femi.tafel/.HomeActivity
 sp() { adb -s $s shell am start -n $H --es setparam "$1" >/dev/null; }
-cmd() { adb -s $s shell am start -n $H --es cmd "$1" >/dev/null; }
+cmd() { adb -s $s shell am start -n $H --es cmd "'$1'" >/dev/null; }
 gs() { local r="" k; for k in 1 2 3; do adb -s $s logcat -c; adb -s $s shell am start -n $H --es getstate "9:$1" >/dev/null; sleep 2
   r=$(adb -s $s logcat -d -s tafeltest:I | grep getstate | tail -1 | sed 's/.*getstate 9 //'); [ -n "$r" ] && break; done; echo "$r"; }
 val() { echo "$1" | tr ' ' '\n' | grep "^$2=" | cut -d= -f2; }
