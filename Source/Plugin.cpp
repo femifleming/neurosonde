@@ -158,6 +158,15 @@ APVTS::ParameterLayout Processor::layout()
     f ("wander", "wander", 0, 1, 0.3f);                // the least the sources move: never quite still
     f ("wxspace", "weather drives space", 0, 1, 0.0f); // live weather as a spatial tool: wind, gusts, cloud, visibility, pressure, rain
 #endif
+    // (1.3 slow dreamer) how strongly the slow dreamer (phrase-level structure, on the host's beats) leads the fast
+    // dreamer, and its tempo when the host is not playing
+    f ("slowlead", "slow dreamer", 0, 1, 0.3f);
+    f ("slowbpm", "free tempo", 20, 240, 90, 0.6f, "bpm");
+    // (1.3 ecology) autonomous: plays without input, from the balance of learned, imagined and live material
+    b ("eco", "autonomous", false);
+    f ("ecolearn", "balance: learned", 0, 1, 0.35f);
+    f ("ecoimag", "balance: imagined", 0, 1, 0.45f);
+    f ("ecolive", "balance: live", 0, 1, 0.2f);
     return l;
 }
 
@@ -250,6 +259,8 @@ void Processor::readParams (Params& p) const
     p.learnedWidth = v ("learnwidth");
     p.convMix = v ("cvmix"); p.convLength = v ("cvlen"); p.convRate = v ("cvrate"); p.convPreDelay = v ("cvpre"); p.convFreeze = v ("cvfreeze") > 0.5f;
     p.earTrack = (int) v ("ettrack"); p.earInterval = (int) v ("etint"); p.earGlide = v ("etglide"); p.earConf = v ("etconf"); p.earHold = v ("ethold") > 0.5f;
+    p.slowLead = v ("slowlead"); p.slowBpm = v ("slowbpm");   // (1.3 slow dreamer)
+    p.ecology = v ("eco") > 0.5f; p.ecoLearned = v ("ecolearn"); p.ecoImagined = v ("ecoimag"); p.ecoLive = v ("ecolive");   // (1.3 ecology)
 #if NS_SPATIAL
     p.spatial = true; p.format = (int) v ("sformat"); p.order = (int) v ("sorder") + 1;
     p.follow = v ("follow"); p.span = v ("span"); p.elevSpan = v ("elev"); p.orbit = v ("orbit"); p.distance = v ("distance");
@@ -302,6 +313,19 @@ void Processor::processBlock (juce::AudioBuffer<float>& buf, juce::MidiBuffer& m
     const bool offline = (int) std::lround (val ("learnmode")) == 1;
     s.frozen = offline;
     const int n = buf.getNumSamples();
+    // (1.3 slow dreamer) the host's transport: the slow dreamer keeps its beats while it plays
+    {
+        HostClock hc;
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+            {
+                hc.playing = pos->getIsPlaying();
+                if (auto q = pos->getPpqPosition()) { hc.ppq = *q; hc.valid = true; }
+                if (auto b = pos->getBpm()) hc.bpm = *b; else hc.valid = false;
+                if (auto ts = pos->getTimeSignature()) hc.beatsPerBar = juce::jlimit (1, 16, ts->numerator);
+            }
+        inst->setHostClock (hc);
+    }
     // (1.3) the host's input: a non-finite sample (an upstream plug-in blowing up) is silenced before anything here
     // hears it — one used to stay in the analysis, the corpus and the filters' states for good
     {

@@ -8,6 +8,7 @@
 #include "dsp/Limiter.h"
 #include "dsp/Room.h"
 #include "dsp/NeuralConv.h"
+#include "Autonomy.h"   // (1.3 slow dreamer + ecology)
 #include <mutex>
 #include <functional>
 
@@ -55,6 +56,11 @@ struct Params
     float wander = 0.3f;      // the least the sources move in space, driven by the latent's own motion: never quite still
     // live weather as a spatial tool (Neurogrande): how much, and the weather now (0..1 each; wind direction 0..1 round the compass)
     float wxSpace = 0.0f, wxWindDir = 0, wxWind = 0, wxGust = 0, wxCloud = 0, wxRain = 0, wxVis = 1, wxPressTrend = 0.5f;
+    // (1.3 slow dreamer) how strongly the slow dreamer leads the fast one (0 = not at all), and its own tempo when the
+    // host is not playing
+    float slowLead = 0.3f, slowBpm = 90;
+    // (1.3 ecology) autonomous: play without input, from the balance of learned / imagined / live (normalised)
+    bool ecology = false; float ecoLearned = 0.35f, ecoImagined = 0.45f, ecoLive = 0.2f;
 };
 
 /** what the UI reads (copied under a tiny lock, once per hop) */
@@ -90,6 +96,7 @@ struct Telemetry
     float synHarm[kHarm] {}, synNoise[kNoise] {};      // harmonic distribution (normalised) and noise bands (dB) sent to the engines
     float netF0 = 0, synF0 = 0, synVoicing = 0, synLoud = 0, synCentroid = 0, synFlat = 0, synFlux = 0; int pitchFrom = 0;
     uint64_t netSteps = 0;
+    AutoTel autoTel;   // (1.3 slow dreamer + ecology)
 };
 
 /** stereo field: width (mid/side) and a slow rotation ("stargate") */
@@ -187,7 +194,10 @@ public:
         stargate.sr = sr; hopCount = 0; presence = 0; held.reserve (128);
         limiter.prepare (sr, ambi::kCh); meters.reset(); autoGainDb = 0; inPowSlow = wetPowSlow = 0;
         synth.setControl (ctl);
+        autonomy.prepare (sr, analyser.hopSize(), brain);   // (1.3 slow dreamer + ecology)
     }
+    /** (1.3 slow dreamer) the host's transport for this block (before process; the slow dreamer keeps its beats) */
+    void setHostClock (const HostClock& c) { autonomy.setClock (c); }
 
     /** the shortwave engine's source for the next process() call (n samples, may be null) */
     void setExternalSource (const float* L, const float* R, int n) { synth.shortwave.setSource (L, R, n); }
@@ -269,12 +279,13 @@ public:
                 const float a = std::max (std::abs (aL[i + k]), std::abs (aR[i + k])) * inGain;
                 meters.inPeak = std::max (meters.inPeak, a); meters.inSq += mono[(size_t) k] * mono[(size_t) k];
             }
-            if (params.listen) corpus.write (mono.data(), seg);
+            if (params.listen && ! autonomy.holdCorpus (params.ecology, presence)) corpus.write (mono.data(), seg);   // ((1.3 ecology) kept while autonomous without input)
             // a stereo image to learn from: two different channels (a bit-identical pair is a mono source duplicated)
             stereoIn = aL != aR && ! std::equal (aL + i, aL + i + seg, aR + i);
             stereo.push (aL + i, aR + i, seg, [this] (const std::array<float, kSpatial>& f) { spatNow = f; });
             if (params.spatial) roomAna.push (aL + i, aR + i, seg, [this] (const std::array<float, kRoomF>& f, bool v) { roomNow = f; roomValid = v; });
             for (int k = 0; k < seg; k += 4) { scope[(size_t) scopePos].first = aL[i + k]; scope[(size_t) scopePos].second = aR[i + k]; scopePos = (scopePos + 1) % 256; }
+            autonomy.setSegmentEnd (i + seg);   // (1.3 slow dreamer) where in the block this segment's hop falls
             analyser.push (mono.data(), seg, [this] (const RawFrame& f) { hop (f); });
             sinceHop = (sinceHop + seg) % analyser.hopSize();
             if (params.spatial && spatialOut)
@@ -628,11 +639,12 @@ private:
         std::normal_distribution<float> nd;
         if (! finiteN (zDNext, kZ) || ! finiteN (zDCur, kZ)) { std::copy (zPrev, zPrev + kZ, zDNext); std::copy (zPrev, zPrev + kZ, zDCur); recovered = true; }
         const float dsp = std::clamp (params.dreamSpeed, 0.0005f, 4.0f);
+        const float tempNow = params.temperature * autonomy.tempScale();   // (1.3 slow dreamer) its predicted spread scales the dream's
         dreamPhase += dsp;
         for (int st = 0; dreamPhase >= 1 && st < 4; ++st)
         {
             const float* from = st == 0 ? zPrev : zDNext;
-            S.gru.step (from, cond.data(), gruH, zG, params.temperature, rng);
+            S.gru.step (from, cond.data(), gruH, zG, tempNow, rng);   // ((1.3 slow dreamer) tempNow)
             if (! finiteN (zG, kZ) || ! finiteN (gruH, kGruH)) { std::fill (gruH, gruH + kGruH, 0.0f); std::copy (from, from + kZ, zG); recovered = true; }
             float ein[EchoState::I]; std::copy (from, from + kZ, ein); std::copy (cond.begin(), cond.end(), ein + kZ);
             if (! S.esn.W.empty()) { S.esn.advance (esnS.data(), ein); S.esn.readout (esnS.data(), zE); }
@@ -640,18 +652,23 @@ private:
             if (! finiteN (zE, kZ) || ! finiteN (esnS.data(), (int) esnS.size())) { std::fill (esnS.begin(), esnS.end(), 0.0f); std::copy (zG, zG + kZ, zE); recovered = true; }
             for (int j = 0; j < kZ; ++j)
             {
-                zE[j] += params.temperature * 0.3f * nd (rng);
+                zE[j] += tempNow * 0.3f * nd (rng);   // ((1.3 slow dreamer) tempNow)
                 zDNext[j] = params.dreamEngine == 0 ? zG[j] : params.dreamEngine == 1 ? zE[j] : 0.5f * (zG[j] + zE[j]);
             }
+            autonomy.steer (zDNext);   // (1.3 slow dreamer) the slow dreamer's target pulls each dream step
             dreamPhase -= 1;
         }
         dreamPhase = std::min (dreamPhase, 1.0f);
         { const float g = std::min (1.0f, dsp); for (int j = 0; j < kZ; ++j) { zDCur[j] += g * (zDNext[j] - zDCur[j]); zD[j] = zDCur[j]; } }
         const float evo = std::clamp (params.netSpeed, 0.0005f, 4.0f);
         // lucidity: how much the input steers (only when there is input); the notes' "dream" axis leans away from it
-        const float lucid = std::clamp (params.lucid - 0.3f * axis (TextEmbed::Dream), 0.0f, 1.0f) * presence;
+        float lucid = std::clamp (params.lucid - 0.3f * axis (TextEmbed::Dream), 0.0f, 1.0f) * presence;   // ((1.3 ecology) not const)
         float z[kZ];
         for (int j = 0; j < kZ; ++j) z[j] = lucid * zIn[j] + (1 - lucid) * zD[j];
+        // (1.3 ecology) autonomous: live / imagined / learned by the balance; the live share stands for lucidity
+        Autonomy::EcoIn ecoIn; ecoIn.wLearn = params.ecoLearned; ecoIn.wImag = params.ecoImagined; ecoIn.wLive = params.ecoLive; ecoIn.presence = presence;
+        ecoIn.routeSpeed = params.routeSpeed; ecoIn.focus = params.focus; ecoIn.route = &route; ecoIn.corpus = &corpus;
+        if (params.ecology) { lucid = autonomy.ecoMix (z, zIn, zD, ecoIn, S, rng); autonomy.ecoCarryDream (zDCur, zDNext, z); }
         // probe / route gravity
         float zp[kZ]; bool havePull = false;
         if (params.route && route.size() >= 2)
@@ -764,12 +781,14 @@ private:
         // first, so it follows sooner than the timbre does: by the square root of the lucidity
         c.loud = std::clamp (trained ? feat[kLoud] + std::sqrt (lucid) * (raw.loud - feat[kLoud]) : raw.loud, -80.0f, 0.0f);
         if (! held.empty() && params.keysOnly) c.loud = std::max (c.loud, -24.0f) + 6 * (noteVel - 0.7f);
+        if (params.ecology) c.loud = autonomy.ecoLoud (c.loud, presence);   // (1.3 ecology) never silence without input
         c.centroid = 1000.0f * std::pow (2.0f, feat[kCentroid]);
         c.flatness = std::pow (10.0f, std::clamp (feat[kFlatness], -4.0f, 0.0f)) + 0.2f * std::max (0.0f, axis (TextEmbed::Rough));
         c.flux = std::max (0.0f, feat[kFlux]);
         labNetF0 = netF0; labTrained = trained; labSteps = S.steps;
         labPitchFrom = ! held.empty() ? 2 : (params.pitchSource == 0 && raw.f0 > 0 && present) ? 1 : 0;
         c.onset = raw.onset;
+        if (params.ecology) c.onset = c.onset || autonomy.ecoOnset (presence);   // (1.3 ecology) strikes on the beats without input
         // the ear tones track the input's own pitch: YIN per hop, gated by its confidence, octave errors folded back
         // towards the held pitch, a 5-frame median, held through silence (or released)
         {
@@ -832,9 +851,16 @@ private:
             for (int j = 0; j < kZ; ++j) { const float t = S.som.w[(size_t) b * kZ + j]; if (std::isfinite (t)) u.z[(size_t) j] += 0.02f * (t - u.z[(size_t) j]); }
         }
 
+        // (1.3 slow dreamer + ecology) the beat's summary, the slow dreamer's step, the ecology's care
+        {
+            Autonomy::HopIn ah; ah.z = z; ah.loudStd = out[kLoud]; ah.rawX = it.x; ah.learn = it.learn; ah.cond = cond.data(); ah.presence = presence;
+            ah.lead = params.slowLead; ah.freeBpm = params.slowBpm; ah.temperature = params.temperature; ah.eco = params.ecology; ah.ecoIn = &ecoIn;
+            autonomy.endHop (ah, S, rng);
+        }
         // ---- telemetry
         {
             std::lock_guard<std::mutex> l (telLock);
+            tel.autoTel = autonomy.tel;   // (1.3 slow dreamer + ecology)
             std::copy (z, z + kZ, tel.z); std::copy (zIn, zIn + kZ, tel.zIn); std::copy (zD, zD + kZ, tel.zDream);
             tel.bmu = bmu; tel.inputBmu = inBmu; tel.inLoud = raw.loud; tel.outLoud = outLoud; tel.f0 = c.f0; tel.voicing = c.voicing;
             tel.presence = presence; tel.surprise = brain->stats.surprise;
@@ -927,5 +953,6 @@ private:
     std::array<std::vector<float>, 4> layL, layR; std::vector<float> dryL, dryR;
     float* const* spatialOut = nullptr; int spatialN = 0;
     float mapU = 0.5f, mapV = 0.5f, orbitPhase = 0, zNow[kZ] {};
+    Autonomy autonomy;   // (1.3 slow dreamer + ecology; last: it lets go of its ring to the brain first)
 };
 } // namespace ns

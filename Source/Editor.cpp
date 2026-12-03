@@ -162,6 +162,89 @@ struct LatentView : juce::Component
     Processor& proc;
 };
 
+// ---- (1.3 ecology) the balance of the autonomous ecology: learned | imagined | live, one bar in three parts ---------------
+/** Three parameters (each 0..1, used normalised) drawn as one bar: learned (solid), imagined (hatched), live (hollow).
+    Drag a divider to move the share between its neighbours; double-click resets. Under the bar, while autonomous, the
+    shares as they play (in silence the live share is handed to the other two). */
+struct BalanceBar : juce::Component, private juce::Timer
+{
+    explicit BalanceBar (Processor& p) : proc (p)
+    {
+        for (int k = 0; k < 3; ++k) prm[k] = proc.apvts.getParameter (ids[k]);
+        setRepaintsOnMouseActivity (true); startTimerHz (10);
+    }
+    void timerCallback() override { repaint(); }
+    std::array<float, 3> shares() const
+    {
+        std::array<float, 3> w { prm[0]->getValue(), prm[1]->getValue(), prm[2]->getValue() };
+        float s = w[0] + w[1] + w[2]; if (s < 1e-4f) { w = { 0, 1, 0 }; s = 1; }
+        for (auto& v : w) v /= s;
+        return w;
+    }
+    juce::Rectangle<float> barRect() const { return getLocalBounds().toFloat().reduced (2, 0).withTrimmedTop (14).withHeight (8); }
+    void paint (juce::Graphics& g) override
+    {
+        const auto w = shares(); const auto r = barRect();
+        const bool on = proc.apvts.getRawParameterValue ("eco")->load() > 0.5f;
+        g.setFont (mono (9.5f));
+        const char* nm[3] = { "learned", "imagined", "live" };
+        auto top = getLocalBounds().toFloat().reduced (2, 0).withHeight (13);
+        float x = r.getX();
+        for (int k = 0; k < 3; ++k)
+        {
+            const float wpx = r.getWidth() * w[(size_t) k];
+            auto seg = juce::Rectangle<float> (x, r.getY(), wpx, r.getHeight());
+            if (k == 0) { g.setColour (juce::Colours::white.withAlpha (on ? 0.92f : 0.5f)); g.fillRect (seg.reduced (0.5f, 0)); }
+            else if (k == 1) { g.setColour (juce::Colours::white.withAlpha (on ? 0.8f : 0.4f)); for (float hx = seg.getX() + 1; hx < seg.getRight() - 0.5f; hx += 3) g.fillRect (hx, seg.getY(), 1.0f, seg.getHeight()); }
+            else { g.setColour (juce::Colours::white.withAlpha (on ? 0.8f : 0.4f)); g.drawRect (seg.reduced (0.5f, 0), 1.0f); }
+            x += wpx;
+        }
+        // the dividers
+        g.setColour (juce::Colours::white);
+        for (float d : { w[0], w[0] + w[1] }) g.fillRect (r.getX() + r.getWidth() * d - 0.5f, r.getY() - 3, 1.5f, r.getHeight() + 6);
+        // the labels with their shares, left / centre / right
+        const juce::Justification js[3] = { juce::Justification::centredLeft, juce::Justification::centred, juce::Justification::centredRight };
+        for (int k = 0; k < 3; ++k)
+        {
+            g.setColour (isMouseOverOrDragging() ? C::text : C::text2);
+            g.drawText (juce::String (nm[k]) + " " + juce::String ((int) std::lround (100 * w[(size_t) k])), top, js[k]);
+        }
+        // as it plays (autonomous): three ticks under the bar at the shares in effect
+        if (on)
+        {
+            const auto t = proc.instance().telemetry().autoTel;
+            if (t.eco)
+            {
+                const float e[2] = { t.wLearn, t.wLearn + t.wImag };
+                g.setColour (juce::Colours::white.withAlpha (0.9f));
+                for (float d : e) g.fillEllipse (r.getX() + r.getWidth() * d - 1.25f, r.getBottom() + 2, 2.5f, 2.5f);
+            }
+        }
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const auto w = shares(); const auto r = barRect();
+        const float x0 = r.getX() + r.getWidth() * w[0], x1 = r.getX() + r.getWidth() * (w[0] + w[1]);
+        drag = std::abs (e.position.x - x0) <= std::abs (e.position.x - x1) ? 0 : 1;
+        if (std::abs (x0 - x1) < 2 && e.position.x > x1) drag = 1;
+        for (auto* q : prm) q->beginChangeGesture();
+        mouseDrag (e);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        auto w = shares(); const auto r = barRect();
+        const float f = juce::jlimit (0.0f, 1.0f, (e.position.x - r.getX()) / juce::jmax (1.0f, r.getWidth()));
+        if (drag == 0) { const float d1 = w[0] + w[1]; w[0] = juce::jmin (f, d1); w[1] = d1 - w[0]; }
+        else { const float d1 = juce::jmax (f, w[0]); w[1] = d1 - w[0]; w[2] = 1 - d1; }
+        for (int k = 0; k < 3; ++k) prm[k]->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, w[(size_t) k]));
+    }
+    void mouseUp (const juce::MouseEvent&) override { for (auto* q : prm) q->endChangeGesture(); }
+    void mouseDoubleClick (const juce::MouseEvent&) override
+    { for (auto* q : prm) { q->beginChangeGesture(); q->setValueNotifyingHost (q->getDefaultValue()); q->endChangeGesture(); } }
+    Processor& proc; juce::RangedAudioParameter* prm[3] {}; int drag = 0;
+    static constexpr const char* ids[3] = { "ecolearn", "ecoimag", "ecolive" };
+};
+
 // ---- the network, drawn from its real weights ---------------------------------------------------------------------
 struct Editor::NetView : juce::Component
 {
@@ -615,6 +698,12 @@ Editor::Editor (Processor& p) : juce::AudioProcessorEditor (p), proc (p)
         make<ParamToggle> (pg, P ("mdfreeze"), "freeze drift");
         make<ParamBar> (pg, P ("mdseed"), "seed");
         scan = make<ScanList> (pg, proc);
+        // (1.3 slow dreamer + ecology) in the dream panel, under the autopilot: the slow dreamer's lead | its free tempo,
+        // then autonomous | the balance of learned, imagined and live
+        make<ParamBar> (pg, P ("slowlead"), "slow dreamer");
+        make<ParamBar> (pg, P ("slowbpm"), "free tempo");
+        make<ParamToggle> (pg, P ("eco"), "autonomous", C::good);
+        make<BalanceBar> (pg, proc);
     }
     // ---- network
     {
@@ -1061,7 +1150,9 @@ void Editor::resized()
         a = panels[0][1].reduced (8, 0).withTrimmedTop (26);
         place (v, i, a, 22, 6);
         auto rowA = a.removeFromTop (26); v[i++]->setBounds (rowA.removeFromLeft (92)); rowA.removeFromLeft (8); v[i++]->setBounds (rowA);
-        a.removeFromTop (8); v[i++]->setBounds (a.withTrimmedBottom (6));
+        a.removeFromTop (8);
+        auto autoRows = a.removeFromTop (60); a.removeFromTop (8);   // (1.3 slow dreamer + ecology: placed below)
+        v[i++]->setBounds (a.withTrimmedBottom (6));
         auto hud = juce::Rectangle<int> (0, 0, 660, 202).withCentre ({ vWidth() / 2, vHeight() - 30 - 101 });
         panels[0][3] = hud; panelTitle[0][3] = "hud";
         // three by three sliders (lucidity | network speed | temperature / drift | master drift | gravity /
@@ -1079,6 +1170,13 @@ void Editor::resized()
         v[i++]->setBounds (panels[0][4].reduced (8, 0).withTrimmedTop (26).withTrimmedBottom (6));
         right.removeFromTop (8);
         panels[0][5] = right; panelTitle[0][5] = "learning";
+        {   // (1.3 slow dreamer + ecology) slow dreamer | free tempo, then autonomous | balance
+            auto r1 = autoRows.removeFromTop (26); autoRows.removeFromTop (8);
+            const int half = (r1.getWidth() - 8) / 2;
+            v[i++]->setBounds (r1.removeFromLeft (half)); r1.removeFromLeft (8); v[i++]->setBounds (r1);
+            auto r2 = autoRows.removeFromTop (26);
+            v[i++]->setBounds (r2.removeFromLeft (92)); r2.removeFromLeft (8); v[i++]->setBounds (r2);
+        }
     }
     const int side = 300;   // the side columns on every full page
     // network: learning | the network | memories
@@ -1368,6 +1466,46 @@ void Editor::paintPanels (juce::Graphics& g)
         row ("replay", juce::String (st2.replaySize.load()));
         row ("state", st2.sleeping ? "sleeping / replay" : "learning");
         row ("merges", juce::String (st2.merges.load()));
+        // (1.3 slow dreamer) its clock, where the beat is in the bar / phrase / form, the region it predicts next, and how
+        // it does against repeating the last beat; (1.3 ecology) what the autonomous walk is doing
+        {
+            const auto at = proc.instance().telemetry().autoTel;
+            auto& sl = proc.brain().slow;
+            lr.removeFromTop (10);
+            g.setFont (mono (9.5f)); g.setColour (C::text2); g.drawText ("slow dreamer", lr.removeFromTop (15), juce::Justification::centredLeft);
+            row ("clock", (at.synced ? "host " : "free ") + juce::String (at.bpm, 1) + " bpm  " + juce::String (at.bpb) + "/4");
+            // beat in the bar, bar in the phrase, phrase in the form: cells (filled = now, hollow = to come)
+            auto cells = [&] (const juce::String& k, int n, int cur, float frac)
+            {
+                auto rr = lr.removeFromTop (15); g.setFont (mono (9.5f)); g.setColour (C::muted); g.drawText (k, rr, juce::Justification::centredLeft);
+                const float cw = 11, gap = 4; float x = rr.getRight() - n * (cw + gap) + gap;
+                for (int q = 0; q < n; ++q, x += cw + gap)
+                {
+                    auto c = juce::Rectangle<float> (x, rr.getY() + 3, cw, rr.getHeight() - 6);
+                    if (q < cur) { g.setColour (juce::Colours::white.withAlpha (0.55f)); g.fillRect (c); }
+                    else if (q == cur) { g.setColour (juce::Colours::white); g.fillRect (c.withWidth (juce::jmax (1.5f, cw * (frac >= 0 ? frac : 1.0f)))); g.drawRect (c, 1.0f); }
+                    else { g.setColour (juce::Colours::white.withAlpha (0.3f)); g.drawRect (c, 1.0f); }
+                }
+            };
+            cells ("beat", juce::jlimit (1, 8, at.bpb), at.posBeat, at.beatFrac);
+            cells ("bar of phrase", kBarsPerPhrase, at.posBar, -1);
+            cells ("phrase of form", kPhrasesPerForm, at.posPhrase, -1);
+            auto nodeTxt = [&] (int n) { if (n < 0) return juce::String ("-"); auto w = proc.brain().starWords (n, 1); return juce::String::toHexString (n).paddedLeft ('0', 3) + (w.empty() ? juce::String() : "  " + juce::String (w[0].first)); };
+            row ("next region", at.slowReady ? nodeTxt (at.predNode) : juce::String ("learning (") + juce::String ((juce::int64) at.slowSteps) + " / 40)");
+            row ("lead in effect", juce::String ((int) std::lround (100 * at.leadEff)) + "%   dream x" + juce::String (at.tempScale, 2));
+            row ("vs repeat-last", (sl.heldN.load() >= 2 ? "held-out " : "training ") + juce::String ((int) std::lround (100.0f * at.skill)) + "%   nll " + juce::String (sl.nll.load(), 3));
+            lr.removeFromTop (10);
+            g.setFont (mono (9.5f)); g.setColour (C::text2); g.drawText ("ecology", lr.removeFromTop (15), juce::Justification::centredLeft);
+            if (! at.eco) row ("autonomous", "off");
+            else
+            {
+                static const char* src[3] = { "recall (hopfield)", "map (learned regions)", "your route" };
+                row ("heading to", nodeTxt (at.dest) + "  " + juce::String ((int) std::lround (100 * at.walkT)) + "%");
+                row ("from", src[juce::jlimit (0, 2, at.source)]);
+                row ("now", "learned " + juce::String ((int) std::lround (100 * at.wLearn)) + "  imagined " + juce::String ((int) std::lround (100 * at.wImag)) + "  live " + juce::String ((int) std::lround (100 * at.wLive)));
+                row ("destinations", juce::String ((int) at.destinations) + "   rescues " + juce::String ((int) at.stalls) + " stall / " + juce::String ((int) at.silences) + " silence");
+            }
+        }
     }
     // corpus drop zone
     if (page == 4)
