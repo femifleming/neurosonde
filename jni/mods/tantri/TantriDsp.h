@@ -26,6 +26,16 @@ inline int& jawariLimit() { static int v = 1000; return v; }
 
 constexpr double kPi = 3.14159265358979323846;
 
+// Tafel low power: sqrt(1 - k^2) of the curved-bridge allpass, k = 0.3 - js (js = how hard the string presses,
+// 0..1), 64 steps with linear interpolation. sqrt is concave, so the chord lies under it: the termination can
+// only lose (never gain) energy, by at most 8e-5 per section, and at rest (js = 0) it is exact.
+struct JawTable
+{
+    float c[66];
+    JawTable() { for (int i = 0; i < 66; ++i) { const double k = 0.3 - std::min (1.0, i / 64.0); c[i] = float (std::sqrt (1.0 - k * k)); } }
+};
+inline const JawTable& jawTable() { static const JawTable t; return t; }
+
 inline int nextPow2 (int n) { int p = 1; while (p < n) p <<= 1; return p; }
 
 struct Rng
@@ -148,13 +158,16 @@ public:
         hpR = float (1.0 - 2.0 * kPi * 0.5 / fs);   // 0.5 Hz: removes DC without detuning the fundamental against its harmonics
         jawSm = float (1.0 - std::exp (-2.0 * kPi * 2500.0 / fs));
         jawAvgK = float (1.0 - std::exp (-1.0 / (0.03 * fs)));
+        runN = -1;
+        (void) jawTable();   // built here, not on the audio thread
+        for (int j = 0; j <= 48; ++j) hTab[j] = cCurv * float (j * j);
         reset();
     }
     void reset()
     {
         std::fill (R.begin(), R.end(), 0.0f); std::fill (L.begin(), L.end(), 0.0f); std::fill (nut.begin(), nut.end(), 0.0f);
         for (auto& x : apS) x = 0; jawY = 0; hpX = hpY = 0; jawS = 0; jawAvg = 0;
-        lp = 0; w = 0; nw = 0; exPos = exLen = 0; energy = 0;
+        lp = 0; w = 0; nw = 0; exPos = exLen = 0; energy = 0; runInit = false; runAcc = 0;
     }
 
     // base frequency and the largest upward bend (cents) that must be reachable without re-layout
@@ -172,6 +185,7 @@ public:
     {
         // brightness 0..1 -> pole a (darker = larger a)
         a = float (std::clamp (0.32 - 0.31 * brightness, 0.004, 0.6));
+        if (halfRate) a *= a;   // Tafel low power: a string run at fs/2 keeps the same loss cutoff in Hz
         double periods = t60 * f0;
         g = float (std::pow (10.0, -3.0 / std::max (1.0, periods)));
         // the one-pole loses gain at f0 too; compensate so T60 holds for the fundamental
@@ -180,7 +194,11 @@ public:
         g = float (std::min (0.99999, g / mag));
         curF0 = f0;
     }
-    void setContact (double curvature, double depth = 1.0) { cCurv = float (curvature); cDepth = float (depth); }
+    void setContact (double curvature, double depth = 1.0)
+    {
+        if (float (curvature) != cCurv) for (int j = 0; j <= 48; ++j) hTab[j] = float (curvature) * float (j * j);
+        cCurv = float (curvature); cDepth = float (depth);
+    }
     // jawari length modulation: samples of shortening per unit of bridge-side displacement
     void setJawari (double perUnit) { jawDepth = float (perUnit); }
     void setFreq (double f)   // target pitch; applied by ramping the nut delay
@@ -188,11 +206,21 @@ public:
         // Tafel: the loss filter's phase delay is complex arithmetic: only redo it when the pitch or loss moves
         // (the sitar calls this for every voice every 16 samples)
         if (f == lastSetF && a == lastSetA && M == lastSetM) return;
+        // low power: the loss filters' phase delay changes by ~1e-4 samples over a few cents: keep the last one
+        // while the pitch stays within ldTol of where it was computed (tanpura drift, small meend steps)
+        if (ldTol > 0 && a == lastSetA && M == lastSetM && std::fabs (f - ldF) < ldTol * ldF)
+        {
+            lastSetF = f;
+            Vtarget = std::clamp (fs / f - 2.0 * M - ldVal, 1.5, double (nsize - 8));
+            return;
+        }
         lastSetF = f; lastSetA = a; lastSetM = M;
-        Vtarget = std::clamp (fs / f - 2.0 * M - lossDelay (f), 1.5, double (nsize - 8));
+        ldF = f; ldVal = lossDelay (f);
+        Vtarget = std::clamp (fs / f - 2.0 * M - ldVal, 1.5, double (nsize - 8));
     }
+    double ldTol = 0, ldF = -1, ldVal = 0;
     double lastSetF = -1; float lastSetA = -1; int lastSetM = -1;
-    void snapFreq() { V = Vtarget; }
+    void snapFreq() { V = Vtarget; runInit = false; }
 
     // start an excitation: a raised-cosine displacement pulse of `widthSamples`, injected at
     // `pos` (0 = bridge, 1 = nut) as a fraction of the rail length
@@ -215,8 +243,186 @@ public:
     }
     float level() const { return energy; }
     int railLen() const { return M; }
+    bool exciting() const { return exPos < exLen; }
+
+    // Tafel low power: n samples in one go (out = the bridge-end wave, like tick()), `couple` (may be null) the
+    // per-sample drive next to the bridge. Same string as step(), but the state lives in registers for the whole
+    // run, the nut delay (meend glide, pitch compensation of the wrap) moves every 16 samples instead of every
+    // sample, sqrt comes from a table and the barrier has at most liteK contact points.
+    int liteK = 1000;
+    bool halfRate = false;   // prepared at half the host rate (set before setLoss)
+    void runLite (float* out, const float* couple, int n)
+    {
+        // the nut delay + its interpolation taps: every 32 samples (of this string's rate), the smoothing step()
+        // does per sample applied 32 (or however many passed) at a time
+        runAcc += n;
+        if (runAcc >= 32 || ! runInit)
+        {
+            const int na = runInit ? runAcc : 1;
+            runAcc = 0; runInit = true;
+            if (na != runN) { runN = na; runKj = 1.0 - std::pow (1.0 - double (jawAvgK), double (na)); runKv = 1.0 - std::pow (0.998, double (na)); }
+            const double kj = runKj, kv = runKv;
+            jawAvg += float ((jawS - jawAvg) * kj);
+            const float kAvg = kRest - (kRest - kMin) * jawAvg;
+            const double comp = kSections * ((1 + kRest) / (1 - kRest) - (1 + kAvg) / (1 - kAvg));
+            V += (Vtarget + comp - V) * kv;
+            liteI = int (V);
+            const float t = float (V - liteI) + 1.0f;
+            liteC[0] = -(t - 1) * (t - 2) * (t - 3) / 6.0f;
+            liteC[1] = t * (t - 2) * (t - 3) / 2.0f;
+            liteC[2] = -t * (t - 1) * (t - 3) / 2.0f;
+            liteC[3] = t * (t - 1) * (t - 2) / 6.0f;
+        }
+        const int Ke = (K > 0 && cDepth > 0) ? std::min (std::min (K, jawariLimit()), liteK) : 0;
+        // no wrap of the ring buffers inside this run: plain pointers instead of masked indices
+        const int lo = (w - (M - 1)) & mask, lo2 = (nw - liteI - 2) & nmask;
+        const bool flat = lo + M + n + 1 < size && lo2 + liteI + n + 3 < nsize && exPos >= exLen;
+        if (flat)
+        {
+            if (couple) { if (Ke > 0) runFlat<true, true> (out, couple, n, Ke, lo, lo2); else runFlat<true, false> (out, couple, n, Ke, lo, lo2); }
+            else { if (Ke > 0) runFlat<false, true> (out, couple, n, Ke, lo, lo2); else runFlat<false, false> (out, couple, n, Ke, lo, lo2); }
+        }
+        else runMasked (out, couple, n, Ke);
+    }
 
 private:
+    // one run without wrap: R/L index (w - (M-1)) + x is Rp[x], nut index (nw - li - 2) + x is Np[x]
+    template <bool Cp, bool Bar>
+    void runFlat (float* out, const float* couple, int n, int Ke, int lo, int lo2)
+    {
+        float* const Rp = R.data() + lo;
+        float* const Lp = L.data() + lo;
+        float* const Np = nut.data() + lo2;
+        const int M1 = M - 1, li = liteI;
+        float lpv = lp, hX = hpX, hY = hpY, js = jawS, jy = jawY, en = energy;
+        float s0 = apS[0], s1 = apS[1], s2 = apS[2];
+        const float gg = -g * dampG, aa = a, oma = 1.0f - a, hr = hpR, jd = jawDepth, jsm = jawSm, cd = 0.5f * cDepth;
+        const float c0 = liteC[0], c1 = liteC[1], c2 = liteC[2], c3 = liteC[3];
+        const float* const ct = jawTable().c;
+        float hloc[49];
+        if (Bar) for (int j = 1; j <= Ke; ++j) hloc[j] = hTab[j];
+        for (int i = 0; i < n; ++i)
+        {
+            const float rEnd = Rp[i];
+            const float lEnd = Lp[i];
+            const float press = std::max (0.0f, -jy);
+            const float want = std::min (1.0f, jd * press);
+            js += (want - js) * jsm;
+            const float k = kRest - (kRest - kMin) * js;
+            const float fi = js * 64.0f;
+            const int ii = int (fi);
+            const float c = ct[ii] + (ct[ii + 1] - ct[ii]) * (fi - float (ii));
+            float b = rEnd, y;
+            y = -k * b + c * s0; s0 = c * b + k * s0; b = y;
+            y = -k * b + c * s1; s1 = c * b + k * s1; b = y;
+            y = -k * b + c * s2; s2 = c * b + k * s2; b = y;
+            lpv = oma * b + aa * lpv;
+            const float hp = lpv - hX + hr * hY; hX = lpv; hY = hp;
+            Np[i + li + 2] = lEnd;
+            const float nutOut = c0 * Np[i + 3] + c1 * Np[i + 2] + c2 * Np[i + 1] + c3 * Np[i];
+            Rp[i + M1 + 1] = -nutOut;
+            Lp[i + M1 + 1] = gg * hp;
+            if (Cp)
+            {
+                const float cv = 0.5f * couple[i];
+                Rp[i + 3] += cv;
+                Lp[i + M1 - 1] += cv;
+            }
+            if (Bar)
+                for (int j = 1; j <= Ke; ++j)
+                {
+                    float& rr = Rp[i + 1 + j];
+                    float& ll = Lp[i + M1 + 1 - j];
+                    const float yy = rr + ll;
+                    const float h = hloc[j];
+                    if (yy < -h)
+                    {
+                        const float d = (-h - yy) * cd;
+                        rr += d; ll += d;
+                    }
+                }
+            jy = Rp[i + 4] + Lp[i + M1 - 2];
+            en = en * 0.9995f + 0.0005f * rEnd * rEnd;
+            out[i] = rEnd;
+        }
+        w += n; nw += n;
+        lp = lpv; hpX = hX; hpY = hY; jawS = js < 1e-9f ? 0.0f : js; jawY = jy; energy = en < 1e-30f ? 0.0f : en;
+        apS[0] = s0; apS[1] = s1; apS[2] = s2;
+    }
+
+    // the general run (the ring buffers wrap inside it, or a pluck is being injected)
+    void runMasked (float* out, const float* couple, int n, int Ke)
+    {
+        float* const Rb = R.data();
+        float* const Lb = L.data();
+        float* const Nb = nut.data();
+        const int msk = mask, nmsk = nmask, M1 = M - 1, M3 = M - 3, M4 = M - 4, li = liteI;
+        int wi = w, nwi = nw;
+        float lpv = lp, hX = hpX, hY = hpY, js = jawS, jy = jawY, en = energy;
+        float s0 = apS[0], s1 = apS[1], s2 = apS[2];
+        const float gg = -g * dampG, aa = a, oma = 1.0f - a, hr = hpR, jd = jawDepth, jsm = jawSm, cd = 0.5f * cDepth;
+        const float c0 = liteC[0], c1 = liteC[1], c2 = liteC[2], c3 = liteC[3];
+        const float* const ct = jawTable().c;
+        float hloc[49];
+        for (int j = 1; j <= Ke; ++j) hloc[j] = hTab[j];
+        for (int i = 0; i < n; ++i)
+        {
+            const float rEnd = Rb[(wi - M1) & msk];
+            const float lEnd = Lb[(wi - M1) & msk];
+            const float press = std::max (0.0f, -jy);
+            const float want = std::min (1.0f, jd * press);
+            js += (want - js) * jsm;
+            const float k = kRest - (kRest - kMin) * js;
+            const float fi = js * 64.0f;
+            const int ii = int (fi);
+            const float c = ct[ii] + (ct[ii + 1] - ct[ii]) * (fi - float (ii));
+            float b = rEnd, y;
+            y = -k * b + c * s0; s0 = c * b + k * s0; b = y;
+            y = -k * b + c * s1; s1 = c * b + k * s1; b = y;
+            y = -k * b + c * s2; s2 = c * b + k * s2; b = y;
+            lpv = oma * b + aa * lpv;
+            const float hp = lpv - hX + hr * hY; hX = lpv; hY = hp;
+            Nb[nwi & nmsk] = lEnd;
+            const float nutOut = c0 * Nb[(nwi - li + 1) & nmsk] + c1 * Nb[(nwi - li) & nmsk] + c2 * Nb[(nwi - li - 1) & nmsk] + c3 * Nb[(nwi - li - 2) & nmsk];
+            ++nwi;
+            ++wi;
+            Rb[wi & msk] = -nutOut;
+            Lb[wi & msk] = gg * hp;
+            if (exPos < exLen)
+            {
+                const float ph = float (exPos) / float (exLen);
+                float e = exAmp * 0.5f * (1.0f - std::cos (2.0f * float (kPi) * ph));
+                if (exNoise > 0 && rngRef) e += exAmp * exNoise * rngRef->next() * (1.0f - ph);
+                Rb[(wi - (M1 - exAt)) & msk] += 0.5f * e;
+                Lb[(wi - exAt) & msk] += 0.5f * e;
+                ++exPos;
+            }
+            if (couple)
+            {
+                const float cv = 0.5f * couple[i];
+                Rb[(wi - M3) & msk] += cv;
+                Lb[(wi - 2) & msk] += cv;
+            }
+            for (int j = 1; j <= Ke; ++j)
+            {
+                float& rr = Rb[(wi - (M1 - j)) & msk];
+                float& ll = Lb[(wi - j) & msk];
+                const float yy = rr + ll;
+                const float h = hloc[j];
+                if (yy < -h)
+                {
+                    const float d = (-h - yy) * cd;
+                    rr += d; ll += d;
+                }
+            }
+            jy = Rb[(wi - M4) & msk] + Lb[(wi - 3) & msk];
+            en = en * 0.9995f + 0.0005f * rEnd * rEnd;
+            out[i] = rEnd;
+        }
+        w = wi; nw = nwi; lp = lpv; hpX = hX; hpY = hY; jawS = js < 1e-9f ? 0.0f : js; jawY = jy; energy = en < 1e-30f ? 0.0f : en;
+        apS[0] = s0; apS[1] = s1; apS[2] = s2;
+    }
+
     float z1 = 0;
     inline float step (float couple)
     {
@@ -320,6 +526,12 @@ private:
     static constexpr float kRest = 0.3f, kMin = -0.7f;
     float apS[kSections] {};
     float jawDepth = 0.0f, jawY = 0.0f, jawS = 0, jawSm = 0.2f, jawAvg = 0, jawAvgK = 0.0003f;
+    int runN = -1, runAcc = 0;
+    bool runInit = false;
+    double runKj = 0, runKv = 0;   // per-run smoothing for runs of runN samples
+    float hTab[49] {};
+    int liteI = 4;
+    float liteC[4] = { 0, 1, 0, 0 };
     int exPos = 0, exLen = 0, exAt = 4;
     float exAmp = 0, exNoise = 0;
     Rng* rngRef = nullptr;
@@ -352,6 +564,10 @@ public:
         h[1] = t * (t - 2) * (t - 3) / 2.0f;
         h[2] = -t * (t - 1) * (t - 3) / 2.0f;
         h[3] = t * (t - 1) * (t - 2) / 6.0f;
+        // low power: the same loop delay D as Thiran allpass: x[w - tN] .. x[w - tN - 1] with delta in [0.5, 1.5)
+        tN = int (d - 0.5);
+        const double delta = d - tN;
+        tC = float ((1.0 - delta) / (1.0 + delta));
     }
     inline float tick (float in)
     {
@@ -362,6 +578,49 @@ public:
         buf[(++w) & mask] = y;
         return y;
     }
+    // Tafel low power: n samples with the state in registers, ADDED to out. The fractional delay is a first-order
+    // Thiran allpass (2 taps, flat magnitude) instead of the 4-tap Lagrange; env follows sum |y| once per run (the
+    // taraf meter / wake level), gain fades the string in or out (the guard thinning the taraf).
+    void runLite (const float* in, float* out, int n, float gain0, float gain1, float& env, float envDecay)
+    {
+        float* const b = buf.data();
+        const int m = mask, d0 = tN;
+        int wi = w;
+        float lpv = lp, ap = tAp, sum = 0;
+        const float aa = a, oma = 1.0f - a, gg = g, c = tC;
+        if (gain0 == 1.0f && gain1 == 1.0f)
+            for (int i = 0; i < n; ++i)
+            {
+                const float x0 = b[(wi - d0) & m], x1 = b[(wi - d0 - 1) & m];
+                const float d = c * (x0 - ap) + x1;
+                ap = d;
+                lpv = oma * d + aa * lpv;
+                const float y = in[i] + gg * lpv;
+                b[(++wi) & m] = y;
+                sum += std::fabs (y);
+                out[i] += y;
+            }
+        else
+        {
+            const float dg = (gain1 - gain0) / float (std::max (1, n));
+            float gn = gain0;
+            for (int i = 0; i < n; ++i)
+            {
+                const float x0 = b[(wi - d0) & m], x1 = b[(wi - d0 - 1) & m];
+                const float d = c * (x0 - ap) + x1;
+                ap = d;
+                lpv = oma * d + aa * lpv;
+                const float y = in[i] + gg * lpv;
+                b[(++wi) & m] = y;
+                gn += dg;
+                const float o = y * gn;
+                sum += std::fabs (o);
+                out[i] += o;
+            }
+        }
+        w = wi; lp = lpv; tAp = std::fabs (ap) < 1e-30f ? 0.0f : ap;
+        env = env * envDecay + 0.02f * sum;
+    }
     void reset() { std::fill (buf.begin(), buf.end(), 0.0f); lp = 0; }
 private:
     double fs = 48000, D = 100;
@@ -369,17 +628,19 @@ private:
 public:
     void touchMem() const { touchVec (buf); }
 private:
-    int size = 0, mask = 0, w = 0, di = 99;
-    float a = 0.3f, g = 0.999f, lp = 0, h[4] = { 0, 1, 0, 0 };
+    int size = 0, mask = 0, w = 0, di = 99, tN = 99;
+    float a = 0.3f, g = 0.999f, lp = 0, h[4] = { 0, 1, 0, 0 }, tC = 0, tAp = 0;
 };
 
 // 8-line feedback delay network with Householder mixing and per-line damping
 class FdnReverb
 {
 public:
-    void prepare (double sampleRate)
+    // halfRate (Tafel low power): the same room run at fs/2 by processHalf() (the tail is damped above ~5 kHz anyway)
+    void prepare (double sampleRate, bool halfRate = false)
     {
-        fs = sampleRate;
+        half = halfRate;
+        fs = halfRate ? sampleRate * 0.5 : sampleRate;
         static const int base[8] = { 1103, 1307, 1499, 1637, 1871, 2063, 2309, 2539 };
         for (int i = 0; i < 8; ++i)
         {
@@ -401,6 +662,41 @@ public:
             gain[i] = float (std::pow (10.0, -3.0 * len[i] / (fs * t60)));
         }
         damp = 0.35f + 0.25f * (1 - s);
+        if (half) damp *= damp;   // the same damping cutoff at half the rate
+    }
+    // half rate: pairs of input samples averaged in, the output linearly interpolated back up (n even)
+    void processHalf (const float* inL, const float* inR, float* outL, float* outR, int n)
+    {
+        float* lb[8];
+        int lm[8];
+        for (int k = 0; k < 8; ++k) { lb[k] = lines[(size_t) k].data(); lm[k] = int (lines[(size_t) k].size()) - 1; }
+        float* const pb = pre.data();
+        const int pm = int (pre.size()) - 1, pd = int (fs * 0.018);
+        const float dmp = damp;
+        int i = 0;
+        for (; i + 1 < n; i += 2)
+        {
+            // x sqrt2: half as many input samples carry the same power into a tail that is half as many samples long
+            // (the same arithmetic as process(), the line pointers hoisted)
+            pb[pw & pm] = 0.5f * (0.7071f * (inL[i] + inL[i + 1]) + 0.7071f * (inR[i] + inR[i + 1]));
+            const float x = pb[(pw - pd) & pm];
+            ++pw;
+            float o[8], sm = 0;
+            for (int k = 0; k < 8; ++k)
+            {
+                const float v = lb[k][(wp[k] - len[k]) & lm[k]];
+                lpz[k] = v + dmp * (lpz[k] - v);
+                o[k] = lpz[k] * gain[k];
+                sm += o[k];
+            }
+            sm *= 0.25f;
+            for (int k = 0; k < 8; ++k) lb[k][(++wp[k]) & lm[k]] = o[k] - sm + ((k & 1) ? x : -x) * 0.35f;
+            const float l = 0.6f * (o[0] - o[2] + o[4] - o[6]), r = 0.6f * (o[1] - o[3] + o[5] - o[7]);
+            outL[i] = 0.5f * (hl + l); outR[i] = 0.5f * (hr + r);
+            outL[i + 1] = l; outR[i + 1] = r;
+            hl = l; hr = r;
+        }
+        if (i < n) { outL[i] = hl; outR[i] = hr; }   // odd run: hold
     }
     void process (float inL, float inR, float& outL, float& outR)
     {
@@ -434,7 +730,7 @@ public:
         for (auto& l : lines) std::fill (l.begin(), l.end(), 0.0f);
         std::fill (pre.begin(), pre.end(), 0.0f);
         for (int i = 0; i < 8; ++i) { lpz[i] = 0; wp[i] = 0; }
-        pw = 0;
+        pw = 0; hl = hr = 0;
     }
 private:
     double fs = 48000;
@@ -444,7 +740,8 @@ public:
     void touchMem() const { for (auto& l : lines) touchVec (l); touchVec (pre); }
 private:
     int len[8] {}, wp[8] {}, pw = 0;
-    float gain[8] {}, lpz[8] {}, damp = 0.4f;
+    float gain[8] {}, lpz[8] {}, damp = 0.4f, hl = 0, hr = 0;
+    bool half = false;
 };
 } // namespace tantri
 
@@ -511,6 +808,26 @@ public:
         minGain = std::min (minGain, g);
     }
     float takeMinGain() { float m = minGain; minGain = 1.0f; return m; }
+    // Tafel low power: a whole run. While nothing in it (or in the look-ahead window) is over the ceiling and the
+    // gain has recovered, the samples only pass through the delay line; otherwise process() per sample.
+    void processBlock (float* l, float* r, int n)
+    {
+        float pkn = 0;
+        for (int i = 0; i < n; ++i) pkn = std::max (pkn, std::max (std::fabs (l[i]), std::fabs (r[i])));
+        if (pkn > ceiling || g < 0.99999f || dqLive || w - lastOver <= look + n)
+        {
+            for (int i = 0; i < n; ++i) process (l[i], r[i]);
+            return;
+        }
+        g = 1.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const int wi = int (w & mask), rd = int ((w - look) & mask);
+            dl[0][(size_t) wi] = l[i]; dl[1][(size_t) wi] = r[i]; pk[(size_t) wi] = std::max (std::fabs (l[i]), std::fabs (r[i]));
+            ++w;
+            l[i] = dl[0][(size_t) rd]; r[i] = dl[1][(size_t) rd];
+        }
+    }
     int lastOver = -1000000; bool dqLive = false;
 private:
     std::vector<float> dl[2], pk;
