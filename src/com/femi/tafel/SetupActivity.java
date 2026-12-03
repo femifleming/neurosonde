@@ -35,14 +35,16 @@ public class SetupActivity extends BaseActivity {
         });
         nb.index = nbi;
         g.add(nb, 12, 3, 12, 2);
-        Btn restart = Btn.action(this, "restart tafel", new Runnable() { public void run() {
+        // hold to restart (a stray tap mid-performance must not kill the sound)
+        Btn restart = Btn.action(this, "restart tafel (hold)", new Runnable() { public void run() { toast("hold to restart tafel"); } });
+        restart.onLong = new Runnable() { public void run() {
             Session.save();
             android.app.AlarmManager am = (android.app.AlarmManager) getSystemService(ALARM_SERVICE);
             android.content.Intent i = new android.content.Intent(SetupActivity.this, HomeActivity.class);
             am.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 800,
                    android.app.PendingIntent.getActivity(SetupActivity.this, 1, i, android.app.PendingIntent.FLAG_CANCEL_CURRENT));
             android.os.Process.killProcess(android.os.Process.myPid());
-        } });
+        } };
         g.add(restart, 16, 0, 8, 3);
         final Btn boot = new Btn(this, "open tafel when the tablet starts");
         boot.toggled = TafelApp.prefs.getBoolean("boot", true);
