@@ -59,6 +59,8 @@ public final class Native {
     public static native void gc();
     /** the app on screen (the overload guard never stops it) */
     public static native void setFocus(int mod);
+    /** one screen playing two modules (kt1 · cassetter): the guard spares both */
+    public static native void setFocus2(int a, int b);
     public static native void clockReset();
     public static native void clockRun(boolean run);
 

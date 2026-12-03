@@ -1,6 +1,6 @@
 // Rack checks on the host (real engine, no OpenSL):
 //  1. grainfield -> cassetter: cassetter's input history holds grainfield's output; freezing + exporting it
-//     through readArray(1000+k) gives the recorded audio (what CassetterActivity writes to a tape WAV)
+//     through readArray(1000+k) gives the recorded audio (what KitCassetterActivity writes to a tape WAV)
 //  2. tap -> cassetter only: the tap's dry sound stays on the master (cassetter doesn't pass its input)
 //  3. partials-style insert: a source with master off is heard only through its effect
 // build: see host/build.sh (rackrec target)

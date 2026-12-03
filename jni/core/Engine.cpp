@@ -26,6 +26,7 @@ float EngineApi::follow() { return Engine::get().follow.load(std::memory_order_r
 float EngineApi::followOnset() { return Engine::get().followOnset.load(std::memory_order_relaxed); }
 float EngineApi::quality() { Engine& e = Engine::get(); return std::min(e.quality.load(std::memory_order_relaxed), e.mprm[MP_QCAP].load(std::memory_order_relaxed)); }
 void EngineApi::sendNote(int to, int type, int tag, float pitch, float vel, float z) { Engine::get().sendNoteNow(to, type, tag, pitch, vel, z); }
+void EngineApi::sendNoteAt(int to, int type, int tag, float pitch, float vel, float z, int offset) { Engine::get().sendNoteNow(to, type, tag, pitch, vel, z, offset); }
 const float* EngineApi::tapHistory(int& size, int& writePos)
 {
     Engine& e = Engine::get();
@@ -152,7 +153,7 @@ void Engine::handleEvents()
     evR.store(r, std::memory_order_release);
 }
 
-void Engine::sendNoteNow(int to, int type, int tag, float pitch, float vel, float z)
+void Engine::sendNoteNow(int to, int type, int tag, float pitch, float vel, float z, int offset)
 {
     if (to < 0 || to >= kMaxModules || !mods[to] || !on[to].load(std::memory_order_relaxed)) return;
     Event e {};
@@ -162,6 +163,15 @@ void Engine::sendNoteNow(int to, int type, int tag, float pitch, float vel, floa
     e.x = pitch;
     e.y = vel;
     e.z = z;
+    e.w = (float)std::max(0, offset);
+    if (parallel.load(std::memory_order_relaxed))
+    {
+        // two cores: the receiver may be processing right now; hand it over at the start of the next block
+        e.w = 0;
+        const int k = xqN.fetch_add(1, std::memory_order_relaxed);
+        if (k < kXq) xq[k] = e;
+        return;
+    }
     mods[to]->onEvent(e);
 }
 
@@ -514,9 +524,9 @@ void Engine::guard(float load)
         hardCount = 0;
         int worst = -1;
         float wc = 0;
-        const int focus = focusMod.load();
+        const int focus = focusMod.load(), focus2 = focusMod2.load();
         for (int s = 1; s < kMaxModules; ++s)
-            if (mods[s] && on[s].load() && s != focus && cost[s] > wc) { wc = cost[s]; worst = s; }
+            if (mods[s] && on[s].load() && s != focus && s != focus2 && cost[s] > wc) { wc = cost[s]; worst = s; }
         if (worst < 0 && focus > 0 && on[focus].load()) worst = focus;
         if (worst > 0)
         {
@@ -534,9 +544,14 @@ void Engine::render(float* out, int frames)
     denormalsOff();
     const auto t0 = std::chrono::steady_clock::now();
     int done = 0;
+    // equal blocks (960 -> 2 x 480, not 512 + 448): a module hears the others' PREVIOUS block, which only joins up
+    // seamlessly when every block has the same length (unequal ones dropped / repeated samples at every boundary)
+    const int nBlocks = (frames + kMaxBlock - 1) / kMaxBlock;
+    const int base = frames / std::max(1, nBlocks), extra = frames - base * std::max(1, nBlocks);
+    int bi = 0;
     while (done < frames)
     {
-        const int n = std::min(kMaxBlock, frames - done);
+        const int n = std::min(kMaxBlock, std::min(frames - done, base + (bi++ < extra ? 1 : 0)));
         processBlock(busL, busR, n);
         for (int i = 0; i < n; ++i)
         {
@@ -557,6 +572,14 @@ void Engine::render(float* out, int frames)
 void Engine::processBlock(float* L, float* R, int n)
 {
     handleEvents();
+    // notes one module sent another while two cores were running them (last block)
+    const int nx = std::min(xqN.load(std::memory_order_acquire), kXq);
+    for (int i = 0; i < nx; ++i)
+    {
+        const Event& e = xq[i];
+        if (e.module >= 0 && e.module < kMaxModules && mods[e.module] && on[e.module].load(std::memory_order_relaxed)) mods[e.module]->onEvent(e);
+    }
+    xqN.store(0, std::memory_order_relaxed);
 
     // clock
     clock.bpm = clampf(mprm[MP_BPM].load(), 30.0f, 300.0f);
@@ -583,9 +606,9 @@ void Engine::processBlock(float* L, float* R, int n)
     mst[MS_TAP_RATE].store(tapRatio * 44100.0f);
 
     // modules ---------------------------------------------------------------------------------
-    // Stage 1 (this thread): the sequencer, which sends notes to the others.
-    // Stage 2: everything else, split across two cores by measured cost. Every module reads the
-    // others' outputs from the PREVIOUS block (prev*), so the two cores never touch the same data.
+    // In processing order (one core), or split across two cores by measured cost. Every module reads the
+    // others' outputs from the PREVIOUS block (prev*), so the two cores never touch the same data; notes a
+    // module sends another (kt1 steps -> cassetter tapes) go straight in on one core, queued on two (sendNoteNow).
     bool tapConsumed = false;
     curN = n;
     int list[kMaxModules], nl = 0;
@@ -615,6 +638,7 @@ void Engine::processBlock(float* L, float* R, int n)
     }
     const bool two = mprm[MP_THREADS].load() > 1.5f && nl > 1;
     mst[MS_THREADS].store(two ? 2.0f : 1.0f);
+    parallel.store(two, std::memory_order_relaxed);
     if (two)
     {
         // longest-processing-time-first split; this thread also carries the master chain
@@ -645,6 +669,7 @@ void Engine::processBlock(float* L, float* R, int n)
     }
     else
         for (int i = 0; i < nl; ++i) runModule(list[i], n, inL, inR);
+    parallel.store(false, std::memory_order_relaxed);
     bool done[kMaxModules] = {};
     for (int s = 1; s < kMaxModules; ++s) done[s] = mods[s] && on[s].load(std::memory_order_relaxed);
 

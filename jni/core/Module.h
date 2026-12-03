@@ -166,6 +166,10 @@ struct EngineApi
     static float followOnset();                                // 1 on a detected onset (decays)
     static float quality();                                    // 1 normal .. 0.5 when the CPU is overloaded: cut voices/grains
     static void sendNote(int toModule, int type, int tag, float pitch, float vel, float z); // audio thread only
+    // the same, at a sample offset into the current block (passed to the receiver as Event::w). With one audio core
+    // the note arrives at once (a sender earlier in the processing order reaches the receiver in the same block);
+    // with two cores it is queued to the start of the next block, offset 0 (the receiver may be running right then).
+    static void sendNoteAt(int toModule, int type, int tag, float pitch, float vel, float z, int offset); // audio thread only
     static const float* tapHistory(int& size, int& writePos);  // rolling 30 s Tap history (mono L/R interleaved? no: L then R)
     static const float* tapHistoryR();
 };

@@ -8,6 +8,8 @@ $CXX host/dsptest.cpp -o host/out/dsptest
 $CXX -Ijni/core host/hosttest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/hosttest
 # rack routing checks (grainfield -> cassetter input recording, recorder never mutes the tap)
 $CXX -Ijni/core host/rackrec.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/rackrec
+# kt1 · cassetter as one instrument: kit -> cassetter recording (bar-exact), steps -> tapes, timing, cost
+$CXX -Ijni/core host/kitcass.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/kitcass
 $CXX -Ijni/core host/spiketest.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/spiketest
 # first blocks after power-on / first note / first speech <= 2x the median: host/out/firstblocks <id> [speak cmd]
 $CXX -Ijni/core host/firstblocks.cpp jni/core/Engine.cpp jni/core/Registry.cpp $(find jni/mods -name "*.cpp") -o host/out/firstblocks

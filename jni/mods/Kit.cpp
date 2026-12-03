@@ -5,6 +5,9 @@
 // micro range, 8 patterns a1..a8), clocked by the Tafel engine clock so it locks to everything else.
 // Voices bd1 sd2 rm3 hh4 oh5 cp6 pc7 cl8; two voices per lane alternate (faltung's pairs); hh4 chokes oh5.
 // MIDI map like the original: 36..43 play bd1..cl8. Extra on the tablet: a dub delay + room send per voice.
+// kt1 · cassetter: any lane can also play one of Cassetter's 16 tapes (v<n>_tape 1..16 = tape 0..f; v<n>_drum off =
+// the lane plays only its tape). Each hit sends Cassetter note 36 + tape at its sample offset in the block, held for
+// `tapegate` steps (loop tapes loop while held).
 #include "Module.h"
 #include "Dsp.h"
 #include "Engine.h"
@@ -27,7 +30,12 @@ const char* kIds[kV] = { "bd1", "sd2", "rm3", "hh4", "oh5", "cp6", "pc7", "cl8" 
 constexpr int kPerV = 19;
 enum VP { VP_MODEL = 0, VP_S0 = 1, VP_LEVEL = 9, VP_PAN, VP_VEL, VP_LEN, VP_PROB, VP_SHIFT, VP_MUTE, VP_DUB, VP_ROOM };
 enum G { G_RUN = 0, G_SWING, G_MICRO, G_PATTERN, G_MASTER, G_DUBTIME, G_DUBFB, G_DUBTONE, G_ROOMSIZE, G_FXRET, G_V0 };
-constexpr int kNumParams = G_V0 + kV * kPerV; // 10 + 152 = 162
+// per lane, after the voices: which cassetter tape it plays + whether it still plays its drum; then the tape gate
+enum TP { TP_TAPE = 0, TP_DRUM, kPerT };
+constexpr int G_T0 = G_V0 + kV * kPerV;           // 162
+constexpr int G_TAPEGATE = G_T0 + kV * kPerT;     // 178
+constexpr int kNumParams = G_TAPEGATE + 1;        // 179
+constexpr int kTapeTag = 0x6b00;                  // note tags of the lanes' tape notes (0x6b00 + lane)
 
 ParamSpec gSpecs[kNumParams];
 char gName[kNumParams][24], gLabel[kNumParams][32];
@@ -86,6 +94,15 @@ void initSpecs()
         std::snprintf(n, 24, "v%d_dub", v + 1); set(b + VP_DUB, n, "dub send", 0, 1, (v == 2 || v == 5) ? 0.15f : 0.0f, LIN, "");
         std::snprintf(n, 24, "v%d_room", v + 1); set(b + VP_ROOM, n, "room send", 0, 1, v == 0 ? 0.0f : 0.12f, LIN, "");
     }
+    for (int v = 0; v < kV; ++v)
+    {
+        char n[24], l[32];
+        std::snprintf(n, 24, "v%d_tape", v + 1); std::snprintf(l, 32, "%s → tape", kIds[v]);
+        set(G_T0 + v * kPerT + TP_TAPE, n, l, 0, 16, 0, INT, "");
+        std::snprintf(n, 24, "v%d_drum", v + 1); std::snprintf(l, 32, "%s drum", kIds[v]);
+        set(G_T0 + v * kPerT + TP_DRUM, n, l, 0, 1, 1, BOOL, "");
+    }
+    set(G_TAPEGATE, "tapegate", "tape gate", 1, 16, 1, INT, "steps");
     gInit = true;
 }
 
@@ -186,6 +203,29 @@ public:
         for (auto& pr : voices) for (auto& v : pr) v.reset();
         dub[0].clear(); dub[1].clear();
         room.clear();
+        tapesOff();
+    }
+
+    // ---- lanes -> cassetter tapes
+    int laneTape(int v) const { return clampi((int)std::lround(p(G_T0 + v * kPerT + TP_TAPE)), 0, 16) - 1; } // -1 = none
+    bool laneDrum(int v) const { return p(G_T0 + v * kPerT + TP_DRUM) > 0.5f; }
+    void tapeOff(int v)
+    {
+        if (gateTape[v] < 0) return;
+        EngineApi::sendNote(M_CASSETTER, EV_NOTE_OFF, kTapeTag + v, 36.0f + gateTape[v], 0, 0);
+        gateTape[v] = -1;
+        gateLeft[v] = 0;
+    }
+    void tapesOff() { for (int v = 0; v < kV; ++v) tapeOff(v); }
+    void tapeHit(int v, int t, float vel, int at, double samplesPerStep)
+    {
+        if (gateTape[v] >= 0 && gateTape[v] != t) tapeOff(v); // the lane changed tape while one was held
+        EngineApi::sendNoteAt(M_CASSETTER, EV_NOTE_ON, kTapeTag + v, 36.0f + t, clampf(vel, 0.05f, 1.0f), 0.5f, at);
+        gateTape[v] = t;
+        gateLeft[v] = at + (int)(clampi((int)std::lround(p(G_TAPEGATE)), 1, 16) * samplesPerStep);
+        setState(30 + v, (float)t);
+        tapeHits += 1.0f;
+        setState(38, tapeHits);
     }
 
     float vp(int v, int k) const { return p(G_V0 + v * kPerV + k); }
@@ -224,7 +264,7 @@ public:
             if (note >= 36 && note <= 43) pending(note - 36, e.y);
             return;
         }
-        if (e.type == EV_ALL_OFF) { for (auto& pr : voices) for (auto& v : pr) v.release(); return; }
+        if (e.type == EV_ALL_OFF) { for (auto& pr : voices) for (auto& v : pr) v.release(); tapesOff(); return; }
         if (e.type != EV_CMD) return;
         auto& pat = curPat();
         const int t = clampi((int)e.x, 0, kV - 1), s = clampi((int)e.y, 0, 15);
@@ -355,13 +395,25 @@ public:
             }
         };
         int pos = 0;
+        const double samplesPerStep = 0.25 * 60.0 / std::max(20.0, ck.bpm) * kSR;
         for (int i = 0; i < ne; ++i)
         {
             renderTo(pos, evs[i].s);
             pos = std::max(pos, evs[i].s);
-            trigger(evs[i].v, evs[i].vel);
+            const int v = clampi(evs[i].v, 0, kV - 1);
+            const int tp = laneTape(v);
+            if (laneDrum(v) || tp < 0) trigger(v, evs[i].vel);
+            else { flash[v] = 1.0f; hits[v] += 1.0f; setState(20 + v, hits[v]); } // a tape-only lane still lights its pad
+            if (tp >= 0) tapeHit(v, tp, evs[i].vel, evs[i].s, samplesPerStep);
         }
         renderTo(pos, n);
+        // tape gates: release the held tape notes (loop tapes stop) when their steps are over
+        for (int v = 0; v < kV; ++v)
+            if (gateTape[v] >= 0)
+            {
+                gateLeft[v] -= n;
+                if (gateLeft[v] <= 0 || laneTape(v) != gateTape[v]) tapeOff(v);
+            }
 
         // dub (dl4-style: tempo-synced, filtered, saturating feedback, ping-pong) + room
         static const float kDiv[6] = { 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f }; // beats: 16th, 8th, dotted 8th, quarter, dotted quarter, half
@@ -438,6 +490,8 @@ private:
     struct P { int v; float vel; } pend[64];
     int nPend = 0;
     float hits[kV] = {}, flash[kV] = {};
+    int gateTape[kV] = { -1, -1, -1, -1, -1, -1, -1, -1 }, gateLeft[kV] = {};
+    float tapeHits = 0;
     Delay dub[2];
     float dTime = 22050, dlp[2] = {}, dhp[2] = {};
     MiniVerb room;
