@@ -1062,7 +1062,8 @@ void Editor::resized()
         place (v, i, a, 22, 6);
         auto rowA = a.removeFromTop (26); v[i++]->setBounds (rowA.removeFromLeft (92)); rowA.removeFromLeft (8); v[i++]->setBounds (rowA);
         a.removeFromTop (8); v[i++]->setBounds (a.withTrimmedBottom (6));
-        auto hud = juce::Rectangle<int> (0, 0, 660, 202).withCentre ({ vWidth() / 2, vHeight() - 30 - 101 });
+        auto hud = juce::Rectangle<int> (0, 0, 660, 182).withCentre ({ vWidth() / 2, vHeight() - 30 - 91 });
+        if (space && std::abs (space->bottomReserve - (float) (vHeight() - hud.getY() + 10)) > 0.5f) { space->bottomReserve = (float) (vHeight() - hud.getY() + 10); space->resized(); space->repaint(); }   // the map stops above the hud
         panels[0][3] = hud; panelTitle[0][3] = "hud";
         // three by three sliders (lucidity | network speed | temperature / drift | master drift | gravity /
         // dream speed | drift period | drift behaviour), then direction | freeze | seed
@@ -1071,10 +1072,10 @@ void Editor::resized()
         for (int k = 0; k < 9; ++k)
         {
             const int col = k % 3, row = k / 3;
-            const int h = k == 8 ? 26 : 38, y = hr.getY() + row * 44 + (k == 8 ? 12 : 0);
+            const int h = k == 8 ? 26 : 36, y = hr.getY() + row * 38 + (k == 8 ? 10 : 0);
             v[i++]->setBounds (hr.getX() + col * (cw + 16), y, cw, h);
         }
-        for (int k = 0; k < 3; ++k) v[i++]->setBounds (hr.getX() + k * (cw + 16), hr.getY() + 3 * 44, cw, k == 2 ? 38 : 26);
+        for (int k = 0; k < 3; ++k) v[i++]->setBounds (hr.getX() + k * (cw + 16), hr.getY() + 3 * 38 + (k == 2 ? 0 : 6), cw, k == 2 ? 36 : 26);
         panels[0][4] = right.removeFromTop (346); panelTitle[0][4] = "overview";
         v[i++]->setBounds (panels[0][4].reduced (8, 0).withTrimmedTop (26).withTrimmedBottom (6));
         right.removeFromTop (8);

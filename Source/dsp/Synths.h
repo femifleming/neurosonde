@@ -1548,10 +1548,10 @@ struct Synth
     // not played), measures the new engine fast for its first 150 ms, and always lets an overshoot fall in 100 ms.
     int lastMode[kLayers] { -1, -1, -1, -1 }; bool wasLive[kLayers] {};
     float memoDb[kLayers][(int) Mode::Count] {}; bool memoSet[kLayers][(int) Mode::Count] {};
-    int fastLeft[kLayers] {}; float layerPk[kLayers] {};
+    int fastLeft[kLayers] {}; float layerPk[kLayers] {}; int lowLeft[kLayers] {};
     void prepare (float sr, int maxBlock, Corpus* corpus)
     {
-        sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; lastMode[l] = -1; wasLive[l] = false; fastLeft[l] = 0; layerPk[l] = 0; }
+        sampleRate = sr; for (int l = 0; l < kLayers; ++l) { layerMs[l] = 0; corrDb[l] = 0; corrGain[l] = 0; lastMode[l] = -1; wasLive[l] = false; fastLeft[l] = 0; layerPk[l] = 0; lowLeft[l] = 0; }
         for (auto* e : all) e->prepare (sr);
         grains.corpus = mosaic.corpus = tape.corpus = corpus;
         psola.corpus = wavesets.corpus = rquell.corpus = corpus;
@@ -1625,7 +1625,11 @@ struct Synth
             // (1.3) an engine more than 30 dB under the target is silent or ringing out (modal, membrane and voice wait
             // for an excitation): no boost is built up on it — measured, that boost let the next strike out up to 31 dB
             // too loud
-            if (levelDb < targetDb - 30) want = std::min (want, corrDb[l]);
+            // (only for up to 0.5 s: a layer that stays that quiet is genuinely quiet, not ringing out, and is matched —
+            // phantom under a young network sat > 30 dB under its target and was held silent; the peak cap and the
+            // burst catch below still keep the next strike of a boosted struck engine down)
+            if (levelDb < targetDb - 30) lowLeft[l] += n; else lowLeft[l] = 0;
+            if (levelDb < targetDb - 30 && lowLeft[l] < (int) (0.5f * sampleRate)) want = std::min (want, corrDb[l]);
             const float tc = fast ? 0.05f : want < corrDb[l] ? 0.1f : 0.3f;   // down quickly, up gently
             corrDb[l] += (want - corrDb[l]) * std::min (1.0f, (float) n / (tc * sampleRate));
         }

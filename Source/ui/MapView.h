@@ -63,7 +63,8 @@ public:
         for (auto* id : { "probex", "probey", "gravity" }) proc.apvts.getParameter (id)->endChangeGesture();
     }
     /** the space between the overlay columns */
-    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().withTrimmedLeft (290).withTrimmedRight (290).withTrimmedTop (80).withTrimmedBottom (160); }
+    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().withTrimmedLeft (290).withTrimmedRight (290).withTrimmedTop (80).withTrimmedBottom (bottomReserve); }
+    float bottomReserve = 160;   // (1.3) set by the editor: the hud's height under the map plus a gap, so no cell is ever under it
     juce::String currentStarName() const { return here >= 0 && here < (int) nodes.size() ? nodes[(size_t) here].name : juce::String(); }
     int currentStar() const { return here; }
 

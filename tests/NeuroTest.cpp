@@ -1052,7 +1052,11 @@ int main (int argc, char** argv)
         juce::String quiet; juce::String levels;
         for (int e = 0; e < mode->choices.size(); ++e)
         {
+            if (e == (int) ns::Mode::Shortwave) continue;   // (the radio: silent with no station; the radio checks cover it)
             setN ("l1on", 1); setN ("l2on", 0); setN ("l3on", 0); setN ("l4on", 0); setN ("mix", 1.0f); setN ("rdin", 0.0f);
+            // (1.3) nothing from the earlier checks on top: the words (which choose engines and, with "reach every
+            // page", the mix), the weather, the timeline, the preset morph, the master drift — the engine alone
+            for (auto* id : { "notesinf", "nrall", "wxon", "tlon", "pmon", "mdamt" }) if (P.apvts.getParameter (id)) setN (id, 0.0f);
             mode->setValueNotifyingHost (mode->convertTo0to1 ((float) e));
             juce::AudioBuffer<float> sb (2, 512); juce::MidiBuffer mm; double ph = 0, outE = 0; int blocks = 0;
             for (int k = 0; k < 48000 * 4 / 512; ++k)

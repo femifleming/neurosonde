@@ -5,3 +5,4 @@ shots/
 shots-space/
 build-config.log
 __pycache__/
+.claude/
