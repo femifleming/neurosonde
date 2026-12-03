@@ -23,9 +23,9 @@ public:
     void tune (double dialKHz, dsp::Mode mode, dsp::Passband pb, bool allowLocal = true, int64_t decisionMs = 0)
     {
         std::lock_guard<std::mutex> l (tuneLock);
-        const double half = kiwi.sampleRate() * 0.5 - 150.0;
-        const double edge = std::max (std::abs ((double) pb.lo), std::abs ((double) pb.hi));
-        const bool inside = allowLocal && centre >= 0 && std::abs (dialKHz - centre) * 1000.0 + edge <= half * 0.97;
+        // local if the passband (its real edges: a sideband sits on one side of the dial) stays inside the slice
+        const double half = (kiwi.sampleRate() * 0.5 - 150.0) * 0.97, off = (dialKHz - centre) * 1000.0;
+        const bool inside = allowLocal && centre >= 0 && off + pb.lo >= -half && off + pb.hi <= half;
         if (! inside) { centre = dialKHz; kiwi.setFrequency (centre); }
         lastTuneMs = net::nowMs();
         modeA = (int) mode; loA = pb.lo; hiA = pb.hi;
@@ -41,6 +41,8 @@ public:
     }
     double serverCentreKHz() const { std::lock_guard<std::mutex> l (tuneLock); return centre; }
     double dialKHz() const { return dial.load(); }
+    dsp::Mode mode() const { return (dsp::Mode) modeA.load(); }
+    dsp::Passband passband() const { return { loA.load(), hiA.load() }; }
     /** match mode keeps the buffer as small as the network allows (it adapts to underruns) */
     void setLowLatency (bool on) { lowLatency = on; }
 
@@ -128,7 +130,12 @@ public:
             return k;
         });
         for (int i = got; i < n; ++i) out[i] = 0.0f;
-        if (got < n) { playing = false; ++underrunCount; sinceUnderrun = 0; }
+        if (got < n)
+        {   // ran dry: fade out what there is (3 ms) rather than stop on a sample; it fades in again when it resumes
+            const int f = std::min (got, (int) (0.003 * hostRate));
+            for (int i = 0; i < f; ++i) out[got - f + i] *= 1.0f - (float) (i + 1) / (float) f;
+            playing = false; ++underrunCount; sinceUnderrun = 0;
+        }
         for (int i = 0; i < got && fade < 1.0f; ++i) { out[i] *= fade; fade = std::min (1.0f, fade + (float) (1.0 / (0.01 * hostRate))); }
         sinceUnderrun += n / hostRate;
         passbandLevel = rx.passbandDbm(); squelchIsOpen = rx.squelchOpen(); syncOffset = rx.syncOffsetHz(); syncLock = rx.syncLocked();
@@ -169,10 +176,12 @@ private:
     void adaptTarget()
     {
         const bool low = lowLatency.load();
-        if (low != lowPrev) { lowPrev = low; target = low ? 0.12 : 0.3; trimPending = low; }
-        if (! low) return;
-        if (underrunCount.load() != seenUnderruns) { seenUnderruns = underrunCount.load(); target = std::min (0.4, target * 1.25); }
-        else if (sinceUnderrun > 20.0) { sinceUnderrun = 0; target = std::max (0.06, target * 0.9); }
+        if (low != lowPrev) { lowPrev = low; target = low ? 0.15 : 0.3; trimPending = low; }
+        // a dropout teaches the buffer: it grows by half (the internet stalled longer than it held), and eases back only
+        // after a long quiet spell. Listening keeps at least 0.3 s; match mode, which wants retunes heard soon, 0.1 s.
+        const double floorS = low ? 0.1 : 0.3, ceilS = low ? 0.6 : 1.2, quietS = low ? 30.0 : 60.0;
+        if (underrunCount.load() != seenUnderruns) { seenUnderruns = underrunCount.load(); target = std::min (ceilS, std::max (floorS, target) * 1.5); }
+        else if (sinceUnderrun > quietS) { sinceUnderrun = 0; target = std::max (floorS, target * 0.9); }
     }
 
     mutable std::mutex tuneLock;

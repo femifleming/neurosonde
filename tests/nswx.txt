@@ -1,7 +1,7 @@
 # Neurosonde 1.2 weather page on the tablet: the place from the IP, now/forecast; then NOAA Weather Radio as the input.
-shell am start -n com.femi.tafel/com.femi.tafel.apps.NeuroActivity --ei nspage 7
+shell am start -n com.femi.tafel/com.femi.tafel.apps.NeuroActivity --ei nspage 8
 sleep 15
 shot /private/tmp/claude-501/-Users-femishonugafleming/ee28cec1-b9ce-4e7e-a289-554fea2f3312/scratchpad/nsw-place.png
-shell am start -n com.femi.tafel/com.femi.tafel.apps.NeuroActivity --ei nspage 7 --ei rdin 2 --es nwr https://wxradio.org/ME-Dresden-WSM60
+shell am start -n com.femi.tafel/com.femi.tafel.apps.NeuroActivity --ei nspage 8 --ei rdin 2 --es nwr https://wxradio.org/ME-Dresden-WSM60
 sleep 20
 shell logcat -d -s tafelradio:I

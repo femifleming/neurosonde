@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import com.femi.tafel.BaseActivity;
+import com.femi.tafel.Tap;
 import com.femi.tafel.Native;
 import com.femi.tafel.Param;
 import com.femi.tafel.Presets;
@@ -28,13 +29,15 @@ import org.json.JSONObject;
  */
 public class NeuroActivity extends BaseActivity {
     static final int M = Native.NEURO;
-    static final String[] ENGINES = { "harmonic", "modal", "fm", "pulsar", "swarm", "scanned", "bowed", "shortwave" };
+    static final String[] ENGINES = { "harmonic", "modal", "fm", "pulsar", "swarm", "scanned", "bowed", "shortwave", "ear tones" };
+    static final String[] ENG_TABS = { "harm", "modal", "fm", "puls", "swarm", "scan", "bow", "sw", "ear" };
     static final String[] ABOUT = {
         "ddsp harmonic + noise", "resonant modes, struck and stirred", "four operators from the harmonics",
-        "pulsarets at the formants", "partials flocking up the envelope", "a ring of masses read as a wave", "a bowed string into a body", "the radio, tuned to match (radio page · match)" };
+        "pulsarets at the formants", "partials flocking up the envelope", "a ring of masses read as a wave", "a bowed string into a body", "the radio, tuned to match (radio page · match)",
+        "oneirophone's difference tones: the ear hears the pitch" };
     static final String[] SCALES = { "off", "chromatic", "major", "minor", "dorian", "pentatonic", "minor pent", "whole tone", "hirajoshi", "phrygian", "lydian" };
-    static final String[] PAGES = { "learn", "synth", "move", "scenes", "notes", "gain", "radio", "wx" };
-    static final int PAGE_RADIO = 6, PAGE_WEATHER = 7;
+    static final String[] PAGES = { "in", "learn", "synth", "move", "scenes", "notes", "gain", "radio", "wx" };
+    static final int PAGE_IN = 0, PAGE_RADIO = 7, PAGE_WEATHER = 8;
 
     Surface map;
     boolean editRoute;
@@ -72,11 +75,12 @@ public class NeuroActivity extends BaseActivity {
         g.add(map, 0, 1, 14, 15);
         g.add(new Ikeda.Tabs(this, null, PAGES, new Ikeda.Tabs.Pick() { public void pick(int i) { page = i; rebuild(); } }) { { index = page; } }, 14, 0, 10, 1);
         switch (page) {
-            case 0: buildLearn(g); break;
-            case 1: buildSynthesis(g); break;
-            case 2: buildMove(g); break;
-            case 3: buildScenes(g); break;
-            case 4: buildNotes(g); break;
+            case PAGE_IN: buildIn(g); break;
+            case 1: buildLearn(g); break;
+            case 2: buildSynthesis(g); break;
+            case 3: buildMove(g); break;
+            case 4: buildScenes(g); break;
+            case 5: buildNotes(g); break;
             default: buildGain(g); break;
         }
     }
@@ -116,25 +120,84 @@ public class NeuroActivity extends BaseActivity {
 
     void buildSynthesis(Grid g) {
         g.add(new Ikeda.Win(this, 3, "layers", null), 14, 1, 10, 15);
-        g.add(new Ikeda.Tabs(this, P("enga"), new String[] { "harm", "modal", "fm", "puls", "swarm", "scan", "bow", "sw" }, null), 14, 2, 10, 1);
-        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { int a = Math.round(P("enga").get()); return "1  " + ENGINES[a] + " · " + ABOUT[a]; } }, 11, false), 14, 3, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("enga"), ENG_TABS, null), 14, 2, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { int a = Math.max(0, Math.min(8, Math.round(P("enga").get()))); return "1  " + ENGINES[a] + " · " + ABOUT[a]; } }, 11, false), 14, 3, 10, 1);
         g.add(S("chara"), 14, 4, 10, 1);
         g.add(T("layerb", "layer 2"), 14, 5, 10, 1);
-        g.add(new Ikeda.Tabs(this, P("engb"), new String[] { "harm", "modal", "fm", "puls", "swarm", "scan", "bow", "sw" }, null), 14, 6, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("engb"), ENG_TABS, null), 14, 6, 10, 1);
         g.add(S("charb"), 14, 7, 10, 1);
         g.add(S("morph"), 14, 8, 10, 1);
-        g.add(S("density"), 14, 9, 10, 1);
-        g.add(S("transpose"), 14, 10, 10, 1);
-        g.add(S("bright"), 14, 11, 10, 1);
+        g.add(S("density"), 14, 9, 5, 1);
+        g.add(S("transpose"), 19, 9, 5, 1);
+        g.add(S("bright"), 14, 10, 5, 1);
         final Param q = P("quantize");
-        final Ikeda.Button qb = new Ikeda.Button(this, "pitch scale · " + SCALES[Math.round(q.get())], null);
-        qb.onTap = new Runnable() { public void run() { int v = (Math.round(q.get()) + 1) % SCALES.length; q.set(v); qb.text = "pitch scale · " + SCALES[v]; qb.invalidate(); } };
-        qb.onLong = new Runnable() { public void run() { q.set(0); qb.text = "pitch scale · off"; qb.invalidate(); } };
-        g.add(qb, 14, 12, 10, 1);
+        final Ikeda.Button qb = new Ikeda.Button(this, "scale · " + SCALES[Math.round(q.get())], null);
+        qb.onTap = new Runnable() { public void run() { int v = (Math.round(q.get()) + 1) % SCALES.length; q.set(v); qb.text = "scale · " + SCALES[v]; qb.invalidate(); } };
+        qb.onLong = new Runnable() { public void run() { q.set(0); qb.text = "scale · off"; qb.invalidate(); } };
+        g.add(qb, 19, 10, 5, 1);
+        // the ear tones (oneirophone's difference tones, on a layer set to "ear"): what pitch the ear should hear
+        g.add(new Ikeda.Tabs(this, P("ettrack"), new String[] { "ear: network", "input's pitch", "+ harmonies" }, null), 14, 11, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("etint"), new String[] { "1:1", "8vb", "8va", "5th", "4th", "maj3", "min3" }, null), 14, 12, 10, 1);
+        g.add(S("etglide"), 14, 13, 4, 1);
+        g.add(S("etconf"), 18, 13, 4, 1);
+        g.add(T("ethold", "hold"), 22, 13, 2, 1);
         // the neural convolution reverb: its impulse response written by the network (freeze holds it)
-        g.add(S("nconv"), 14, 13, 10, 1);
-        g.add(S("ncsize"), 14, 14, 7, 1);
-        g.add(T("ncfreeze", "freeze ir"), 21, 14, 3, 1);
+        g.add(S("nconv"), 14, 14, 5, 1);
+        g.add(S("ncsize"), 19, 14, 5, 1);
+        g.add(T("ncfreeze", "freeze ir"), 14, 15, 3, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() {
+            float t = st[212], d = st[213];
+            return "ear  input " + (t > 0 ? noteName(t) + String.format(Locale.US, " %.0f hz", t) : "—") + (d > 1 ? String.format(Locale.US, "   ear tone %.0f hz", d) : "");
+        } }, 11, false), 17, 15, 7, 1);
+    }
+
+    // ---------------------------------------------------------------------------------------------- in
+    // what the network hears: the internet (radio stations, a search, any url, media caught in the browser), the
+    // mac (tafel-link), files; whether the tap reaches neurosonde; or the shortwave / weather radio instead
+    static final String[] RDIN = { "the tap", "shortwave", "weather radio", "tap + sw", "tap + wx" };
+    void buildIn(Grid g) {
+        final BaseActivity me = this;
+        g.add(new Ikeda.Win(this, 0x10, "in", "what the network hears"), 14, 1, 10, 15);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return TView.lc(Tap.status); } }, 15, true), 14, 2, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() {
+            return String.format(Locale.US, "tap %.0f db · buffer %d ms · dropouts %d · %s", ms[Native.MS_TAP_PEAK] > 0 ? 20 * Math.log10(ms[Native.MS_TAP_PEAK]) : -99.0,
+                (int) (ms[Native.MS_TAP_FILL] / 44.1f), (int) ms[Native.MS_UNDERRUNS], st[16] > 0.5f ? "learning" : "below the gate");
+        } }, 11, false), 14, 3, 10, 1);
+        g.add(new Ikeda.Button(this, "internet radio", new Runnable() { public void run() { tapToMe(); com.femi.tafel.Sources.radio(me); } }), 14, 4, 4, 1);
+        g.add(new Ikeda.Button(this, "search", new Runnable() { public void run() { tapToMe(); com.femi.tafel.Sources.searchRadio(me); } }), 18, 4, 3, 1);
+        g.add(new Ikeda.Button(this, "url…", new Runnable() { public void run() { tapToMe(); com.femi.tafel.Sources.askUrl(me); } }), 21, 4, 3, 1);
+        g.add(new Ikeda.Button(this, "browser", new Runnable() { public void run() { tapToMe(); startActivity(new Intent(me, com.femi.tafel.BrowserActivity.class)); } }), 14, 5, 4, 1);
+        g.add(new Ikeda.Button(this, "mac link", new Runnable() { public void run() { tapToMe(); Tap.useLink(); } }), 18, 5, 3, 1);
+        g.add(new Ikeda.Button(this, "files", new Runnable() { public void run() {
+            tapToMe(); pickFile(new FilePick() { public void picked(File f) { Tap.play(f.getAbsolutePath(), f.getName(), true); } });
+        } }), 21, 5, 3, 1);
+        final Ikeda.Button route = new Ikeda.Button(this, "", null) {
+            @Override public boolean tick() { boolean on = Native.getRoute(Native.TAP, M) > 0.0001f; String t = on ? "tap → neurosonde: on" : "tap → neurosonde: off (tap to connect)"; if (!t.equals(text) || primary != on) { text = t; primary = on; return true; } return false; }
+        };
+        route.onTap = new Runnable() { public void run() { Native.route(Native.TAP, M, Native.getRoute(Native.TAP, M) > 0.0001f ? 0 : 1); } };
+        g.add(route, 14, 6, 10, 1);
+        g.add(new Ikeda.Tabs(this, P("rdin"), RDIN, null), 14, 7, 10, 1);
+        g.add(new Ikeda.Slider(this, Param.of(Native.MASTER, "tapgain")), 14, 8, 10, 1);
+        g.add(new Ikeda.Slider(this, Param.of(Native.MASTER, "tapmon")), 14, 9, 10, 1);
+        g.add(S("gate"), 14, 10, 10, 1);
+        g.add(new Ikeda.Button(this, "play / pause", new Runnable() { public void run() { com.femi.tafel.Player p = Tap.player; if (p != null) p.paused = !p.paused; } }), 14, 11, 4, 1);
+        g.add(new Ikeda.Button(this, "stop", new Runnable() { public void run() { Tap.stopAll(); } }), 18, 11, 3, 1);
+        g.add(new Ikeda.Button(this, "keep 30 s", new Runnable() { public void run() {
+            String name = "neuro-in-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new java.util.Date()) + ".wav";
+            toast(Native.tapSave(new File(TafelApp.sounds, name).getAbsolutePath(), 30) ? "kept " + name : "nothing to keep");
+        } }), 21, 11, 3, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return "the radio page tunes shortwave; wx plays noaa weather radio"; } }, 11, false), 14, 12, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() { return "feed it something long and varied, then let it dream"; } }, 11, false), 14, 13, 10, 1);
+        g.add(new Ikeda.Text(this, new Ikeda.Text.Src() { public String text() {
+            return String.format(Locale.US, "health · %d recoveries · %d bad input samples", Math.round(st[210]), Math.round(st[211]));
+        } }, 11, false), 14, 15, 10, 1);
+    }
+
+    /** choosing a source here also routes the tap into neurosonde and wakes it */
+    void tapToMe() {
+        if (Native.getRoute(Native.TAP, M) < 0.0001f) Native.route(Native.TAP, M, 1);
+        if (!Native.isOn(M)) Native.power(M, true);
+        if (Math.round(P("rdin").get()) == 1 || Math.round(P("rdin").get()) == 2) P("rdin").set(0);
     }
 
     void buildMove(Grid g) {
@@ -380,7 +443,9 @@ public class NeuroActivity extends BaseActivity {
             "dots — how often the input lands there; hollow square — the input now; solid — the output",
             "learn — it learns from what the tap plays (quieter than the gate is ignored)",
             "move — let go and it wanders, dreams along learned paths, follows the input or flies a route",
-            "synthesis — seven engines, two layers and a morph, each matched to the learned loudness",
+            "in — what the network hears: internet radio, a search, any url, the browser, the mac link, files; tap → neurosonde",
+            "synthesis — nine engines (ear = oneirophone's difference tones), two layers and a morph, each matched to the learned loudness",
+            "ear tones — the network's pitch, or the input's own (at an interval, + harmonies), as tones the ear makes",
             "scenes — hold a snapshot to keep the sound, tap to recall; morph a ↔ b; a timeline of them",
             "gain — output, dry / wet, width, nebula; ceiling and clean / soft set the master limiter (every app passes it)",
             "radio — a kiwisdr receiver: drag the waterfall to tune, tap to jump, drag the passband edges, pinch to zoom; listen to it, feed it to the network or hear it dry",
@@ -471,7 +536,7 @@ public class NeuroActivity extends BaseActivity {
                 c.drawLine(fx - r * 1.35f, fy, fx + r * 1.35f, fy, line);
                 c.drawLine(fx, fy - r * 1.35f, fx, fy + r * 1.35f, line);
             }
-            String info = ENGINES[Math.max(0, Math.min(7, Math.round(st[18])))] + String.format(Locale.US, "   %d frames heard", (int) st[5]) + (editRoute ? "   · tap to add route points" : "");
+            String info = ENGINES[Math.max(0, Math.min(8, Math.round(st[18])))] + String.format(Locale.US, "   %d frames heard", (int) st[5]) + (editRoute ? "   · tap to add route points" : "");
             c.drawText(info, Theme.px(8), h - Theme.px(8), txt);
         }
     }

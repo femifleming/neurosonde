@@ -39,6 +39,7 @@ public:
     std::atomic<float> ahead { 0 }, lapse { 0 };
     std::atomic<int> swVoices { 1 };
     std::atomic<float> swTarget { 0.5f }, swFollow { 0.5f }, swJump { 0.3f };
+    std::atomic<int> swDemod { 0 };           // radios use: 0 LSB / USB, 1 AM, 2 both (1.2's swdemod)
     // ---- set by the screen ----------------------------------------------------------------------------------------
     std::atomic<bool> userOn { false };      // "listen" on the radio page
     std::atomic<bool> nwrUserOn { false };   // the weather radio page's "listen"
@@ -159,21 +160,14 @@ private:
         if (! on && ! radio) { enabledRt.store (false); matchRt.store (false); return; }
         auto& r = radioObj();
         if (enabled != on) { r.setEnabled (on); enabled = on; enabledRt.store (on); badSinceMs = 0; tried.clear(); }
+        // (1.2, synced) a receiver that does not answer, is full or offline, or sends no audio in 8 s: the radio moves
+        // on to the next one likely to work by itself, remembers the failure for the session and says so (linkReport)
+        r.setAutoAdvance (true);
         if (on)
         {
-            const auto st = r.linkState();
             const auto now = juce::Time::currentTimeMillis();
             // the receiver list (cached 6 h) is what failover moves along; fetched in the background, at most once a minute
             if (! r.stations() && now - listAskedMs > 60000) { r.refreshStationList (false); listAskedMs = now; }
-            const bool noWf = wantMatch && st == ns::radio::LinkState::Connected && juce::String (r.waterfallStatus()) != "waterfall on";
-            if (noWf) { if (wfBadSinceMs == 0) wfBadSinceMs = now; } else wfBadSinceMs = 0;
-            if (st == ns::radio::LinkState::Connected && ! (noWf && now - wfBadSinceMs > 20000)) { badSinceMs = 0; if (! noWf) tried.clear(); }
-            else if (noWf) { moveOn (r); wfBadSinceMs = 0; }
-            else
-            {
-                if (badSinceMs == 0) badSinceMs = now;
-                if (now - badSinceMs > 15000) { moveOn (r); badSinceMs = now; }
-            }
         }
         if (r.isMatchMode() != wantMatch) r.setMatchMode (wantMatch);
         matchRt.store (wantMatch && on);
@@ -187,8 +181,10 @@ private:
             o.targetMix = swTarget.load();
             o.followSpeed = swFollow.load();
             o.minScore = 0.15f + 0.5f * swJump.load();
+            ns::radio::match::setRadiosUse (o, (ns::radio::match::RadiosUse) std::clamp (swDemod.load(), 0, 2));
             const auto cur = r.getMatchOptions();
-            if (cur.voices != o.voices || std::abs (cur.targetMix - o.targetMix) > 1e-3f || std::abs (cur.followSpeed - o.followSpeed) > 1e-3f || std::abs (cur.minScore - o.minScore) > 1e-3f)
+            if (cur.voices != o.voices || std::abs (cur.targetMix - o.targetMix) > 1e-3f || std::abs (cur.followSpeed - o.followSpeed) > 1e-3f || std::abs (cur.minScore - o.minScore) > 1e-3f
+                || cur.usb != o.usb || cur.lsb != o.lsb || cur.am != o.am || cur.bandwidthHz != o.bandwidthHz)
                 r.setMatchOptions (o);
         }
         r.setSolarEnabled (pageOpen.load() == 1);

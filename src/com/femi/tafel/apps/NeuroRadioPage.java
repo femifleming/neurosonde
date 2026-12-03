@@ -113,6 +113,24 @@ final class NeuroRadioPage {
         g.add(new Ikeda.Text(a, new Ikeda.Text.Src() { public String text() {
             return String.format(Locale.US, "radio into neurosonde %.0f%%  · %s", Math.min(100, a.stat(200) * 200), S.optString("status", ""));
         } }, 10, false), 14, 14, 10, 1);
+        // (1.2, synced) what the link is doing, in words: a receiver that won't answer, is full or sends nothing is
+        // left for the next working one by itself; bright when something is wrong
+        g.add(new LinkBanner(a), 14, 15, 10, 1);
+    }
+
+    static final class LinkBanner extends TView {
+        final Paint t = Ikeda.mono(Ikeda.TEXT2, 10), bad = Ikeda.mono(0xFF000000, 11);
+        LinkBanner(Context c) { super(c); }
+        @Override public boolean tick() { return true; }
+        @Override protected void onDraw(Canvas c) {
+            String rep = S.optString("report", ""), mv = S.optString("moved", "");
+            int failed = S.optInt("failed");
+            String txt = (mv.length() > 0 ? mv + " · " : "") + rep + (failed > 0 ? " · " + failed + " receivers failed this session" : "");
+            if (txt.length() == 0) return;
+            boolean problem = S.optBoolean("problem");
+            if (problem) { pFill.setColor(0xFFFFFFFF); c.drawRect(0, Theme.px(2), getWidth(), getHeight() - Theme.px(2), pFill); }
+            leftText(c, fit(txt, problem ? bad : t, getWidth() - Theme.px(6)), Theme.px(3), getHeight() / 2f, problem ? bad : t);
+        }
     }
 
     static void buildDsp(final NeuroActivity a, Grid g) {
@@ -176,10 +194,10 @@ final class NeuroRadioPage {
                 rows = o.optJSONArray("list"); status = o.optString("status"); if (rows == null) rows = new JSONArray();
             }
             @Override int count() { return rows.length(); }
-            @Override String line(int i) { JSONObject r = rows.optJSONObject(i); return (r.optBoolean("fav") ? "★ " : "  ") + r.optString("name"); }
+            @Override String line(int i) { JSONObject r = rows.optJSONObject(i); return (r.optBoolean("fav") ? "★ " : "  ") + (r.has("failed") ? "✕ " : "") + r.optString("name"); }
             @Override String sub(int i) {
                 JSONObject r = rows.optJSONObject(i); double km = r.optDouble("km", Double.NaN);
-                return String.format(Locale.US, "%s%d/%d users · snr %d · %s", Double.isNaN(km) ? "" : Math.round(km) + " km · ", r.optInt("users"), r.optInt("max"), r.optInt("snr"), r.optString("location"));
+                return (r.has("failed") ? "failed: " + r.optString("failed") + " · " : "") + String.format(Locale.US, "%s%d/%d users · snr %d · %s", Double.isNaN(km) ? "" : Math.round(km) + " km · ", r.optInt("users"), r.optInt("max"), r.optInt("snr"), r.optString("location"));
             }
             @Override void tap(int i) { NeuroRadioJ.run("station", "{\"i\": " + rows.optJSONObject(i).optInt("i") + "}"); becomesInput(a, 1); }
             @Override void hold(int i) { JSONObject r = rows.optJSONObject(i); NeuroRadioJ.run("fav", "{\"url\": " + NeuroRadioJ.q(r.optString("url")) + ", \"on\": " + !r.optBoolean("fav") + "}"); refresh(); }
@@ -275,7 +293,9 @@ final class NeuroRadioPage {
         g.add(a.S("swtarget"), 14, 5, 10, 1);
         g.add(a.S("swfollow"), 14, 6, 10, 1);
         g.add(a.S("swjump"), 14, 7, 10, 1);
-        g.add(new MatchView(a), 14, 8, 10, 8);
+        // radios use: sidebands (as always), AM on broadcast carriers (content up to 4.5 kHz), or both
+        g.add(new Ikeda.Tabs(a, a.P("swdemod"), new String[] { "lsb / usb", "am", "both" }, null), 14, 8, 10, 1);
+        g.add(new MatchView(a), 14, 9, 10, 7);
     }
 
     static final class MatchView extends TView {

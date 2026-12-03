@@ -167,6 +167,7 @@ public:
     /** switch receiver (keeps frequency, mode, passband); "http://host:port" or "host:port" */
     void connectTo (const juce::String& url, const juce::String& pw = {})
     {
+        { std::lock_guard<std::mutex> w (watchLock); failedRx.erase (urlKey (url)); pickedByUser = true; lw.key.clear(); }      // a new attempt, yours
         std::lock_guard<std::mutex> l (lock);
         receiverUrl = url.trim(); password = pw; wantDefault = false;
         if (enabled && receiverUrl.isNotEmpty()) kiwi.connect (receiverUrl.toStdString(), password.toStdString());
@@ -181,6 +182,79 @@ public:
     /** retry now after a failure */
     void reconnect() { std::lock_guard<std::mutex> l (lock); if (enabled && receiverUrl.isNotEmpty()) kiwi.connect (receiverUrl.toStdString(), password.toStdString()); }
     void setAutoReconnect (bool on) { kiwi.setAutoReconnect (on); }
+
+    /** a receiver that does not answer, is full or offline, sends no audio within kGiveUpMs, whose audio stops, or
+        (match mode) gives no waterfall: move on to the nearest other one likely to work (in the list, covering the
+        frequency, not full, not offline, not one that failed this session). Failures are remembered for the
+        session; choosing a receiver yourself gives it another chance. */
+    void setAutoAdvance (bool on) { autoAdvance = on; }
+    static constexpr int kGiveUpMs = 8000;
+    /** what the link is doing, in words, for an indicator (never stare at a frozen-looking receiver) */
+    struct LinkReport
+    {
+        enum Phase { Off = 0, Connecting, NoAudio, Playing, Stalled, Failed } phase = Off;
+        juce::String text;             // "connecting to X · 3 s", "X did not answer in 8 s - trying Y", "connected · audio flowing"
+        juce::String moved;            // the last move, for a few seconds after it: "X: full - trying Y"
+        bool problem = false;          // something is wrong or slow (draw it prominently)
+        float seconds = 0;             // in this phase
+    };
+    LinkReport linkReport() const
+    {
+        bool en; juce::String url;
+        { std::lock_guard<std::mutex> l (lock); en = enabled; url = receiverUrl; }
+        const auto st = kiwi.state();
+        const int64_t now = net::nowMs();
+        std::lock_guard<std::mutex> l (watchLock);
+        LinkReport r;
+        if (now - lw.movedMs < 10000) r.moved = lw.moved;
+        if (! en) { r.text = "not connected"; return r; }
+        if (url.isEmpty()) { r.phase = LinkReport::Connecting; r.text = "choosing a receiver..."; return r; }
+        const juce::String name = lw.key == urlKey (url) ? lw.name : receiverName (url);
+        const float t = (float) (now - lw.startMs) / 1000.0f;
+        const bool advance = autoAdvance.load();
+        auto secs = [] (float x) { return juce::String (juce::roundToInt (std::max (0.0f, x))) + " s"; };
+        if (st == LinkState::Failed || st == LinkState::Waiting)
+        {
+            r.phase = LinkReport::Failed; r.problem = true; r.seconds = t;
+            r.text = name + ": " + juce::String (kiwi.reason()) + (advance && lw.gaveUp ? " (no other receiver left to try)" : juce::String());
+        }
+        else if (! lw.audio)
+        {
+            r.phase = st == LinkState::Connected || lw.answered ? LinkReport::NoAudio : LinkReport::Connecting; r.seconds = t;
+            r.problem = t > 3.0f;
+            r.text = (lw.answered ? name + " answered, no audio yet · " : "connecting to " + name + " · ") + secs (t)
+                   + (advance ? (lw.gaveUp ? "   (no other receiver left to try)" : "   (another one is tried at " + secs (kGiveUpMs / 1000.0f) + ")") : juce::String());
+        }
+        else if (now - lw.lastFrameMs > 1500)
+        {
+            r.phase = LinkReport::Stalled; r.problem = true; r.seconds = (float) (now - lw.lastFrameMs) / 1000.0f;
+            r.text = name + ": no audio for " + secs (r.seconds) + (advance ? "   (another one is tried at 6 s)" : juce::String());
+        }
+        else
+        {
+            r.phase = LinkReport::Playing; r.seconds = (float) (now - lw.audioSinceMs) / 1000.0f;
+            r.text = "connected to " + name + " · audio flowing";
+            bool wfOn; { std::lock_guard<std::mutex> l2 (lock); wfOn = wf.on; }
+            if ((matchOn.load() || wfOn) && waterfallStatus() != "waterfall on")
+            {
+                const bool moves = advance && (matchOn.load() || ! lw.byUser);
+                r.problem = r.seconds > 3.0f;
+                r.text << " · no waterfall yet (" << juce::String (waterfallStatus()) << ")" << (moves ? ", another receiver is tried at 10 s" : "");
+            }
+        }
+        return r;
+    }
+    /** why a receiver failed this session ("" if it has not) */
+    juce::String receiverFailure (const juce::String& url) const { std::lock_guard<std::mutex> l (watchLock); auto it = failedRx.find (urlKey (url)); return it == failedRx.end() ? juce::String() : it->second; }
+    int failedReceiverCount() const { std::lock_guard<std::mutex> l (watchLock); return (int) failedRx.size(); }
+    /** the list's name for a receiver (or its host:port) */
+    juce::String receiverName (const juce::String& url) const
+    {
+        const auto key = urlKey (url);
+        if (auto list = stations()) for (auto& s : *list) if (urlKey (s.url) == key) { const auto n = juce::String::fromUTF8 (s.name.c_str()); return n.upToFirstOccurrenceOf (" | ", false, false).trim(); }
+        return juce::String (key);
+    }
+    static std::string urlKey (const juce::String& url) { const auto u = net::parseUrl (url.trim().toStdString()); return u.valid ? net::toLower (u.hostPort()) : net::toLower (url.trim().toStdString()); }
 
     LinkState linkState() const { return kiwi.state(); }
     /** "connected", "the receiver is full (4/4 listeners) - trying again in 5 s", ... */
@@ -418,22 +492,60 @@ public:
     void setWaterfallRange (float minDb, float maxDb) { std::lock_guard<std::mutex> l (lock); wf.minDb = std::min (minDb, maxDb - 1); wf.maxDb = maxDb; }
     void setDxDatabase (int db, bool onAirNowOnly) { std::lock_guard<std::mutex> l (lock); wf.dxDb = db; wf.dxTod = onAirNowOnly; kiwi.setDxDatabase (db, onAirNowOnly); }
     struct WaterfallView { bool on; int zoom, speed, zoomMax, dxDb; double centreKHz, startKHz, spanKHz, bandwidthKHz; float minDb, maxDb; WaterfallFollow follow; bool dxOnAirOnly; };
+    /** what the receiver view shows. While match mode scans the band, the view is the search range (see
+        waterfallShowsMatch()); the zoom / centre asked for are kept and come back when it stops. */
     WaterfallView getWaterfallView() const
     {
         std::lock_guard<std::mutex> l (lock);
         const double bw = kiwi.bandwidthKHz(), span = bw / std::pow (2.0, wf.zoom);
         const double start = std::clamp (wf.centre - span / 2, 0.0, std::max (0.0, bw - span));
+        if (wfScan.load())
+        {
+            std::lock_guard<std::mutex> m2 (mw.m);
+            if (mw.hi > mw.lo) return { true, wf.zoom, wf.speed, kiwi.zoomMax(), wf.dxDb, 0.5 * (mw.lo + mw.hi), mw.lo, mw.hi - mw.lo, bw, wf.minDb, wf.maxDb, wf.follow, wf.dxTod };
+        }
         return { wf.on, wf.zoom, wf.speed, kiwi.zoomMax(), wf.dxDb, wf.centre, start, span, bw, wf.minDb, wf.maxDb, wf.follow, wf.dxTod };
     }
     /** the requested view: x in 0..1 across it <-> kHz */
     double xToKHz (double x01) const { const auto v = getWaterfallView(); return v.startKHz + x01 * v.spanKHz; }
     double kHzToX (double kHz) const { const auto v = getWaterfallView(); return (kHz - v.startKHz) / v.spanKHz; }
-    /** rows: index rowsWritten()-1 is the newest; each carries its own start/span and arrival time */
-    int64_t waterfallRowsWritten() const { return kiwi.rowsWritten(); }
-    bool waterfallRow (int64_t index, WaterfallRow& row) const { return kiwi.row (index, row); }
+    /** rows: index rowsWritten()-1 is the newest; each carries its own start/span and arrival time. While match mode
+        scans the band (waterfallShowsMatch()) these are the search range's rows, put together from the scan's views
+        (each part of the range keeps its latest view until the scan comes round again) at the speed set; the
+        counter then is a different one: waterfallEpoch() changes whenever the source does. */
+    int64_t waterfallRowsWritten() const { if (wfScan.load()) { std::lock_guard<std::mutex> l (mw.m); return mw.written; } return kiwi.rowsWritten(); }
+    bool waterfallRow (int64_t index, WaterfallRow& row) const
+    {
+        if (! wfScan.load()) return kiwi.row (index, row);
+        std::lock_guard<std::mutex> l (mw.m);
+        if (index < 0 || index >= mw.written || index < mw.written - (int64_t) mw.rows.size()) return false;
+        row = mw.rows[(size_t) (index % (int64_t) mw.rows.size())];
+        return true;
+    }
     static constexpr int waterfallRowCapacity() { return KiwiClient::kRows; }
-    /** spectrum line (1024 values, dB): a running average and a falling peak of the latest rows */
-    void spectrum (float* avgDb, float* peakDb, double& startKHz, double& spanKHz) const { kiwi.spectrum (avgDb, peakDb, startKHz, spanKHz); }
+    /** spectrum line (1024 values, dB): a running average and a falling peak of the latest rows (in match mode: of
+        the search range, each part averaged over the scan's passes) */
+    void spectrum (float* avgDb, float* peakDb, double& startKHz, double& spanKHz) const
+    {
+        if (! wfScan.load()) { kiwi.spectrum (avgDb, peakDb, startKHz, spanKHz); return; }
+        std::lock_guard<std::mutex> l (mw.m);
+        for (int i = 0; i < WaterfallRow::kBins; ++i) { if (avgDb) avgDb[i] = mw.avg[(size_t) i]; if (peakDb) peakDb[i] = mw.peak[(size_t) i]; }
+        startKHz = mw.lo; spanKHz = mw.hi - mw.lo;
+    }
+    /** true while match mode owns the waterfall (it scans the search range): the view then shows that range */
+    bool waterfallShowsMatch() const { return wfScan.load(); }
+    /** changes when the rows' source changes (match mode's range view <-> the receiver's own) */
+    uint32_t waterfallEpoch() const { return wfEpoch.load(); }
+    /** where each voice is tuned (for markers on the waterfall); only voices in use are active */
+    struct VoiceTuning { bool active = false; double kHz = 0; Mode mode = Mode::USB; Passband pb; };
+    std::array<VoiceTuning, 4> voiceTunings() const
+    {
+        std::array<VoiceTuning, 4> t;
+        const bool on = matchOn.load(); const int V = matchVoices.load();
+        for (int v = 0; v < 4; ++v)
+            t[(size_t) v] = { on && v < V, ch[(size_t) v]->dialKHz(), ch[(size_t) v]->mode(), ch[(size_t) v]->passband() };
+        return t;
+    }
     std::string waterfallStatus() const { return kiwi.waterfallState(); }
     /** the receiver's DX labels for the current view (kHz, ident, notes...) */
     std::vector<DxLabel> dxLabels() const { return kiwi.dxLabels(); }
@@ -575,8 +687,8 @@ public:
             std::lock_guard<std::mutex> l (lock);
             const auto& v = vfo[(size_t) active];
             tuner.setCurrent (0, v.kHz, v.mode == Mode::LSB ? match::Side::LSB : v.mode == Mode::USB ? match::Side::USB : match::Side::AM);
-            double lo, hi; tuner.rangeOf (lo, hi);
-            if (! matchRangeSet || v.kHz < lo || v.kHz > hi) { tuner.setRange (std::max (0.0, v.kHz - 150.0), v.kHz + 150.0); }
+            // a range chosen (a band) is kept; otherwise the search is around the dial
+            if (! matchRangeSet) { tuner.setRange (std::max (0.0, v.kHz - 150.0), v.kHz + 150.0); }
         }
         matchOn = on;
     }
@@ -780,7 +892,8 @@ private:
         const double bw = kiwi.bandwidthKHz(), span = bw / std::pow (2.0, wf.zoom);
         wf.centre = std::clamp (wf.centre, span / 2, std::max (span / 2, bw - span / 2));
     }
-    void pushWaterfall() { kiwi.setWaterfall (wf.on, wf.zoom, wf.centre, wf.speed); }
+    /** the receiver's waterfall as the user set it (not while match mode scans with it) */
+    void pushWaterfall() { if (! wfScan.load()) kiwi.setWaterfall (wf.on, wf.zoom, wf.centre, wf.speed); }
     void followWaterfall (bool jump = false)
     {
         const double f = vfo[(size_t) active].kHz;
@@ -840,6 +953,7 @@ private:
             if (ms.wasOn)
             {
                 ms.wasOn = false;
+                if (wfScan.exchange (false)) ++wfEpoch;
                 for (size_t v = 1; v < ch.size(); ++v) { ch[v]->kiwi.disconnect(); ch[v]->setLowLatency (false); ms.voiceUrl[v] = {}; ms.tried[v].clear(); }
                 ch[0]->setLowLatency (false);
                 std::lock_guard<std::mutex> l (lock); pushWaterfall();
@@ -851,6 +965,19 @@ private:
         const auto opt = tuner.options();
         matchVoices = opt.voices; matchShaping = opt.shaping;
         manageVoices (opt.voices);
+        // the receiver view: while the scan moves the waterfall, it shows the search range put together from it
+        if (opt.useAtlas != wfScan.load())
+        {
+            if (opt.useAtlas) { double lo, hi; tuner.rangeOf (lo, hi); mwReset (lo, hi); }
+            wfScan = opt.useAtlas; ++wfEpoch;
+            if (! opt.useAtlas) { ms.viewZoom = -1; std::lock_guard<std::mutex> l (lock); pushWaterfall(); }
+        }
+        if (opt.useAtlas)
+        {
+            double lo, hi; tuner.rangeOf (lo, hi);
+            bool moved; { std::lock_guard<std::mutex> l (mw.m); moved = lo != mw.lo || hi != mw.hi; }
+            if (moved) mwReset (lo, hi);
+        }
         // the atlas: take the rows, and move the waterfall on once the current view has been seen
         const int64_t rows = kiwi.rowsWritten();
         for (int64_t i = std::max (ms.lastRow, rows - 64); i < rows; ++i)
@@ -858,9 +985,15 @@ private:
             WaterfallRow r;
             if (! kiwi.row (i, r)) continue;
             tuner.addRow (r.startKHz, r.spanKHz, r.bins.data(), WaterfallRow::kBins, now);
+            if (opt.useAtlas) mwAddRow (r, now);
             if (r.zoom == ms.viewZoom && std::abs (r.startKHz + r.spanKHz / 2 - ms.viewCentre) < r.spanKHz * 0.6) ++ms.rowsAtView;
         }
         ms.lastRow = rows;
+        if (opt.useAtlas)
+        {
+            int speed; { std::lock_guard<std::mutex> l (lock); speed = wf.speed; }
+            mwEmit (now, speed);
+        }
         if (opt.useAtlas && (ms.viewZoom < 0 || ms.rowsAtView >= 3 || now - ms.viewSetMs > 2500))
         {
             int z; double c;
@@ -939,6 +1072,55 @@ private:
         }
     }
 
+    //==============================================================================
+    // match mode's view of the search range (matcher thread writes, the UI reads under mw.m)
+    void mwReset (double lo, double hi)
+    {
+        std::lock_guard<std::mutex> l (mw.m);
+        mw.lo = lo; mw.hi = hi;
+        mw.cur.fill (-200.0f); mw.avg.fill (-200.0f); mw.peak.fill (-200.0f);
+        mw.lastDataMs = 0;
+    }
+    /** a row of the scan: each bin of the range it covers takes the strongest of the row's bins under it */
+    void mwAddRow (const WaterfallRow& r, int64_t now)
+    {
+        std::lock_guard<std::mutex> l (mw.m);
+        const double span = mw.hi - mw.lo;
+        if (span <= 0 || r.spanKHz <= 0) return;
+        const int N = WaterfallRow::kBins;
+        const double bw = span / N, rb = r.spanKHz / N;
+        bool any = false;
+        for (int j = 0; j < N; ++j)
+        {
+            const double f0 = mw.lo + j * bw, f1 = f0 + bw;
+            if (f0 < r.startKHz || f1 > r.startKHz + r.spanKHz) continue;
+            const int b0 = std::clamp ((int) ((f0 - r.startKHz) / rb), 0, N - 1), b1 = std::clamp ((int) ((f1 - r.startKHz) / rb), b0, N - 1);
+            uint8_t mx = 0; for (int b = b0; b <= b1; ++b) mx = std::max (mx, r.bins[(size_t) b]);
+            const float v = WaterfallRow::dbOf (mx);
+            mw.cur[(size_t) j] = v;
+            mw.avg[(size_t) j] = mw.avg[(size_t) j] <= -199.0f ? v : mw.avg[(size_t) j] + 0.5f * (v - mw.avg[(size_t) j]);
+            mw.peak[(size_t) j] = std::max (mw.peak[(size_t) j], v);
+            any = true;
+        }
+        if (any) mw.lastDataMs = now;
+    }
+    /** a row of the range view at the speed set (1: 2 rows a second .. 4: 16), while the scan delivers */
+    void mwEmit (int64_t now, int speed)
+    {
+        std::lock_guard<std::mutex> l (mw.m);
+        const int64_t every = 500 >> (std::clamp (speed, 1, 4) - 1);
+        if (mw.lastDataMs == 0 || now - mw.lastDataMs > 2000 || now - mw.lastEmitMs < every) return;
+        mw.lastEmitMs = now - mw.lastEmitMs > 2 * every ? now : mw.lastEmitMs + every;     // keep the cadence
+        auto& r = mw.rows[(size_t) (mw.written % (int64_t) mw.rows.size())];
+        for (int j = 0; j < WaterfallRow::kBins; ++j)
+        {
+            r.bins[(size_t) j] = (uint8_t) std::clamp ((int) std::lround (mw.cur[(size_t) j] + 255.0f), 0, 255);
+            mw.peak[(size_t) j] = std::max (mw.avg[(size_t) j], mw.peak[(size_t) j] - 0.1f);
+        }
+        r.startKHz = mw.lo; r.spanKHz = mw.hi - mw.lo; r.zoom = -1; r.seq = (uint32_t) mw.written; r.timeMs = juce::Time::currentTimeMillis();
+        ++mw.written;
+    }
+
     /** housekeeping thread, ~5 Hz: default receiver, solar refresh */
     void housekeep()
     {
@@ -964,6 +1146,79 @@ private:
         }
         if (solarOn) solarFeed.tick();
         if (! matchOn.load()) ch[0]->recentre (1500);      // after local tuning has rested, centre the receiver on the dial
+        watchLink();
+    }
+
+    /** housekeeping: follow the current attempt; give up on it (and move on) when it fails */
+    void watchLink()
+    {
+        const int64_t now = net::nowMs();
+        bool en; juce::String url, pw;
+        { std::lock_guard<std::mutex> l (lock); en = enabled; url = receiverUrl; pw = password; }
+        const auto st = kiwi.state();
+        const int64_t frames = kiwi.framesReceived();
+        const bool answered = ! kiwi.connectedUrl().empty();
+        const auto key = urlKey (url);
+        juce::String why, oldName;
+        std::set<std::string> skip;
+        {
+            std::lock_guard<std::mutex> l (watchLock);
+            if (! en || url.isEmpty() || key != urlKey (juce::String (kiwi.targetUrl()))) { lw.key.clear(); return; }
+            if (key != lw.key)
+            {
+                const auto movedMs = lw.movedMs; const auto moved = lw.moved;
+                lw = {}; lw.key = key; lw.startMs = now; lw.frames = frames; lw.name = receiverName (url); lw.movedMs = movedMs; lw.moved = moved;
+                lw.byUser = pickedByUser; pickedByUser = false;
+                return;
+            }
+            if (frames != lw.frames) { lw.frames = frames; lw.lastFrameMs = now; if (! lw.audio) { lw.audio = true; lw.audioSinceMs = now; failedRx.erase (key); } }
+            lw.answered = lw.answered || answered;
+            if (lw.gaveUp) return;                         // nothing left to try: the receiver keeps retrying by itself
+            const int64_t age = now - lw.startMs;
+            if ((st == LinkState::Failed || st == LinkState::Waiting) && age > 400)
+            {
+                why = juce::String (kiwi.reason()).upToFirstOccurrenceOf (" - trying again", false, false);
+                if (why.isEmpty()) why = "did not answer";
+            }
+            else if (! lw.audio && age > kGiveUpMs) why = lw.answered ? "answered but sent no audio in " + juce::String (kGiveUpMs / 1000) + " s" : "did not answer in " + juce::String (kGiveUpMs / 1000) + " s";
+            else if (lw.audio && now - lw.lastFrameMs > 6000) why = "its audio stopped";
+            else if (lw.audio && now - lw.audioSinceMs > 10000 && kiwi.waterfallState() != "waterfall on")
+            {
+                // no waterfall: match mode needs it (its atlas); listening, a receiver chosen for you is left for one
+                // with a waterfall, one you chose yourself is kept (the indicator says why there is none)
+                bool wfOn; { std::lock_guard<std::mutex> l2 (lock); wfOn = wf.on; }
+                if ((matchOn.load() && wfScan.load()) || (wfOn && ! lw.byUser))
+                    why = "no waterfall (" + juce::String (kiwi.waterfallState()) + ")";
+            }
+            if (why.isEmpty()) return;
+            failedRx[key] = why;
+            if (! autoAdvance.load()) { lw.gaveUp = true; return; }
+            oldName = lw.name;
+            for (auto& f : failedRx) skip.insert (f.first);
+        }
+        // the next receiver likely to work: the nearest covering the frequency, with room, online, not failed
+        juce::String next;
+        if (auto list = stations())
+        {
+            StationQuery q; q.sort = StationSort::Distance; q.hideFull = true; q.hideOffline = true; q.coversKHz = getFrequency();
+            for (int i : findStations (q))
+            {
+                const auto& s2 = (*list)[(size_t) i];
+                if (skip.count (urlKey (s2.url)) || urlKey (s2.url) == key) continue;
+                next = s2.url; break;
+            }
+        }
+        std::lock_guard<std::mutex> l (watchLock);
+        if (next.isEmpty())
+        {
+            lw.gaveUp = true; lw.movedMs = now;
+            lw.moved = oldName + ": " + why + " - no other receiver left to try" + (stations() ? juce::String() : juce::String (" (the receiver list is not loaded)"));
+            return;
+        }
+        lw.moved = oldName + ": " + why + " - trying " + receiverName (next); lw.movedMs = now;
+        std::lock_guard<std::mutex> l2 (lock);
+        receiverUrl = next; password = {}; wantDefault = false;
+        if (enabled) kiwi.connect (receiverUrl.toStdString(), password.toStdString());
     }
 
     // memories + favourites file
@@ -1122,12 +1377,35 @@ private:
     int maxBlock = 512;
     bool prepared = false;
 
+    // the link watch (housekeeping thread writes, the UI reads)
+    struct LinkWatch
+    {
+        std::string key; juce::String name, moved;
+        int64_t startMs = 0, frames = 0, lastFrameMs = 0, audioSinceMs = 0, movedMs = -1000000;
+        bool audio = false, answered = false, gaveUp = false, byUser = false;
+    };
+    mutable std::mutex watchLock;                    // after `lock` never: take it alone, or before `lock`
+    LinkWatch lw;
+    std::map<std::string, juce::String> failedRx;   // url key -> why, for the session
+    std::atomic<bool> autoAdvance { false };
+    bool pickedByUser = false;                       // (watchLock) the next attempt is the user's own choice
+
     // match mode
     match::SpectralTuner tuner;
     std::atomic<bool> matchOn { false }, matchShaping { true };
     std::atomic<int> matchVoices { 1 };
     std::atomic<bool> matchRangeSet { false };
     MatchState ms;                                   // matcher thread
+    struct MatchWaterfall
+    {
+        mutable std::mutex m;
+        std::vector<WaterfallRow> rows = std::vector<WaterfallRow> (KiwiClient::kRows);
+        int64_t written = 0, lastEmitMs = 0, lastDataMs = 0;
+        double lo = 0, hi = 0;
+        std::array<float, WaterfallRow::kBins> cur {}, avg {}, peak {};
+    } mw;
+    std::atomic<bool> wfScan { false };              // match mode owns the receiver's waterfall (it scans with it)
+    std::atomic<uint32_t> wfEpoch { 0 };
 
     // recording
     juce::TimeSliceThread recorderThread { "radio recorder" };

@@ -68,6 +68,11 @@ std::string NeuroRadio::call (const std::string& op, const std::string& argsJson
          .set ("rec", r.isRecording()).set ("recSec", r.recordedSeconds()).set ("recFile", r.recordingFileName().getFileName())
          .set ("list", r.stationListStatus()).set ("match", r.isMatchMode()).set ("src", src.load()).set ("user", userOn.load())
          .set ("place", locVar (loc)).set ("placeFromIp", fromIp);
+        {   // (1.2, synced) what the link is doing, in words; problem = draw it prominently
+            const auto lr = r.linkReport();
+            o.set ("report", lr.text).set ("moved", lr.moved).set ("problem", lr.problem).set ("phase", (int) lr.phase).set ("failed", r.failedReceiverCount())
+             .set ("demod", swDemod.load());
+        }
         out = o.done();
     }
     else if (op == "listen") { userOn.store (flag (a, "on")); }
@@ -160,7 +165,10 @@ std::string NeuroRadio::call (const std::string& op, const std::string& argsJson
             for (int i : r.findStations (q))
             {
                 const auto& s = (*l)[(size_t) i];
-                arr.add (stationVar (s, i, r.isFavourite (s.url), loc.lat, loc.lon));
+                auto sv = stationVar (s, i, r.isFavourite (s.url), loc.lat, loc.lon);
+                const auto why = r.receiverFailure (s.url);
+                if (why.isNotEmpty()) if (auto* d = sv.getDynamicObject()) d->setProperty ("failed", why);
+                arr.add (sv);
                 if (++count >= 300) break;
             }
         }

@@ -87,7 +87,10 @@ struct Control
     float f0 = 220, voicing = 0, loud = -60, centroid = 1000, flatness = 0.1f, flux = 0;
     bool onset = false;
     float gate = 1, z2 = 0;
+    // the ear tones (Oneirophone's difference tones as a layer): the input's tracked pitch (0 = none), how to use it
+    float earF0 = 0, earGlideMs = 40; int earMode = 0, earInterval = 0;
 };
+inline float earIntervalRatio(int i) { static const float r[] = { 1.0f, 0.5f, 2.0f, 1.5f, 4.0f / 3.0f, 1.25f, 1.2f }; return r[std::min(6, std::max(0, i))]; }
 
 inline float envAt(const Control& c, float hz)
 {
@@ -559,14 +562,18 @@ struct BowedEng : Eng
     struct DL { float b[2300] = {}; int w = 0; float len = 100;
         float read() const { const float p = (float)w - len; float fp = std::floor(p); const float f = p - fp; int i = (int)fp; const int N = 2300; i = ((i % N) + N) % N; return b[i] * (1 - f) + b[(i + 1) % N] * f; }
         void write(float x) { b[w] = x; w = (w + 1) % 2300; } };
-    DL neck, bridge; float lp = 0, f0 = 220, f0T = 220, vel = 0, velT = 0, slope = 3, beta = 0.13f, dc = 0;
+    static constexpr float kMaxBow = 0.2f;
+    DL neck, bridge; float lp = 0, f0 = 220, f0T = 220, vel = 0, velT = 0, gain = 1, gainT = 1, slope = 3, beta = 0.13f, dc = 0;
     SVF body[3]; float bodyG[3] = { 1.0f, 0.7f, 0.45f };
     BowedEng() { const float bf[3] = { 280, 460, 1100 }; for (int k = 0; k < 3; ++k) body[k].set(bf[k], 2.5f); }
     void reset() override { std::memset(neck.b, 0, sizeof(neck.b)); std::memset(bridge.b, 0, sizeof(bridge.b)); lp = 0; }
     void setControl(const Control& c, float ch) override
     {
         f0T = clampf(c.f0 > 30 ? c.f0 : f0T, 40.0f, 2000.0f);
-        velT = clampf(dbToGain(c.loud + 14) * c.gate, 0.0f, 0.95f) * (c.voicing > 0.2f || c.loud > -40 ? 1.0f : 0.3f);
+        // (desktop 1.3) the bow's speed follows the loudness only up to what keeps the string in Helmholtz motion on
+        // its fundamental (a faster bow breaks into the octave or the twelfth); louder than that is output gain
+        const float drive = clampf(dbToGain(c.loud + 14) * c.gate, 0.0f, 0.95f) * (c.voicing > 0.2f || c.loud > -40 ? 1.0f : 0.3f);
+        velT = std::min(drive, kMaxBow); gainT = velT > 1e-6f ? drive / velT : 1.0f;
         slope = 5.0f - 3.0f * clampf(c.flatness * 2 + ch * 0.5f, 0.0f, 1.0f);
         beta = 0.08f + 0.12f * (0.5f + 0.5f * std::tanh(c.z2));
     }
@@ -576,7 +583,7 @@ struct BowedEng : Eng
         const float sm = 1 - std::exp(-1.0f / (0.02f * SR));
         for (int i = 0; i < n; ++i)
         {
-            f0 += (f0T - f0) * sm; vel += (velT - vel) * sm;
+            f0 += (f0T - f0) * sm; vel += (velT - vel) * sm; gain += (gainT - gain) * sm;
             const float la = clampf(0.75f - 0.22f * std::log2(std::max(1.0f, f0 / 220.0f)), 0.12f, 0.75f);
             const float total = std::max(6.0f, SR / f0 - la / (1 - la) + 0.1f);
             bridge.len = std::max(2.0f, total * beta); neck.len = std::max(2.0f, total - bridge.len);
@@ -593,7 +600,62 @@ struct BowedEng : Eng
             y += 0.3f * x;
             dc += 0.0005f * (y - dc); y -= dc;
             if (!std::isfinite(y)) { y = 0; reset(); }
-            L[i] += y * 0.8f; R[i] += y * 0.8f;
+            L[i] += y * 0.8f * gain; R[i] += y * 0.8f * gain;
+        }
+    }
+};
+// ---- ear tones: Oneirophone's difference tones as a layer (from the desktop's EarToneEngine, 1.3 fallback):
+// pairs of sine primaries high up (1.6-3.4 kHz) whose difference (f2 - f1, and one cubic 2f1 - f2) is what the
+// EAR hears: the network's pitch, or the input's tracked pitch at an interval, plus the two strongest envelope
+// peaks under 1.2 kHz (or a fifth and an octave: "+ harmonies"). No confident input pitch: the network's stands in.
+struct EarEng : Eng
+{
+    static constexpr int T = 3;
+    uint32_t ph[T][2] = {}; float f[T][2] = {}, ft[T][2] = {}, a[T] = {}, at[T] = {}; float glideMs = 30;
+    void reset() override { for (int t = 0; t < T; ++t) { a[t] = 0; ph[t][0] = ph[t][1] = 0; } }
+    void setControl(const Control& c, float ch) override
+    {
+        const bool track = c.earMode >= 1;
+        const float base = (track && c.earF0 > 0 ? c.earF0 : c.f0) * (track ? earIntervalRatio(c.earInterval) : 1.0f);
+        glideMs = track ? std::max(2.0f, c.earGlideMs) : 30.0f;
+        float targets[T] = { base, c.f0 * 2, c.f0 * 3 };
+        float best[2] = { -200, -200 };
+        for (int i = 0; i < 48; ++i)
+        {
+            const float hz = 150.0f * std::pow(8.0f, i / 47.0f), d = envAt(c, hz);
+            if (d > best[0]) { best[1] = best[0]; targets[2] = targets[1]; best[0] = d; targets[1] = hz; }
+            else if (d > best[1] && std::fabs(hz - targets[1]) > 120) { best[1] = d; targets[2] = hz; }
+        }
+        if (c.earMode == 2) { targets[1] = base * 1.5f; targets[2] = base * 2.0f; }
+        const float region = 1600 + 1800 * ch;
+        const float amp = dbToGain(std::max(c.loud, -40.0f) + 3) * c.gate * 0.5f;
+        for (int t = 0; t < T; ++t)
+        {
+            const float tg = clampf(targets[t], 40.0f, 1200.0f);
+            if (t == 1) { ft[t][0] = region * 1.1f; ft[t][1] = 2 * ft[t][0] - tg; }   // cubic: 2f1 - f2
+            else { ft[t][0] = region * (1 + 0.13f * t); ft[t][1] = ft[t][0] + tg; } // quadratic: f2 - f1
+            at[t] = amp * (t == 0 ? 1.0f : 0.6f) * (t > 0 && q < 0.6f ? 0.0f : 1.0f);  // under CPU pressure: one pair
+        }
+    }
+    float differenceTone() const { return f[0][1] - f[0][0]; }
+    void render(float* L, float* R, int n) override
+    {
+        const auto& sn = SineTable::get();
+        const float sm = 1 - std::exp(-1.0f / (glideMs * 0.001f * SR));
+        const double toPh = 4294967296.0 / SR;
+        for (int i = 0; i < n; ++i)
+        {
+            float l = 0, r = 0;
+            for (int t = 0; t < T; ++t)
+            {
+                a[t] += (at[t] - a[t]) * sm;
+                if (a[t] < 1e-6f && at[t] <= 0) continue;
+                f[t][0] += (ft[t][0] - f[t][0]) * sm; f[t][1] += (ft[t][1] - f[t][1]) * sm;
+                ph[t][0] += (uint32_t)(int64_t)(f[t][0] * toPh); ph[t][1] += (uint32_t)(int64_t)(f[t][1] * toPh);
+                const float s1 = sn.at(ph[t][0]), s2 = sn.at(ph[t][1]);
+                l += a[t] * (s1 + 0.9f * s2) * 0.5f; r += a[t] * (0.9f * s1 + s2) * 0.5f;
+            }
+            L[i] += l; R[i] += r;
         }
     }
 };
@@ -615,13 +677,15 @@ enum P
     P_WORDS, P_READ, P_WPS,
     // the radio (1.2): listen to, its level, heard dry; the shortwave engine's match options; the weather mapping
     P_RDIN, P_RDLEVEL, P_RDDRY, P_SWVOICES, P_SWTARGET, P_SWFOLLOW, P_SWJUMP, P_WXON, P_WXAHEAD, P_WXLAPSE, P_WX1AMT,
-    P_COUNT = P_WX1AMT + 8
+    // (2026-12) appended, so earlier indices never move: radios use (LSB/USB, AM, both); the ear tones' input tracking
+    P_SWDEMOD = P_WX1AMT + 8, P_ETTRACK, P_ETINT, P_ETGLIDE, P_ETCONF, P_ETHOLD,
+    P_COUNT
 };
 const ParamSpec kSpecs[P_COUNT] = {
     { "learn", 0, 1, 1, BOOL, "", "learn" },
     { "rate", 0, 1, 0.5f, LIN, "", "learning rate" },
-    { "enga", 0, 7, 0, INT, "", "layer a" },
-    { "engb", 0, 7, 1, INT, "", "layer b" },
+    { "enga", 0, 8, 0, INT, "", "layer a" },
+    { "engb", 0, 8, 1, INT, "", "layer b" },
     { "layerb", 0, 1, 0, BOOL, "", "layer b on" },
     { "morph", 0, 1, 0.5f, LIN, "", "morph a ↔ b" },
     { "chara", 0, 1, 0.3f, LIN, "", "character a" },
@@ -679,6 +743,12 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "wx6amt", -1, 1, 0.5f, LIN, "", "weather 6 depth" },
     { "wx7amt", -1, 1, 0.5f, LIN, "", "weather 7 depth" },
     { "wx8amt", -1, 1, 0.5f, LIN, "", "weather 8 depth" },
+    { "swdemod", 0, 2, 0, INT, "", "radios use" },
+    { "ettrack", 0, 2, 1, INT, "", "ear tones track" },
+    { "etint", 0, 6, 0, INT, "", "ear interval" },
+    { "etglide", 2, 1000, 40, EXP, "ms", "ear glide" },
+    { "etconf", 0.05f, 0.95f, 0.35f, LIN, "", "ear confidence" },
+    { "ethold", 0, 1, 1, BOOL, "", "ear hold" },
 };
 
 /** mono SPSC ring: audio thread writes the input, the brain thread reads it */
@@ -730,7 +800,7 @@ public:
 
     void prepare() override
     {
-        eng[0] = &harm; eng[1] = &modal; eng[2] = &fm; eng[3] = &pulsar; eng[4] = &swarm; eng[5] = &scanned; eng[6] = &bowed; eng[7] = &shortwave;
+        eng[0] = &harm; eng[1] = &modal; eng[2] = &fm; eng[3] = &pulsar; eng[4] = &swarm; eng[5] = &scanned; eng[6] = &bowed; eng[7] = &shortwave; eng[8] = &ear;
         NeuroRadio::get().start();
         SineTable::get(); // built here, not in the first audio block (4097 sin() calls: a dropout on the tablet)
         seed();
@@ -995,6 +1065,14 @@ public:
             bool onset = false;
             analyse(ring, f, onset);
             (void)sincePitch;
+            {   // (desktop 1.3) a frame with a non-finite value is never learned: one used to poison the map for good
+                bool ok = true; const float* d = f.data();
+                for (int i = 0; i < Frame::kSize; ++i) if (!std::isfinite(d[i])) { ok = false; break; }
+                if (!ok) { recoveries.fetch_add(1); std::memset(prevMag, 0, sizeof(prevMag)); fluxAvg = 0; continue; }
+            }
+            // the input's own pitch, for the ear tones (heard only when it is above the gate)
+            if (f.loud > p(P_GATE) && f.lf0 > 0) { inF0.store(std::exp2(f.lf0)); inVoice.store(f.voicing); }
+            else { inF0.store(0); inVoice.store(0); }
             setState(6, f.loud);
             const bool loudEnough = f.loud > p(P_GATE);
             setState(16, loudEnough ? 1.0f : 0.0f);
@@ -1031,7 +1109,16 @@ public:
         {
             static Frame tmp[NN];
             ok = std::fread(tmp, sizeof(tmp), 1, fp) == 1;
-            if (ok) { std::memcpy(nodes, tmp, sizeof(tmp)); std::fread(hits, sizeof(hits), 1, fp); std::fread(trans, sizeof(trans), 1, fp); }
+            // a damaged (or non-finite) memory is refused rather than loaded into the map
+            if (ok) for (int k = 0; k < NN && ok; ++k) { const float* d = tmp[k].data(); for (int i = 0; i < Frame::kSize; ++i) if (!std::isfinite(d[i])) { ok = false; break; } }
+            if (ok)
+            {
+                std::memcpy(nodes, tmp, sizeof(tmp));
+                if (std::fread(hits, sizeof(hits), 1, fp) != 1) std::memset(hits, 0, sizeof(hits));
+                if (std::fread(trans, sizeof(trans), 1, fp) != 1) std::memset(trans, 0, sizeof(trans));
+                for (auto& h : hits) if (!std::isfinite(h) || h < 0) h = 0;
+                for (auto& row : trans) for (auto& t : row) if (!std::isfinite(t) || t < 0) t = 0;
+            }
         }
         else ok = std::fwrite(nodes, sizeof(nodes), 1, fp) == 1 && std::fwrite(hits, sizeof(hits), 1, fp) == 1 && std::fwrite(trans, sizeof(trans), 1, fp) == 1;
         std::fclose(fp);
@@ -1460,6 +1547,16 @@ public:
         c.flatness = clampf(f.flat, 0, 1);
         c.flux = f.flux;
         c.z2 = (px - 0.5f) * 2.0f;
+        {   // the ear tones: the input's pitch when the tracker is confident; held (or let go) when it isn't
+            const float fin = inF0.load(), vin = inVoice.load();
+            if (fin > 30 && vin >= p(P_ETCONF)) { earTracked = earTracked > 0 ? earTracked + (fin - earTracked) * 0.5f : fin; earSince = 0; }
+            else { earSince += hopS; if (p(P_ETHOLD) < 0.5f && earSince > 0.25f) earTracked = 0; }
+            if (!std::isfinite(earTracked)) { earTracked = 0; recoveries.fetch_add(1); }
+            c.earF0 = earTracked > 0 ? earTracked * std::pow(2.0f, pe(P_TRANSPOSE) / 12.0f) : 0.0f;
+            c.earMode = clampi((int)p(P_ETTRACK), 0, 2); c.earInterval = clampi((int)p(P_ETINT), 0, 6); c.earGlideMs = p(P_ETGLIDE);
+            setState(212, earTracked);
+            setState(213, ear.differenceTone());
+        }
         // strikes: the input's onsets (when it follows), the grid's notes, and the map's own flux at a rate
         bool onset = false;
         if (inOnset.exchange(false) && p(P_FOLLOW) > 0.05f) onset = true;
@@ -1482,12 +1579,34 @@ public:
         for (int i = 0; i < P_COUNT; ++i) setState(100 + i, pe(i) - p(i));
     }
 
+    static bool finiteBlock(const float* l, const float* r, int n)
+    {
+        for (int i = 0; i < n; ++i) if (!std::isfinite(l[i]) || !std::isfinite(r[i])) return false;
+        return true;
+    }
+
     void process(const float* inL, const float* inR, float* outL, float* outR, int n) override
     {
+        // (desktop 1.3) the input: a non-finite (or absurd) sample is silenced before anything here hears it
+        float cleanL[kMaxBlock], cleanR[kMaxBlock];
+        {
+            int bad = 0;
+            for (int i = 0; i < n; ++i) if (!std::isfinite(inL[i]) || !std::isfinite(inR[i]) || std::fabs(inL[i]) > 1e4f || std::fabs(inR[i]) > 1e4f) ++bad;
+            if (bad)
+            {
+                for (int i = 0; i < n; ++i)
+                {
+                    cleanL[i] = std::isfinite(inL[i]) && std::fabs(inL[i]) <= 1e4f ? inL[i] : 0.0f;
+                    cleanR[i] = std::isfinite(inR[i]) && std::fabs(inR[i]) <= 1e4f ? inR[i] : 0.0f;
+                }
+                inL = cleanL; inR = cleanR;
+                badInput.fetch_add(bad);
+            }
+        }
         // the radio (1.2): the receiver or NOAA Weather Radio as what the network hears, or with the input; heard dry
         auto& hub = NeuroRadio::get();
         const int rsrc = clampi((int)p(P_RDIN), 0, 4);
-        const int eaSel = clampi((int)p(P_ENGA), 0, 7), ebSel = clampi((int)p(P_ENGB), 0, 7);
+        const int eaSel = clampi((int)p(P_ENGA), 0, 8), ebSel = clampi((int)p(P_ENGB), 0, 8);
         const bool swLayer = eaSel == 7 || (p(P_LAYERB) > 0.5f && ebSel == 7);
         hub.src.store(rsrc, std::memory_order_relaxed);
         hub.dry.store(p(P_RDDRY), std::memory_order_relaxed);
@@ -1499,6 +1618,7 @@ public:
         hub.swTarget.store(p(P_SWTARGET), std::memory_order_relaxed);
         hub.swFollow.store(p(P_SWFOLLOW), std::memory_order_relaxed);
         hub.swJump.store(p(P_SWJUMP), std::memory_order_relaxed);
+        hub.swDemod.store((int)p(P_SWDEMOD), std::memory_order_relaxed);
         // nothing of the radio runs unless something uses it (listen to, heard dry, the shortwave engine)
         const bool radioUsed = rsrc > 0 || p(P_RDDRY) > 0.0005f || swLayer || hub.streaming();
         if (!radioUsed)
@@ -1514,6 +1634,7 @@ public:
             if (rsrc == 2 || rsrc == 4) got = hub.renderWeatherRadio(rdL, rdR, n);
             else got = hub.renderRadio(rdL, rdR, n);
             if (got == 0) { std::memset(rdL, 0, sizeof(float) * n); std::memset(rdR, 0, sizeof(float) * n); }
+            for (int i = 0; i < n; ++i) { if (!std::isfinite(rdL[i])) rdL[i] = 0; if (!std::isfinite(rdR[i])) rdR[i] = 0; }
             // in match mode the receiver's render() is the shortwave voices: they feed the layer, the tap stays the input
             if (hub.matchActive() && rsrc != 2 && rsrc != 4) { shortwave.setSource(rdL, rdR, n); }
             else shortwave.setSource(hub.matchActive() ? rdL : nullptr, rdR, hub.matchActive() ? n : 0);
@@ -1562,6 +1683,9 @@ public:
             std::memset(aL, 0, sizeof(float) * m); std::memset(aR, 0, sizeof(float) * m);
             eng[ea]->render(aL, aR, m);
             if (useB) { std::memset(bL, 0, sizeof(float) * m); std::memset(bR, 0, sizeof(float) * m); eng[eb]->render(bL, bR, m); }
+            // (desktop 1.3) an engine that blows up is silenced and starts again, never left dead
+            if (!finiteBlock(aL, aR, m)) { std::memset(aL, 0, sizeof(float) * m); std::memset(aR, 0, sizeof(float) * m); eng[ea]->reset(); recoveries.fetch_add(1); }
+            if (useB && !finiteBlock(bL, bR, m)) { std::memset(bL, 0, sizeof(float) * m); std::memset(bR, 0, sizeof(float) * m); eng[eb]->reset(); recoveries.fetch_add(1); }
             // level match each layer to the decoded loudness (~300 ms, only while there is sound to match)
             const bool match = p(P_MATCH) > 0.5f;
             for (int l = 0; l < (useB ? 2 : 1); ++l)
@@ -1593,6 +1717,8 @@ public:
                 a[1][done + i] = aR[i] * gaNow + (useB ? bR[i] * gbNow : 0.0f);
             }
             gaNow = ga; gbNow = gb;
+            for (int l = 0; l < 2; ++l) if (!std::isfinite(layerRms[l]) || !std::isfinite(layerGain[l])) { layerRms[l] = 0; layerGain[l] = 1; recoveries.fetch_add(1); }
+            if (!std::isfinite(gaNow) || !std::isfinite(gbNow)) { gaNow = 1; gbNow = 0; }
             done += m;
             hopCount -= m;
         }
@@ -1656,6 +1782,15 @@ public:
         }
         if (dryG > 0.0005f)
             for (int i = 0; i < n; ++i) { outL[i] += rdL[i] * dryG; outR[i] += rdR[i] * dryG; }
+        // (desktop 1.3) the effects' and gains' states: reset where they went non-finite
+        if (!finiteBlock(outL, outR, n) || !std::isfinite(autoG) || !std::isfinite(outLevel) || !std::isfinite(eOut) || !std::isfinite(shedComp))
+        {
+            verb.clear(); nconv.clear();
+            autoG = 1; outLevel = 0; eOut = eDry = rNow = rFull = 0; shedComp = 1;
+            recoveries.fetch_add(1);
+        }
+        setState(210, (float)recoveries.load(std::memory_order_relaxed));
+        setState(211, (float)badInput.load(std::memory_order_relaxed));
         // (2026-12-03) Neurosonde's limiter now sits on the master out, for every app: nothing to limit here. A
         // non-finite sample is silenced so it can't reach the apps this one feeds (the desktop's 1.3 fix)
         for (int i = 0; i < n; ++i) { if (!std::isfinite(outL[i])) outL[i] = 0; if (!std::isfinite(outR[i])) outR[i] = 0; }
@@ -1713,8 +1848,12 @@ private:
     MonoRing in;
 
     HarmonicEng harm; ModalEng modal; FMEng fm; PulsarEng pulsar; SwarmEng swarm; ScannedEng scanned; BowedEng bowed;
-    ShortwaveEng shortwave;
-    Eng* eng[8] = {};
+    ShortwaveEng shortwave; EarEng ear;
+    Eng* eng[9] = {};
+    // the input's pitch for the ear tones (brain thread -> audio thread), the tracker's state (audio thread)
+    std::atomic<float> inF0 { 0 }, inVoice { 0 }; float earTracked = 0, earSince = 0;
+    // (desktop 1.3) health: states reset because something went non-finite; non-finite input samples silenced
+    std::atomic<int> recoveries { 0 }, badInput { 0 };
     float rdL[kMaxBlock] = {}, rdR[kMaxBlock] = {};
     float rdPeak = 0;
     Control cur;
