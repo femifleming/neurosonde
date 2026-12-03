@@ -1,0 +1,14 @@
+{
+ "name": "cumulus",
+ "params": {
+  "pattern": 2,
+  "pitchspread": 700,
+  "quant": 0,
+  "rate": 7,
+  "size": 60,
+  "shape": 0,
+  "panspread": 1,
+  "rvbmix": 0.4,
+  "rvbsize": 0.8
+ }
+}

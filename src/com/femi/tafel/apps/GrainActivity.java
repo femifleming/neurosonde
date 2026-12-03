@@ -53,8 +53,13 @@ public class GrainActivity extends BaseActivity {
     static final String[] SG_SCALES = { "off", "chromatic", "major", "minor", "dorian", "pentatonic", "minor pent", "whole tone", "hirajoshi", "phrygian", "lydian" };
     static final String[] SHAPES = { "free", "circle", "oscil", "line", "spiral", "move" };
     static final String[] YT = { "pitch", "density", "size", "pan", "level", "filter" };
-    static final String[] PAGES = { "play", "clouds", "paths", "freeze", "keys", "fx" };
-    static final int PG_PLAY = 0, PG_CLOUDS = 1, PG_PATHS = 2, PG_FREEZE = 3, PG_KEYS = 4, PG_FX = 5;
+    static final String[] PAGES = { "play", "grains", "micro", "cloud", "paths", "freeze", "keys", "fx" };
+    static final int PG_PLAY = 0, PG_CLOUDS = 1, PG_MICRO = 2, PG_CLOUD = 3, PG_PATHS = 4, PG_FREEZE = 5, PG_KEYS = 6, PG_FX = 7;
+    /** the clouds' microsound params (Roads): a preset that doesn't name them puts them back to their defaults */
+    static final String[] MICRO = { "pattern", "poly", "order", "scan", "gliss", "glissdir", "link_dur", "link_amp", "link_pan", "granq",
+        "q_lo", "q_hi", "qq", "evo_time", "evo_pitch", "evo_spread", "evo_dens", "evo_size", "evo_pan", "evo_loop", "xpan", "source",
+        "synfreq", "sel_thr", "sel_mode" };
+    static final String[] SHAPE_NAMES = { "gauss", "tukey", "tri", "expo", "rexpo", "power", "3-line", "sinc" };
 
     /** what fingers on the play surface do (kept while the app runs) */
     static int tool = T_CLOUDS;
@@ -184,6 +189,8 @@ public class GrainActivity extends BaseActivity {
     @Override public void build(Grid g) {
         switch (page) {
             case PG_CLOUDS: addTabs(g, 0, 0, 24, 1); buildClouds(g); break;
+            case PG_MICRO: addTabs(g, 0, 0, 24, 1); buildMicro(g); break;
+            case PG_CLOUD: addTabs(g, 0, 0, 24, 1); buildCloud(g); break;
             case PG_PATHS: addTabs(g, 0, 0, 24, 1); buildPaths(g); break;
             case PG_FREEZE: addTabs(g, 0, 0, 24, 1); buildFreeze(g); break;
             case PG_KEYS: addTabs(g, 0, 0, 24, 1); buildKeys(g); break;
@@ -270,8 +277,8 @@ public class GrainActivity extends BaseActivity {
         r = 1;
         String[] col2 = { "pos", "posspread", "opacity", "reverse", "attack", "release", "limit", "natural" };
         for (String s : col2) g.add(new Fader(this, P(s)), 12, r++, 12, 1);
-        g.add(new Seg(this, P("quant"), "free", "oct", "4th", "5th", "maj", "min"), 0, 9, 12, 2);
-        g.add(new Seg(this, P("shape"), "gauss", "tukey", "tri", "expo", "rexpo", "power"), 12, 9, 12, 2);
+        g.add(new Seg(this, P("quant"), "free", "oct", "4th", "5th", "maj", "min", "scale", "harm"), 0, 9, 12, 2);
+        g.add(new Seg(this, P("shape"), SHAPE_NAMES), 12, 9, 12, 2);
         g.add(new Seg(this, P("sync"), "free", "1/4", "1/8", "1/16", "1/32"), 0, 11, 12, 2);
         g.add(new Seg(this, P("lfoshape"), "tri", "up", "down"), 12, 11, 12, 2);
         g.add(new Fader(this, P("lfodepth")), 0, 13, 12, 1);
@@ -280,6 +287,145 @@ public class GrainActivity extends BaseActivity {
         g.add(Btn.toggle(this, P("drone"), "drone"), 6, 14, 6, 2);
         g.add(new Fader(this, P("dronepitch")), 12, 14, 12, 1);
         g.add(new Fader(this, P("ingain")), 12, 15, 12, 1);
+    }
+
+    // micro (Roads, Microsound): the grain itself — envelope, pattern, glissons, linkage, granQ, source, selection
+    void buildMicro(Grid g) {
+        Seg sh = new Seg(this, P("shape"), SHAPE_NAMES);
+        sh.title = "envelope (fig. 3.2)";
+        g.add(sh, 0, 1, 12, 2);
+        g.add(F("poly", "polychrome"), 0, 3, 12, 1);
+        Seg pt = new Seg(this, P("pattern"), "quasi-sync", "sync", "async");
+        pt.title = "temporal pattern";
+        g.add(pt, 0, 4, 12, 2);
+        g.add(F("rate", "every"), 0, 6, 6, 1);
+        g.add(F("ratespread", "jitter"), 6, 6, 6, 1);
+        Seg gd = new Seg(this, P("glissdir"), "up", "down", "both", "diverge", "converge");
+        gd.title = "glissons";
+        g.add(gd, 0, 7, 12, 2);
+        g.add(F("gliss", "glide depth"), 0, 9, 12, 1);
+        g.add(F("link_dur", "grainlet: duration ~ pitch"), 0, 10, 12, 1);
+        g.add(F("link_amp", "grainlet: level ~ pitch"), 0, 11, 12, 1);
+        g.add(F("link_pan", "grainlet: pan ~ pitch"), 0, 12, 12, 1);
+        g.add(new EnvView(this), 0, 13, 4, 3);
+        g.add(field(T_CLOUDS, false), 4, 13, 8, 3);
+        Seg src = new Seg(this, P("source"), "sound", "sine", "saw", "square", "cycle", "pulse");
+        src.title = "grain waveform (pulse = trainlet)";
+        g.add(src, 12, 1, 12, 2);
+        g.add(F("synfreq", "synth pitch"), 12, 3, 12, 1);
+        g.add(F("granq", "granQ: filtered grains"), 12, 4, 12, 1);
+        g.add(F("qq", "constant Q"), 12, 5, 12, 1);
+        g.add(F("q_lo", "centre from"), 12, 6, 6, 1);
+        g.add(F("q_hi", "to"), 18, 6, 6, 1);
+        Seg sm = new Seg(this, P("sel_mode"), "above", "below");
+        sm.title = "selective: grains whose sound is";
+        g.add(sm, 12, 7, 6, 2);
+        g.add(F("sel_thr", "the level"), 18, 8, 6, 1);
+        g.add(new TfPlot(this), 12, 9, 12, 7);
+    }
+
+    // cloud (Roads, Cloud Generator): where grains come from, the pitch band, space, the cloud's evolution
+    void buildCloud(Grid g) {
+        Seg so = new Seg(this, P("order"), "touch", "sequential", "statistical", "random");
+        so.title = "selection order";
+        g.add(so, 0, 1, 12, 2);
+        g.add(F("scan", "scan speed (1 = as recorded)"), 0, 3, 12, 1);
+        g.add(F("posspread", "spray"), 0, 4, 6, 1);
+        g.add(new Fader(this, P("reverse")), 6, 4, 6, 1);
+        g.add(F("pitch", "band centre"), 0, 5, 6, 1);
+        g.add(F("pitchspread", "band ±"), 6, 5, 6, 1);
+        Seg q = new Seg(this, P("quant"), "free", "oct", "4th", "5th", "maj", "min", "scale", "harm");
+        q.title = "band: free = cumulus · a set = stratus";
+        g.add(q, 0, 6, 12, 2);
+        g.add(F("pan", "pan"), 0, 8, 6, 1);
+        g.add(F("panspread", "dispersion"), 6, 8, 6, 1);
+        g.add(F("xpan", "finger x → pan"), 0, 9, 6, 1);
+        g.add(F("evo_pan", "pan sweep"), 6, 9, 6, 1);
+        g.add(F("size", "grain"), 0, 10, 6, 1);
+        g.add(F("rate", "every"), 6, 10, 6, 1);
+        g.add(field(T_CLOUDS, false), 0, 11, 12, 5);
+        Seg ev = new Seg(this, P("evo_loop"), "once", "loop", "ping-pong");
+        ev.title = "each cloud evolves: initial (the faders) → final";
+        g.add(ev, 12, 1, 12, 2);
+        g.add(F("evo_time", "over"), 12, 3, 12, 1);
+        g.add(F("evo_pitch", "final: pitch"), 12, 4, 6, 1);
+        g.add(F("evo_spread", "final: band ×"), 18, 4, 6, 1);
+        g.add(F("evo_dens", "final: density ×"), 12, 5, 6, 1);
+        g.add(F("evo_size", "final: duration ×"), 18, 5, 6, 1);
+        g.add(new TfPlot(this), 12, 6, 12, 10);
+    }
+
+    /** the grain envelope (or, polychrome, all of them faintly): vertical bars */
+    class EnvView extends TView {
+        EnvView(Context c) { super(c); }
+        @Override public boolean tick() { return true; }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            zone(c, 0, 0, w, h, false);
+            int shape = Math.max(0, Math.min(7, Math.round(P("shape").get())));
+            float poly = P("poly").get();
+            int bars = 48;
+            float bw = (w - Theme.px(8)) / bars, mid = h * 0.62f, amp = h * 0.48f;
+            if (poly > 0.01f) for (int sh = 0; sh < 8; sh++) if (sh != shape) drawEnv(c, sh, bars, bw, mid, amp, Theme.alpha(f.ink, 0.12f + 0.2f * poly));
+            drawEnv(c, shape, bars, bw, mid, amp, f.ink);
+            leftText(c, SHAPE_NAMES[shape] + (poly > 0.01f ? String.format(java.util.Locale.US, " · poly %d%%", Math.round(poly * 100)) : ""), Theme.px(4), Theme.px(10), pLabel);
+        }
+        void drawEnv(Canvas c, int sh, int bars, float bw, float mid, float amp, int col) {
+            pFill.setColor(col);
+            for (int i = 0; i < bars; i++) {
+                float v = env(sh, (i + 0.5f) / bars);
+                float x = Theme.px(4) + i * bw;
+                if (v >= 0) c.drawRect(x, mid - v * amp, x + Math.max(1, bw - 1), mid, pFill);
+                else c.drawRect(x, mid, x + Math.max(1, bw - 1), mid - v * amp, pFill);
+            }
+        }
+    }
+
+    /** the grain envelopes as Grainfield.cpp's window() */
+    static float env(int sh, float p) {
+        switch (sh) {
+            case 1: return p < 0.25f ? 0.5f * (1f - (float) Math.cos(Math.PI * p * 4)) : p > 0.75f ? 0.5f * (1f - (float) Math.cos(Math.PI * (1 - p) * 4)) : 1f;
+            case 2: return 1f - Math.abs(2f * p - 1f);
+            case 3: return (float) Math.exp(-6 * p) * Math.min(1f, p * 100f);
+            case 4: return (float) Math.exp(-6 * (1 - p)) * Math.min(1f, (1 - p) * 100f);
+            case 5: return (float) Math.sqrt(Math.max(0, p < 0.5f ? 2 * p : 2 * (1 - p)));
+            case 6: return p < 0.2f ? p / 0.2f : p > 0.8f ? (1 - p) / 0.2f : 1f;
+            case 7: { double x = (p - 0.5) * 6; return Math.abs(x) < 1e-6 ? 1f : (float) (Math.sin(Math.PI * x) / (Math.PI * x)); }
+            default: { float g = (p - 0.5f) / 0.15f; return (float) Math.exp(-0.5f * g * g); }
+        }
+    }
+
+    /** Cloud Generator's display: the last 4 s of grains on time (x, now = right) x pitch (y, +-3 octaves), each a
+     *  rectangle as long as the grain and as tall as its glide; the fill factor (density x duration) on top */
+    class TfPlot extends TView {
+        final float[] a = new float[256 * 5];
+        int n;
+        final Paint mono = Theme.mono(0xFF000000, 12, false);
+        TfPlot(Context c) { super(c); mono.setColor(f.ink); }
+        @Override public boolean tick() { n = Native.readArray(GF, 1, a) / 5; return true; }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            zone(c, 0, 0, w, h, false);
+            float top = Theme.px(36), bot = h - Theme.px(4), span = 4f;
+            pFill.setColor(f.rule15);
+            for (int o = -3; o <= 3; o++) { float y = top + (bot - top) * (0.5f - o / 6f); c.drawRect(0, y, w, y + (o == 0 ? 2 : 1), pFill); }
+            for (int s = 1; s < 4; s++) { float x = w * s / span; c.drawRect(x, top, x + 1, bot, pFill); }
+            for (int i = n - 1; i >= 0; i--) {
+                float age = a[i * 5], s0 = a[i * 5 + 1], s1 = a[i * 5 + 2], dur = a[i * 5 + 3], amp = a[i * 5 + 4];
+                float x0 = w * (1f - age / span), x1 = x0 + Math.max(Theme.px(2), w * dur / span);
+                if (x1 < 0 || x0 > w) continue;
+                float y0 = top + (bot - top) * (0.5f - Math.max(s0, s1) / 72f), y1 = top + (bot - top) * (0.5f - Math.min(s0, s1) / 72f);
+                if (y1 - y0 < Theme.px(3)) { float m = (y0 + y1) / 2; y0 = m - Theme.px(1.5f); y1 = m + Theme.px(1.5f); }
+                y0 = Math.max(top, y0); y1 = Math.min(bot, y1);
+                pFill.setColor(Theme.alpha(f.ink, Math.max(0.15f, Math.min(0.85f, 0.25f + 0.6f * amp))));
+                c.drawRect(Math.max(0, x0), y0, Math.min(w, x1), y1, pFill);
+            }
+            float ff = st[95], meas = st[96];
+            String kind = ff < 0.5f ? "sparse" : ff <= 1.2f ? "covered" : "packed";
+            c.drawText(fit(String.format(java.util.Locale.US, "density %.1f/s · grain %.0f ms · fill factor %.2f %s · overlap %.1f · clouds %d",
+                    st[97], P("size").get(), ff, kind, meas, (int) st[98]), mono, w - Theme.px(12)), Theme.px(6), Theme.px(15), mono);
+            c.drawText(fit("time → now (4 s) · pitch ±3 octaves · a glisson is as tall as its glide", pLabel, w - Theme.px(12)), Theme.px(6), Theme.px(30), pLabel);
+        }
     }
 
     // paths: soundgrain's grains + per-path pages side by side, a small surface to draw on
@@ -395,6 +541,8 @@ public class GrainActivity extends BaseActivity {
             "press harder — a louder cloud · ten fingers, ten clouds",
             "freeze — tap a layer to freeze what's playing; drag up/down for pitch, sideways for pan; long-press = live",
             "keys — play clouds from the keyboard at the position fader",
+            "micro — the grain (Roads, microsound): envelope, sync / async, glissons, grainlets, granQ, waveform, selective",
+            "cloud — selection order (scan = time-stretch), cumulus / stratus band, space, initial → final; the grains plotted",
             "paths page — the paths' grains (left) and each path's pitch, speed, level, direction (right)",
             "→ fx — the rack of the engine in front (the paths on the paths page or with the draw tool)",
             "presets — save both engines together; the old clouds and paths presets load into their own engine",
@@ -428,7 +576,7 @@ public class GrainActivity extends BaseActivity {
                     if (which == 1) { Presets.init(GF); Presets.init(SG); name = "init"; }
                     else if (i < usr2.length) { loadCombined(usr2[i]); name = usr2[i]; }
                     else if ((i -= usr2.length) < usr5.length) { Presets.loadUser(SG, usr5[i]); name = "paths · " + usr5[i]; }
-                    else if ((i -= usr5.length) < fac2.length) { Presets.loadFactory(GF, fac2[i]); name = fac2[i]; }
+                    else if ((i -= usr5.length) < fac2.length) { applyGF(Presets.readFactory(GF, fac2[i])); name = fac2[i]; }
                     else { i -= fac2.length; Presets.loadFactory(SG, fac5[i]); name = "paths · " + fac5[i]; }
                     restoreSound(k);
                     setPresetName2(name);
@@ -445,10 +593,19 @@ public class GrainActivity extends BaseActivity {
     void loadCombined(String name) {
         try {
             JSONObject o = new JSONObject(Presets.read(new FileInputStream(new File(Presets.dir(GF), name + ".json"))));
-            Presets.apply(GF, o);
+            applyGF(o);
             JSONObject p = o.optJSONObject("paths");
             if (p != null) Presets.apply(SG, p);
         } catch (Exception e) { toast("couldn't read " + name); }
+    }
+
+    /** the clouds' part of a preset; microsound params it doesn't name go back to their defaults (older presets
+     *  sound as they did) */
+    void applyGF(JSONObject o) {
+        if (o == null) return;
+        JSONObject prm = o.optJSONObject("params");
+        for (String m : MICRO) if (prm == null || !prm.has(m)) { Param q = Param.find(GF, m); if (q != null) q.reset(); }
+        Presets.apply(GF, o);
     }
 
     void setPresetName2(String n) {

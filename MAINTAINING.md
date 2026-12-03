@@ -65,6 +65,8 @@ host/out/neurorobust           # Neurosonde: NaN/inf storms, all 9 engines, ear-
 host/out/oneirolisten          # Oneirophone listening (pitch tracker)
 host/out/costbench <id>        # worst-case block cost; accepts norand and name=value
 host/out/dsptest               # FFT, master chain (limiter, soft clip, NaN guard)
+host/out/grainmerge            # Grainfield: one sound into clouds + paths, both sounding, 30 s cut, loads while playing
+host/out/micro                 # Grainfield clouds after Roads: envelopes, patterns, density = pitch, glissons, presets, cost
 ```
 On the tablets (`tests/kt.sh` has helpers; every script takes the tablet serial):
 ```

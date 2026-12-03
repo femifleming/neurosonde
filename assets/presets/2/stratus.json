@@ -1,0 +1,14 @@
+{
+ "name": "stratus",
+ "params": {
+  "pattern": 2,
+  "pitchspread": 2000,
+  "quant": 7,
+  "rate": 12,
+  "size": 160,
+  "shape": 1,
+  "panspread": 0.8,
+  "rvbmix": 0.45,
+  "rvbsize": 0.85
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "name": "glisson rain",
+ "params": {
+  "pattern": 2,
+  "gliss": 12,
+  "glissdir": 2,
+  "rate": 9,
+  "size": 90,
+  "shape": 3,
+  "pitchspread": 1200,
+  "panspread": 1,
+  "rvbmix": 0.35
+ }
+}

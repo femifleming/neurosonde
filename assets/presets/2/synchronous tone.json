@@ -1,0 +1,13 @@
+{
+ "name": "synchronous tone",
+ "params": {
+  "pattern": 1,
+  "rate": 5,
+  "size": 8,
+  "shape": 0,
+  "posspread": 0,
+  "pitchspread": 0,
+  "panspread": 0.2,
+  "rvbmix": 0.25
+ }
+}
