@@ -94,6 +94,22 @@ Test hooks (intents to HomeActivity, see `TestHooks.java`): `--es setparam 9:gai
 `--es note 3:60`, `--ez alloff true`, `--ez resetmaster true`. Results go to logcat tag `tafeltest`;
 `tafelstat` logs cpu, peaks, routes and per-app cost every few seconds; `tafelradio` the radio.
 
+## Several tablets from the Mac (conductor) — added 2026-12-03
+
+- **Tablet side**: `Remote.java` = UDP 47802 text commands (one per line; `#id` prefix = resent until answered, run once),
+  OSC too (`/tafel/<command> args`). Started in `TafelApp.onCreate` with the link server and the beacon.
+  The beacon (UDP 47801, every 1.5 s, always on) says `TAFEL 47800 <model> remote=47802 name=<name> link=0|1`.
+  Names default to `tafel-<last 3 of the serial>` (`tafel-HKM`), renamed with `name <text>`.
+- **Audio**: the conductor opens one Mac-link TCP stream (47800) per tablet; a WiFi peer gets a 500 ms jitter buffer
+  and a high-performance WiFi lock (`Tap.linkTarget`), USB stays at 70 ms. Loose timing: tablets aren't sample-locked.
+  ~1.4 Mbit/s per tablet; a tablet that falls >1 s behind drops its oldest audio, the others don't wait.
+- **Mac side**: `link/make-conductor.sh` builds `link/Tafel Conductor.app` (Swift/AppKit, one file
+  `link/tafel-conductor.swift`). First launch: allow Local Network (finding the tablets) and Microphone (capturing the
+  input). `--stream <device>` starts streaming without a click. `link/tafel-say` is the shell version
+  (`tafel-say find`, `tafel-say all set neuro gain -3`, `tafel-say tafel-HKM status`); `tests/remote.sh` checks it.
+- The conductor's faders come from the lead tablet's `params 9` (all Neurosonde params, refreshed every 3 s); moves go
+  to every tablet in the group (lossy while dragging, the final value confirmed).
+
 ## Where to look when something breaks
 
 - Crash on a screen: `adb logcat -d | grep -E "FATAL|AndroidRuntime"` (Java), `signal 11|Abort message` (native).
@@ -109,7 +125,8 @@ Test hooks (intents to HomeActivity, see `TestHooks.java`): `--es setparam 9:gai
 
 - Android 4.4 can't capture other apps' audio: browser audio comes from the Mac (`link/tafel-link`) or from
   media the in-app browser catches. DRM / segmented players (Spotify, YouTube) only through the Mac link.
-- `tafel-link` streams to one tablet at a time (see the 4-tablet plan in the handoff notes).
+- `tafel-link` streams to one tablet; the conductor streams to all of them (WiFi).
+- WiFi: Mac and tablets on the same network, client isolation off (some guest networks block tablet-to-tablet/Mac traffic).
 - The per-app level in `tafelstat` (`mods id:peak`) decays to ~1% within a second: for plucked or spoken apps
   take the maximum over a run (tests/pair-neuro.sh does), not one reading.
 - `adb logcat` output has CRLF line ends: strip `\r` before comparing values in scripts; and quote `;` lists

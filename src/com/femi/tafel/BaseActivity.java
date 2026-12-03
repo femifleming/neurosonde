@@ -171,6 +171,7 @@ public abstract class BaseActivity extends Activity {
         Theme.cur = field();
         if (m > 0 && m < 15 && Native.exists(m)) Native.power(m, true);
         Native.setFocus(m > 0 && m < 15 ? m : -1);
+        TafelApp.onScreen = m;
         SysMon.start(getApplicationContext());
         SysMon.frames(true);
         running = true;

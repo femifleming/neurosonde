@@ -20,6 +20,9 @@ public class TafelApp extends Application {
         System.gc();
     }
 
+    /** the module of the screen in front (-1 home / setup), for Remote status */
+    public static volatile int onScreen = -1;
+
     @Override public void onCreate() {
         super.onCreate();
         app = this;
@@ -38,5 +41,7 @@ public class TafelApp extends Application {
         startService(new Intent(this, AudioService.class));
         SysMon.start(this);
         Upload.start();
+        Tap.startLinkServer();   // Mac link + WiFi beacon + remote control: on whenever the app runs
+        Remote.start();
     }
 }

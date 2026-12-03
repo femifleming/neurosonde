@@ -7,3 +7,5 @@ link/tafel-link
 .DS_Store
 tests/out/
 dist/*.apk
+link/Tafel Conductor.app/
+link/tafel-conductor

@@ -33,6 +33,7 @@ public final class Tap {
     public static volatile int linkRate;
     static volatile Socket linkSock;
     static boolean linkStarted;
+    static volatile int linkTargetFrames = 3072;
 
     public static synchronized void startLinkServer() {
         if (linkStarted) return;
@@ -49,22 +50,47 @@ public final class Tap {
                 }
             } catch (Exception e) { linkStarted = false; }
         } }, "tafel-link-server").start();
-        // beacon: lets tafel-link on the Mac find the tablet over WiFi
+        // beacon: lets tafel-link / tafel-conductor on the Mac find the tablet over WiFi (always on: the conductor
+        // keeps several tablets in view while it streams to them)
         new Thread(new Runnable() { public void run() {
             try {
                 DatagramSocket ds = new DatagramSocket();
                 ds.setBroadcast(true);
-                byte[] msg = ("TAFEL " + LINK_PORT + " " + android.os.Build.MODEL).getBytes("US-ASCII");
                 while (true) {
-                    if (!linkConnected) {
-                        try { ds.send(new DatagramPacket(msg, msg.length, InetAddress.getByName("255.255.255.255"), BEACON_PORT)); }
-                        catch (Exception ignored) {}
-                    }
-                    Thread.sleep(1500);
+                    byte[] msg = beaconText().getBytes("UTF-8");
+                    try { ds.send(new DatagramPacket(msg, msg.length, InetAddress.getByName("255.255.255.255"), BEACON_PORT)); }
+                    catch (Exception ignored) {}
+                    synchronized (beaconWake) { beaconWake.wait(1500); }
                 }
             } catch (Exception ignored) {}
         } }, "tafel-beacon").start();
     }
+
+    static final Object beaconWake = new Object();
+    /** "TAFEL <link port> <model> remote=<port> name=<name> link=0|1" (old tafel-link reads only the first word) */
+    static String beaconText() {
+        return "TAFEL " + LINK_PORT + " " + android.os.Build.MODEL.replace(' ', '_') + " remote=" + Remote.PORT
+                + " name=" + Remote.name().replace(' ', '_') + " link=" + (linkConnected ? 1 : 0);
+    }
+    public static void refreshBeacon() { synchronized (beaconWake) { beaconWake.notifyAll(); } }
+
+    /** WiFi links get a deeper jitter buffer (loose timing is fine; dropouts are not) and keep the radio awake */
+    static android.net.wifi.WifiManager.WifiLock wifiLock;
+    static int linkTarget(Socket s) {
+        boolean usb = s.getInetAddress().isLoopbackAddress();
+        try {
+            if (!usb) {
+                if (wifiLock == null) {
+                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) TafelApp.app.getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
+                    wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tafel-link");
+                    wifiLock.setReferenceCounted(false);
+                }
+                wifiLock.acquire();
+            }
+        } catch (Exception ignored) {}
+        return usb ? 3072 : 22050; // 70 ms over USB, 500 ms over WiFi (WiFi stalls of 100-200 ms are common)
+    }
+    static void linkEnded() { try { if (wifiLock != null) wifiLock.release(); } catch (Exception ignored) {} }
 
     /** protocol: "TAFL" u32 rate u16 channels u16 nameLen name[nameLen], then s16le interleaved PCM */
     static void linkSession(Socket s) {
@@ -87,14 +113,16 @@ public final class Tap {
             linkRate = rate;
             linkPeer = s.getInetAddress().getHostAddress();
             linkConnected = true;
+            linkTargetFrames = linkTarget(s);
+            refreshBeacon();
             // a Mac connecting takes over the Tap
             stopPlayer();
             stopListen();
             source = LINK;
             Native.tapFlush();
-            Native.tapTarget(3072);
+            Native.tapTarget(linkTargetFrames);
             Native.tapLive(true);
-            status = "Mac link: " + linkName;
+            status = "Mac link: " + linkName + (linkTargetFrames > 3072 ? " (wifi)" : "");
             byte[] buf = new byte[ch * 2 * 512];
             short[] pcm = new short[ch * 512];
             while (true) {
@@ -109,6 +137,8 @@ public final class Tap {
             try { s.close(); } catch (Exception ignored) {}
             if (linkSock == s) {
                 linkConnected = false;
+                linkEnded();
+                refreshBeacon();
                 if (source == LINK) { source = NONE; status = "Mac link closed"; Native.tapLive(false); }
             }
         }
@@ -119,7 +149,7 @@ public final class Tap {
         stopListen();
         source = LINK;
         Native.tapFlush();
-        Native.tapTarget(3072);
+        Native.tapTarget(linkTargetFrames);
         Native.tapLive(true);
         status = linkConnected ? "Mac link: " + linkName : "waiting for the Mac (run tafel-link)";
     }

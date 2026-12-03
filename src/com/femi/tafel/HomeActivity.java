@@ -39,6 +39,16 @@ public class HomeActivity extends BaseActivity {
         return new int[] { id };
     }
 
+    /** the screen of an app (also an engine inside another app's tile: its tile), for Remote "open" */
+    public static android.content.Intent appIntent(android.content.Context c, int id) {
+        for (Object[] a : APPS) {
+            boolean mine = (Integer) a[0] == id;
+            if (!mine && a.length > 4 && a[4] instanceof int[]) for (int x : (int[]) a[4]) if (x == id) mine = true;
+            if (mine && a[3] != null) return new android.content.Intent().setClassName(c, (String) a[3]);
+        }
+        return null;
+    }
+
     /** lowercase name of a module id (an app's own module may have a shorter name than its tile: kt1) */
     public static String nameOf(int id) {
         if (id == Native.TAP) return "the tap";
