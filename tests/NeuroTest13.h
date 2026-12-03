@@ -238,8 +238,12 @@ static void words13Test (const std::function<void (bool, const juce::String&)>& 
         H.resetPersonal();
         check (H.personal()->empty() && ! file.existsAsFile() && H.overlay() == nullptr
                    && ns::words::compile ("glass", P->wordParams(), H.overlay())->vec == without->vec, "personal: reset: back to the built-in vocabulary, the file gone");
-        P->setNotes ("glass, a new entry after the reset"); P->journalSave(); tick (0.5);
-        check (H.personal()->find ("glass") && ! H.personal()->find ("zorblax"), "personal: after a reset only newer entries teach");
+        P->setNotes ("glass, a new entry after the reset"); P->journalSave();
+        // (the relearn runs on a background thread: wait for it, with a deadline, instead of a fixed half second —
+        //  under load it took longer and the check read the lexicon too early)
+        const bool learned = wait ([&] { return H.personal() && H.personal()->find ("glass"); }, 8.0);
+        check (learned && ! H.personal()->find ("zorblax"), "personal: after a reset only newer entries teach (glass learned: " + juce::String (learned ? "yes" : "no")
+               + ", zorblax kept: " + juce::String (H.personal() && H.personal()->find ("zorblax") ? "yes" : "no") + "; " + H.lexiconStatus + ")");
         juce::String err;
         check (H.importPersonal (ex, err) && H.personal()->find ("zorblax") && ! H.learning(), "personal: imported back (learning pauses so the journal does not replace it)");
         H.learnFromWholeJournal();

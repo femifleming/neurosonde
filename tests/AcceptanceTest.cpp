@@ -1511,6 +1511,19 @@ static void dismissAll()
     }
 }
 // ---- 1.3: every parameter has a control, and every parameter is safe over its whole range --------------------------
+/** (1.3) did a pop-up menu open after this click? Polls for it (a menu window is modal while it is up) rather than
+    looking once: under load the menu comes up later, and an off-screen one closes itself after a while */
+static bool menuOpensAfter (const std::function<void()>& clickIt)
+{
+    clickIt();
+    for (int k = 0; k < 200; ++k)
+    {
+        if (juce::ModalComponentManager::getInstance()->getNumModalComponents() > 0) { juce::PopupMenu::dismissAllActiveMenus(); dismissAll(); return true; }
+        if (juce::PopupMenu::dismissAllActiveMenus()) { dismissAll(); return true; }
+        pump (5);
+    }
+    dismissAll(); return false;
+}
 static void paramCoverage()
 {
     if (! section ("every parameter: reachable from the UI, safe over its whole range (1.3)")) return;
@@ -1540,7 +1553,7 @@ static void paramCoverage()
             {
                 ++engines; bool opened = false;
                 for (int attempt = 0; attempt < 2 && ! opened; ++attempt)   // (a second click if the session's first pop-up was not up yet)
-                { U.click (c, c->getLocalBounds().getCentre().toFloat()); pump (20); opened = juce::PopupMenu::dismissAllActiveMenus(); dismissAll(); }
+                    opened = menuOpensAfter ([&] { U.click (c, c->getLocalBounds().getCentre().toFloat()); });
                 engineMenus += opened ? 1 : 0;
             }
         check ("1.3 params", "each layer's engine button opens the engine menu (" + juce::String (engineMenus) + " of " + juce::String (engines) + ")", engines == 4 && engineMenus == 4);
@@ -1685,9 +1698,7 @@ static void uiSweep()
                 for (auto* m : U.all<ns::ui::ChoiceMenu>())
                 {
                     
-                    U.click (m, m->getLocalBounds().getCentre().toFloat());
-                    pump (20); ++nMenus; if (! juce::PopupMenu::dismissAllActiveMenus()) deadMenus.add (where + ": " + m->name);
-                    dismissAll();
+                    ++nMenus; if (! menuOpensAfter ([&] { U.click (m, m->getLocalBounds().getCentre().toFloat()); })) deadMenus.add (where + ": " + m->name);
                 }
                 for (auto* b : U.all<juce::Button>())
                 {

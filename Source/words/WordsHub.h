@@ -226,7 +226,7 @@ public:
     {
         if (! learnOn) { lexiconStatus = "learning paused: the vocabulary is kept as it is"; return; }
         std::vector<words::personal::Use> uses;
-        for (auto& e : readJournal()) if (e.id > resetAfter) uses.push_back (std::move (e));
+        for (auto& e : readJournal()) if (e.id >= resetAfter) uses.push_back (std::move (e));   // (resetAfter: the first id that counts)
         auto P = std::make_shared<words::personal::PersonalLexicon> (words::personal::PersonalLexicon::learn (uses));
         {
             juce::InterProcessLock ipl ("neurosonde-lexicon"); const juce::InterProcessLock::ScopedLockType l (ipl);
@@ -239,7 +239,10 @@ public:
     /** back to the built-in vocabulary: what was learned is forgotten; entries written after this teach again */
     void resetPersonal()
     {
-        resetAfter = juce::Time::currentTimeMillis();
+        // the first id that counts: past every entry there is now (a new entry's id is always past the newest one, and is
+        // its save time in ms otherwise: one saved in the same millisecond as the reset used to be taken for older)
+        juce::int64 newest = 0; for (auto& e : readJournal()) newest = std::max (newest, (juce::int64) e.id);
+        resetAfter = std::max (newest + 1, (juce::int64) juce::Time::currentTimeMillis());
         { juce::InterProcessLock ipl ("neurosonde-lexicon"); const juce::InterProcessLock::ScopedLockType l (ipl); personalFile().deleteFile(); }
         saveCfg();
         lexiconStatus = "reset: the built-in vocabulary (entries written from now on teach it again)";
