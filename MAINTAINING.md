@@ -13,7 +13,7 @@ This file is for fixing bugs later without having to rediscover how things fit t
 | Tantri | 3 | `Tantri.cpp`, `tantri/*` | `apps/TantriActivity.java` |
 | Oneirophone | 4 | `Oneiro.cpp`, `oneiro/*` (`Listen.h` = pitch tracker) | `apps/OneiroActivity.java` |
 | openprocess | 7 | `Openproc.cpp` | `apps/OpenprocActivity.java` |
-| kt1 · Cassetter | 13 + 8 | `Kit.cpp` + `faltung/*`, `Cassetter.cpp` | see HomeActivity APPS |
+| kt1 · Cassetter | 13 + 8 | `Kit.cpp` + `faltung/*`, `Cassetter.cpp` | `apps/KitCassetterActivity.java` |
 | Neurosonde | 9 | `Neuro.cpp`, `NeuroConv.h`, `NeuroRadio.*`, `ns_radio/*`, `ns_weather/*`, `neuro_words/*` | `apps/NeuroActivity.java`, `NeuroRadioPage.java`, `Ikeda.java` |
 | ObliqSound | 10 | `Obliq.cpp` | `apps/ObliqActivity.java` |
 | Spreekbuis | 14 | `Spreek.cpp`, `spreek/*` | `apps/SpreekActivity.java` |
@@ -22,11 +22,24 @@ Ids 6 (ConvoSolution), 11 (Seaflake Grid) and 12 (Balloon Shop) were removed on 
 Id 0 is the Tap (input), 15 the master. Module ids are also patch-bay node ids and preset folder names
 (`assets/presets/<id>/`), so never renumber.
 
+A tile can run two engines: the 5th column of `HomeActivity.APPS` lists the extra modules (Grainfield → 5,
+kt1 → 8); rows with no activity are engines inside another app (the patch bay still lists them).
+`ui/SendTo.java` is the "send to" strip (Tantri mix page, Spreekbuis): route this app into another one.
+Tantri and Spreekbuis have a `lowpower` param (on by default, ~30-40% of their old cost); Grainfield's
+clouds engine follows Roads' *Microsound* (envelopes, sync/async, selection order, cumulus/stratus, glissons,
+grainlet links, granQ, time-frequency plot) and is allowed to use a lot of CPU.
+
 ## Signal flow
 
 Tap (Mac link / internet radio / URL / browser-caught media / files) → route matrix → modules → master:
 tone tilt → glue → volume → **limiter** (Neurosonde's, clean or soft, at the ceiling; Quell was removed
 2026-12-03) → OpenSL output. `jni/core/Engine.cpp` (`processBlock`, `runModule`), `jni/core/Master.h`.
+
+Output (`bqCallback` / `renderLoop` in Engine.cpp, Android only): the engine renders on its own thread
+(nice -19) a few buffers ahead; the OpenSL callback only copies a finished buffer. Never render inside the
+callback again: it blocks the AudioTrack thread that refills the fast mixer's 480-frame buffer, which caused
+real underruns at ~45% load. Check real underruns with
+`adb shell dumpsys media.audio_flinger` (the UndFrmCnt column of our track; it should not grow).
 
 Overload guard (`Engine::guard`): under sustained load the quality level steps 1 → 0.75 → 0.5 → 0.25. Modules
 read `EngineApi::quality()`, which is per app: every other app sheds first, ObliqSound from 0.5, Neurosonde
@@ -97,3 +110,8 @@ Test hooks (intents to HomeActivity, see `TestHooks.java`): `--es setparam 9:gai
 - Android 4.4 can't capture other apps' audio: browser audio comes from the Mac (`link/tafel-link`) or from
   media the in-app browser catches. DRM / segmented players (Spotify, YouTube) only through the Mac link.
 - `tafel-link` streams to one tablet at a time (see the 4-tablet plan in the handoff notes).
+- The per-app level in `tafelstat` (`mods id:peak`) decays to ~1% within a second: for plucked or spoken apps
+  take the maximum over a run (tests/pair-neuro.sh does), not one reading.
+- `adb logcat` output has CRLF line ends: strip `\r` before comparing values in scripts; and quote `;` lists
+  for the device shell (`--es route "'a;b'"`).
+- The Kindle USB links drop now and then (`adb devices` empty for a tablet): reseat the cable / use a powered hub.

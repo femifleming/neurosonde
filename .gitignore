@@ -6,3 +6,4 @@ debug.keystore
 link/tafel-link
 .DS_Store
 tests/out/
+dist/*.apk
