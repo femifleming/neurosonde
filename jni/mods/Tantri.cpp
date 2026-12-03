@@ -25,6 +25,7 @@ enum P
     K_ON, K_TAAL, K_FILL, K_DIV, K_HUMAN, K_VEL,
     N_ON, N_CYCLE, N_JAWARI, N_FIRST, N_HUMAN, N_OCTAVE, N_WIDTH, N_ROOM, N_LEVEL, N_MODE, N_VOICING, N_NOTE, N_BOW, N_BOWPW,
     S_LOWOCT, N_QUALITY,
+    P_LOWPOWER,   // appended last: preset indices stay put
     P_COUNT
 };
 
@@ -78,6 +79,11 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "n_bowpw", 0.1f, 4, 0.7f, EXP, "ms", "bow width" },
     { "s_lowoct", -2, 0, -1, INT, "", "lowest string" },
     { "n_quality", 0.2f, 1, 0.5f, LIN, "%", "tanpura detail" },
+    // low power (default): the same instruments for ~40% of the CPU, so another app (neurosonde) gets the rest.
+    // Strings render in runs of 16 samples, 7 of the 13 taraf strings ring (sa, pa, upper sa, ma, ga ...), the
+    // chikari sleeps until struck, the voices' second polarisation, the gourd and the room run at half rate, the
+    // tabla drums sleep when they die away. Off = the full models, bit for bit as before.
+    { "lowpower", 0, 1, 1, BOOL, "", "low power" },
 };
 
 // thekas (matras -> bols); fills replace the last four matras with half-matra strokes
@@ -114,6 +120,7 @@ public:
         tabla.prepare(44100.0);
         tanpura.prepare(44100.0);
         reverb.prepare(44100.0);
+        reverbLite.prepare(44100.0, true);
         limiter.prepare(44100.0, 1.5, 150.0, -1.0f);
         readParams(true);
     }
@@ -165,7 +172,9 @@ public:
         tanpura.contactScale = p(N_QUALITY);
         tanpura.setParams(np, sc, scaleVersion, sa);
         const float room = p(P_ROOM);
-        if (room != lastRoom) { reverb.setSize(room); lastRoom = room; }
+        if (room != lastRoom) { reverb.setSize(room); reverbLite.setSize(room); lastRoom = room; }
+        lite = p(P_LOWPOWER) > 0.5f;
+        sitar.setLite(lite);
     }
 
     // sitar degree position -> cents above Sa (continuous: x in columns, may be fractional)
@@ -318,6 +327,7 @@ public:
         sitar.touchMem();
         tanpura.touchMem();
         reverb.touchMem();
+        reverbLite.touchMem();
         limiter.touchMem();
         touch(&tabla, sizeof(tabla));
     }
@@ -325,6 +335,7 @@ public:
     void process(const float*, const float*, float* outL, float* outR, int n) override
     {
         readParams(false);
+        if (lite) { processLite(outL, outR, n); return; }
         Clock& ck = EngineApi::clock();
         const bool thekaOn = p(K_ON) > 0.5f && ck.running;
         const float sRoom = p(S_ROOM), tRoom = p(T_ROOM), nRoom = p(N_ROOM), master = p(P_MASTER);
@@ -351,6 +362,48 @@ public:
         // keep sleeping parts awake a few seconds after they go quiet so tails ring out
         sitarTail = sitar.voiceCount > 0 ? 44100 * 4 : std::max(0, sitarTail - n);
         tanpuraTail = tanpuraOn ? 44100 * 8 : std::max(0, tanpuraTail - n);
+        publish();
+    }
+
+    // low power: everything in runs of 16 samples (see the "lowpower" param)
+    static constexpr int kRun = 16;
+    void processLite(float* outL, float* outR, int n)
+    {
+        Clock& ck = EngineApi::clock();
+        const bool thekaOn = p(K_ON) > 0.5f && ck.running;
+        const float sRoom = p(S_ROOM), tRoom = p(T_ROOM), nRoom = p(N_ROOM), master = p(P_MASTER);
+        const bool tanpuraOn = p(N_ON) > 0.5f;
+        for (int off = 0; off < n; off += kRun)
+        {
+            const int m = std::min(kRun, n - off);
+            if (thekaOn) for (int i = 0; i < m; ++i) theka(ck.beat + ck.beatsPerSample * (off + i));
+            if (previewOff > 0) { previewOff -= m; if (previewOff <= 0) { previewOff = 0; sitar.noteOff(900); } }
+            float sl[kRun] = {}, sr[kRun] = {}, tl[kRun] = {}, tr[kRun] = {}, nl[kRun] = {}, nr[kRun] = {};
+            if (sitar.voiceCount > 0 || sitarTail > 0) sitar.renderLite(sl, sr, m);
+            if (tablaAwake > 0) { tabla.renderLite(tl, tr, m); tablaAwake -= m; }
+            if (tanpuraOn || tanpuraTail > 0) tanpura.renderLite(nl, nr, m);
+            // the room only runs while something is sent to it (and its tail rings out)
+            float il[kRun], ir[kRun], rl[kRun] = {}, rr[kRun] = {}, pin = 0;
+            for (int i = 0; i < m; ++i)
+            {
+                il[i] = sl[i] * sRoom + tl[i] * tRoom + nl[i] * nRoom;
+                ir[i] = sr[i] * sRoom + tr[i] * tRoom + nr[i] * nRoom;
+                pin = std::max(pin, std::max(std::fabs(il[i]), std::fabs(ir[i])));
+            }
+            if (pin > 1e-6f) roomIdle = 0; else roomIdle += m;
+            if (roomIdle < 44100 * 6) reverbLite.processHalf(il, ir, rl, rr, m);
+            float* const ol = outL + off;
+            float* const orr = outR + off;
+            for (int i = 0; i < m; ++i)
+            {
+                ol[i] = (sl[i] + tl[i] + nl[i] + rl[i] * 0.7f) * master;
+                orr[i] = (sr[i] + tr[i] + nr[i] + rr[i] * 0.7f) * master;
+            }
+            limiter.processBlock(ol, orr, m);
+        }
+        sitarTail = sitar.voiceCount > 0 ? 44100 * 4 : std::max(0, sitarTail - n);
+        tanpuraTail = tanpuraOn ? 44100 * 8 : std::max(0, tanpuraTail - n);
+        if (tablaAwake < 0) tablaAwake = 0;
         publish();
     }
 
@@ -414,7 +467,9 @@ private:
     Sitar sitar;
     Tabla tabla;
     Tanpura tanpura;
-    FdnReverb reverb;
+    FdnReverb reverb, reverbLite;   // full rate / half rate (low power)
+    bool lite = true;
+    int roomIdle = 0;
     tantri::Limiter limiter;
     float lastRoom = -1;
     Finger fingers[10];

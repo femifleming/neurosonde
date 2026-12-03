@@ -66,8 +66,10 @@ public:
         return 3;                                                                                 // Ni
     }
 
+    bool liteOn = false;
     inline void tick (float& outL, float& outR)
     {
+        if (liteOn) { liteOn = false; for (auto& s : str) { s.a.ldTol = 0; s.b.ldTol = 0; } }
         if ((ctl++ & 31) == 0) control();
         float force = 0, l = 0, r = 0;
         for (int i = 0; i < 4; ++i)
@@ -102,6 +104,74 @@ public:
         float L = 0.45f * l * 0.5f + b, R = 0.45f * r * 0.5f + b;
         outL = dcL.tick (L) * prm.level * 7.7f;
         outR = dcR.tick (R) * prm.level * 7.7f;
+    }
+
+    // ---- Tafel low power: n (<= 32) samples at once, every string rendering its run on its own
+    // (ContactString::runLite). The strings hear each other through the bridge one run (32 samples) later instead
+    // of one sample later; a string that is silent and not being bowed or plucked sleeps.
+    int liteK = 1000;
+    void renderLite (float* outL, float* outR, int n)
+    {
+        if (! liteOn) { liteOn = true; for (auto& s : str) { s.a.ldTol = 1e-3; s.b.ldTol = 1e-3; } }
+        if (ctlLite <= 0) { control(); ctlLite += 32; }
+        ctlLite -= n;
+        float force[32] = {}, l[32] = {}, r[32] = {}, cpl[32], ea[32], eb[32], ya[32], yb[32];
+        for (int i = 0; i < n; ++i) cpl[i] = prevForce[i] * 0.0015f;
+        for (int k = 0; k < 4; ++k)
+        {
+            auto& s = str[k];
+            if (s.exG <= 0.0f && ! s.a.exciting() && ! s.b.exciting() && s.a.level() < 1e-12f && s.b.level() < 1e-12f && s.level < 1e-12f)
+            {
+                s.level *= std::pow (0.9995f, float (n));
+                continue;
+            }
+            if (s.exG > 0.0f)
+            {
+                for (int i = 0; i < n; ++i)
+                {
+                    s.ph += s.inc;
+                    if (s.ph >= 1.0)
+                    {
+                        s.ph -= 1.0; s.pk = 0;
+                        s.plen = pulseLen * (1.0f + 0.15f * prm.human * rng.next());
+                        if (s.inc > 0.0) s.plen = std::min (s.plen, float (0.9 / s.inc));
+                    }
+                    float p = 0.0f;
+                    if (s.pk < s.plen) { p = std::sin (2.0f * float (kPi) * s.pk / s.plen); s.pk += 1.0f; }
+                    s.nz += (rng.next() - s.nz) * nzK;
+                    const float ex = s.exG * (p + 0.03f * s.nz);
+                    ea[i] = cpl[i] + ex; eb[i] = cpl[i] + 0.7f * ex;
+                }
+                s.a.liteK = liteK; s.b.liteK = liteK;
+                s.a.runLite (ya, ea, n);
+                s.b.runLite (yb, eb, n);
+            }
+            else
+            {
+                s.a.liteK = liteK; s.b.liteK = liteK;
+                s.a.runLite (ya, cpl, n);
+                s.b.runLite (yb, cpl, n);
+            }
+            const float pan = float (k - 1.5) / 1.5f * prm.width * 0.8f, pl = 1 - pan, pr = 1 + pan;
+            float lv = s.level;
+            for (int i = 0; i < n; ++i)
+            {
+                const float y = ya[i] + 0.8f * yb[i];
+                force[i] += y; l[i] += y * pl; r[i] += y * pr;
+                lv = lv * 0.9995f + 0.0005f * y * y;
+            }
+            s.level = lv < 1e-30f ? 0.0f : lv;
+        }
+        const float lev = prm.level * 7.7f;
+        for (int i = 0; i < n; ++i)
+        {
+            prevForce[i] = force[i];
+            const float b = lp.tick (body.tick (force[i])) * 0.9f;
+            const float L = 0.45f * l[i] * 0.5f + b, R = 0.45f * r[i] * 0.5f + b;
+            outL[i] = dcL.tick (L) * lev;
+            outR[i] = dcR.tick (R) * lev;
+        }
+        coupling = force[n - 1] * 0.0015f;
     }
 
     float contactScale = 1.0f;   // Tafel: jawari contact length (CPU)
@@ -233,7 +303,8 @@ private:
     ActiveScale scale = makeScale (0, parseRaga (kRagas[0].spec));
     unsigned scaleVersion = ~0u;
     Rng rng;
-    float coupling = 0, nzK = 0.3f, pulseLen = 34;
+    float coupling = 0, nzK = 0.3f, pulseLen = 34, prevForce[32] {};
+    int ctlLite = 0;
     static constexpr float kDroneRms = 0.018f;   // per-string level held by the drone (set from --drone)
     int step = 0;
     bool gate = false, configured = false;

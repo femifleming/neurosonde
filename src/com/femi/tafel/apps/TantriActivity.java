@@ -11,6 +11,7 @@ import com.femi.tafel.ui.Btn;
 import com.femi.tafel.ui.Fader;
 import com.femi.tafel.ui.Grid;
 import com.femi.tafel.ui.Seg;
+import com.femi.tafel.ui.SendTo;
 import com.femi.tafel.ui.Surface;
 import com.femi.tafel.ui.TView;
 import com.femi.tafel.ui.Theme;
@@ -18,7 +19,8 @@ import com.femi.tafel.ui.Theme;
 /**
  * tn3 tantri — sitar, tabla and tanpura physical models (the user's Tantri) for the fingers.
  * Pages: sitar (three strings = three octaves, frets = the raga's notes), tabla (two drums + theka player),
- * tanpura (four strings, auto cycle or drone), raga (scale + sa), mix.
+ * tanpura (four strings, auto cycle or drone), raga (scale + sa), mix · send (levels, low power, send to
+ * another app: neurosonde, grainfield ...).
  */
 public class TantriActivity extends BaseActivity {
     static final int M = Native.TANTRI;
@@ -30,7 +32,7 @@ public class TantriActivity extends BaseActivity {
 
     @Override public int mod() { return M; }
     @Override public String title() { return "tantri"; }
-    @Override public String[] pages() { return new String[] { "sitar", "tabla", "tanpura", "raga", "mix" }; }
+    @Override public String[] pages() { return new String[] { "sitar", "tabla", "tanpura", "raga", "mix · send" }; }
 
     // ---------------------------------------------------------------- scale info from the engine
     String[] labels = new String[0];
@@ -510,13 +512,16 @@ public class TantriActivity extends BaseActivity {
         g.add(new Fader(this, P("s_voices")), 0, 8, 12, 1);
         g.add(new Fader(this, P("s_quality")), 12, 8, 12, 1);
         g.add(new Fader(this, P("n_quality")), 12, 9, 12, 1);
+        g.add(Btn.toggle(this, P("lowpower"), "low power"), 0, 9, 12, 1);
         TView note = new TView(this) {
             @Override protected void onDraw(Canvas c) {
                 Paint t = Theme.mono(f.dim, 12, false);
-                c.drawText("voices and detail trade sound for cpu: fewer voices / less jawari detail if the cpu chip turns red", 0, Theme.px(16), t);
+                c.drawText(fit("low power (on by default): the same sitar, tabla and tanpura for about 40% of the cpu", t, getWidth()), 0, Theme.px(14), t);
+                c.drawText(fit("so another app (neurosonde) keeps the rest · voices and detail trade sound for cpu too", t, getWidth()), 0, Theme.px(30), t);
             }
         };
-        g.add(note, 0, 11, 24, 1);
+        g.add(note, 0, 10, 24, 2);
+        g.add(new SendTo(this, M), 0, 12, 24, 3);
     }
 
     @Override public String[] help() {
@@ -536,6 +541,14 @@ public class TantriActivity extends BaseActivity {
             "first string — auto picks pa, ma or ni from the raga",
             "jawari — the buzzing bridge: more = brighter swirl of harmonics",
         };
+        if (page == 4) return new String[] {
+            "send to — tap an app to feed tantri into it (neurosonde, grainfield, openprocess, cassetter, oneirophone); tap again to stop",
+            "direct — tantri straight to the master: on = you hear it dry and through the app, off = only through the app",
+            "the line above the switches shows where tantri goes now; a send starts that app",
+            "low power — on by default: tantri costs about 40% of the cpu (7 of the 13 taraf strings, the room and gourd at half rate)",
+            "low power off — the full models, for tantri on its own",
+            "voices / detail — fewer sitar voices and shorter jawari contact if the cpu chip turns red",
+        };
         if (page == 3) return new String[] {
             "scale list — 145 scales: ragas, thaats, all 72 melakartas, shrutis, edos, maqamat, gamelan",
             "sa — the tonic in hz; the letter row snaps it to a western note",
@@ -549,8 +562,9 @@ public class TantriActivity extends BaseActivity {
             "slide across strings — each new string is plucked (strum)",
             "lift — the string is damped",
             "chikari (right strip) — the two high drone strings, strike them for rhythm",
-            "top strips — the 13 taraf strings ringing in sympathy",
+            "top strips — the 13 taraf strings ringing in sympathy (in low power the 7 closest to sa, pa, ma, ga ring)",
             "theka (top) — tabla accompaniment in the chosen taal",
+            "mix · send page — feed tantri into neurosonde (or grainfield, openprocess ...), low power",
         };
     }
 }

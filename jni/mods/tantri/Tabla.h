@@ -40,6 +40,14 @@ public:
             }
         }
         noiseBP.bandpass (fs, 3000, 1.2);
+        // Tafel: every mode's radial shape at the stroke radii the bols use, computed here once (the Bessel
+        // integrals cost ~65k sin/cos per stroke: a 7 ms spike on the tablet). Other radii are still computed.
+        for (auto& m : modes)
+        {
+            m.peak = radialPeak (m.def.m, m.def.z);
+            for (int k = 0; k < kRadii; ++k) m.shapeAt[k] = besselJ (int (m.def.m), m.def.z * kRadius[k]) / m.peak;
+        }
+        ng = std::min (kG, int ((modes.size() + 3) / 4));
         reset();
     }
     void reset() { for (auto& m : modes) { m.re = m.im = 0; } pm = pmTarget = 1; env = 0; for (auto& d : extraDamp) d = 0; contact = 0; noiseEnv = 0; }
@@ -57,18 +65,22 @@ public:
         for (size_t i = 0; i < modes.size(); ++i)
         {
             auto& m = modes[i];
-            float shape = radialShape (m.def.m, m.def.z, radius);
+            int k = 0;
+            while (k < kRadii && kRadius[k] != radius) ++k;
+            float shape = k < kRadii ? m.shapeAt[k] : besselJ (int (m.def.m), m.def.z * radius) / m.peak;
             m.drive = excite[m.def.group] * shape * m.pairGain;
         }
         for (int g = 0; g < 6; ++g) extraDamp[g] = dampT60[g];
+        liteDirty = true;
         noiseBP.bandpass (fs, noiseHz, 1.4);
         noiseEnv = noise * amp;
         noiseDecay = float (std::exp (-1.0 / (0.012 * fs)));
     }
-    void lift() { for (auto& d : extraDamp) d = 0; }   // fingers leave the head
+    void lift() { for (auto& d : extraDamp) d = 0; liteDirty = true; }   // fingers leave the head
 
     inline float tick (Rng& rng)
     {
+        if (soa) fromSoa();
         if ((ctr++ & 15) == 0) update();
         float force = 0;
         if (contact > 0)
@@ -93,8 +105,105 @@ public:
     }
     float level() const { return env; }
 
+    // ---- Tafel low power: n (<= 32) samples at once. The modes run four at a time as vector lanes, the mode
+    // coefficients are only recomputed when the pitch / tension / damping actually moved (not every 16 samples),
+    // and a drum that has died away sleeps until it is struck. Returns false (out zeroed) while asleep.
+    bool renderLite (float* out, int n, Rng& rng)
+    {
+        if (! soa) toSoa();
+        if (contact <= 0 && noiseEnv <= 1e-5f && env < 2e-6f && ! liteDirty)
+        {
+            std::fill (out, out + n, 0.0f);
+            return false;
+        }
+        if (liteDirty) { for (int g = 0; g < ng; ++g) for (int l = 0; l < 4; ++l) { const size_t i = size_t (g * 4 + l); sdr[g][l] = i < modes.size() ? modes[i].drive : 0.0f; } }
+        liteUpdate (n);
+        for (int i = 0; i < n; ++i)
+        {
+            float force = 0;
+            if (contact > 0)
+            {
+                float ph = 1.0f - float (contact) / float (contactLen);
+                force = strikeAmp * (1.0f - std::cos (2.0f * float (kPi) * ph)) * impulseNorm;
+                --contact;
+            }
+            v4 acc = { 0, 0, 0, 0 };
+            for (int g = 0; g < ng; ++g)
+            {
+                const v4 nre = scr[g] * sre[g] - sci[g] * sim[g] + force * sdr[g];
+                const v4 nim = sci[g] * sre[g] + scr[g] * sim[g];
+                sre[g] = nre; sim[g] = nim;
+                acc += nim;
+            }
+            const float y = acc[0] + acc[1] + acc[2] + acc[3];
+            float nz = 0;
+            if (noiseEnv > 1e-5f) { nz = noiseBP.tick (rng.next()) * noiseEnv; noiseEnv *= noiseDecay; }
+            const float o = y * 0.06f + nz;
+            env = env * 0.999f + 0.001f * std::fabs (o);
+            out[i] = o;
+        }
+        ctr += unsigned (n);
+        return true;
+    }
+
 private:
-    struct Mode { ModeDef def; float re, im, cr, ci, drive, unused; float pairGain; };
+    struct Mode { ModeDef def; float re, im, cr, ci, drive, unused; float pairGain; float peak = 1, shapeAt[8] {}; };
+    static constexpr int kRadii = 8;
+    static constexpr float kRadius[kRadii] = { 0.93f, 0.62f, 0.08f, 0.15f, 0.3f, 0.72f, 0.45f, 0.6f };   // Tabla::play's strokes
+    static float radialPeak (float m, float z)
+    {
+        float pk = 1e-3f;
+        for (int i = 1; i <= 24; ++i) pk = std::max (pk, std::fabs (besselJ (int (m), z * i / 24.0f)));
+        return pk;
+    }
+
+    typedef float v4 __attribute__((vector_size (16)));
+    static constexpr int kG = 8;   // up to 32 modes
+    v4 sre[kG] {}, sim[kG] {}, scr[kG] {}, sci[kG] {}, sdr[kG] {};
+    int ng = 0;
+    bool soa = false, liteDirty = true;
+    float lpm = -1, lten = -1, lf0 = -1, lsy = -1, lring = -1;
+    void toSoa()
+    {
+        for (int g = 0; g < kG; ++g)
+            for (int l = 0; l < 4; ++l)
+            {
+                const size_t i = size_t (g * 4 + l);
+                const bool on = g < ng && i < modes.size();
+                sre[g][l] = on ? modes[i].re : 0; sim[g][l] = on ? modes[i].im : 0;
+                scr[g][l] = on ? modes[i].cr : 0; sci[g][l] = on ? modes[i].ci : 0; sdr[g][l] = on ? modes[i].drive : 0;
+            }
+        soa = true; liteDirty = true;
+    }
+    void fromSoa()
+    {
+        for (size_t i = 0; i < modes.size(); ++i) { modes[i].re = sre[i / 4][i % 4]; modes[i].im = sim[i / 4][i % 4]; }
+        soa = false;
+    }
+    void liteUpdate (int n)
+    {
+        pm += (pmTarget - pm) * (n == 32 ? 0.0784f : n == 16 ? 0.04f : 1.0f - std::pow (0.96f, n / 16.0f));   // update() glides 0.04 per 16 samples
+        const float tension = 1.0f + 0.9f * std::min (0.05f, env);
+        if (! liteDirty && f0 == lf0 && syahi == lsy && ring == lring && std::fabs (pm - lpm) < 2e-5f * lpm && std::fabs (tension - lten) < 2e-4f) return;
+        liteDirty = false; lf0 = f0; lsy = syahi; lring = ring; lpm = pm; lten = tension;
+        for (size_t i = 0; i < modes.size(); ++i)
+        {
+            const auto& m = modes[i];
+            const float ratio = m.def.ideal + (m.def.loaded - m.def.ideal) * syahi;
+            const double f = f0 * ratio * pm * tension;
+            float cr = 0, ci = 0;
+            if (f <= fs * 0.45)
+            {
+                double t60 = m.def.t60 * ring;
+                const float ed = extraDamp[m.def.group];
+                if (ed > 0) t60 = 1.0 / (1.0 / t60 + 1.0 / ed);
+                const double r = std::exp (-6.9078 / (t60 * fs));
+                const double w = 2 * kPi * f / fs;
+                cr = float (r * std::cos (w)); ci = float (r * std::sin (w));
+            }
+            scr[i / 4][i % 4] = cr; sci[i / 4][i % 4] = ci;
+        }
+    }
 
     static float besselJ (int m, float x)
     {
@@ -107,15 +216,6 @@ private:
         }
         return float (s / N);
     }
-    static float radialShape (float m, float z, float r)
-    {
-        float v = besselJ (int (m), z * r);
-        // normalise by the peak of the mode's radial profile
-        float pk = 1e-3f;
-        for (int i = 1; i <= 24; ++i) pk = std::max (pk, std::fabs (besselJ (int (m), z * i / 24.0f)));
-        return v / pk;
-    }
-
     void update()
     {
         pm += (pmTarget - pm) * 0.04f;
@@ -213,7 +313,7 @@ public:
             case Dhin: dayan.lift(); D (tinEx, none, 0.7f, 0.12f, 3200, 0.62f); bayan.lift(); B (geEx, none, 3.0f, 0.06f, 900, 0.72f); break;
             default: break;
         }
-        lastBol = bol; bolFlash = 1.0f; ++strokeCount;
+        lastBol = bol; bolFlash = 1.0f; ++strokeCount; quiet = 0;
     }
 
     inline void tick (float& outL, float& outR)
@@ -226,6 +326,26 @@ public:
         float l = 0.62f * b + 0.38f * d + sh * 0.2f, r = 0.62f * d + 0.38f * b + sh * 0.2f;
         outL = dcL.tick (l) * prm.level * 0.15f;
         outR = dcR.tick (r) * prm.level * 0.15f;
+    }
+
+    // Tafel low power: n (<= 32) samples; each drum sleeps on its own once it has died away
+    void renderLite (float* outL, float* outR, int n)
+    {
+        ctlLite += n;
+        if (ctlLite >= 32) { ctlLite -= 32; control(); }
+        if (pendingRe > 0) { pendingRe -= n; if (pendingRe <= 0) { pendingRe = 0; play (Re, pendingVel); } }
+        float d[32], b[32];
+        const bool dOn = dayan.renderLite (d, n, rng), bOn = bayan.renderLite (b, n, rng);
+        if (dOn || bOn) quiet = 0; else quiet += n;
+        if (quiet > 22050) { std::fill (outL, outL + n, 0.0f); std::fill (outR, outR + n, 0.0f); return; }
+        const float lev = prm.level * 0.15f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float sh = shell.tick (d[i] * 0.3f + b[i] * 0.2f);
+            const float l = 0.62f * b[i] + 0.38f * d[i] + sh * 0.2f, r = 0.62f * d[i] + 0.38f * b[i] + sh * 0.2f;
+            outL[i] = dcL.tick (l) * lev;
+            outR[i] = dcR.tick (r) * lev;
+        }
     }
 
     int lastBol = -1;
@@ -256,7 +376,7 @@ private:
     TablaParams prm;
     Rng rng;
     float atPress = 0, gheEnv = 0, pendingVel = 0;
-    int gheDir = 0, pendingRe = 0;
+    int gheDir = 0, pendingRe = 0, ctlLite = 0, quiet = 0;
     unsigned ctl = 0;
 };
 } // namespace tantri
