@@ -1464,8 +1464,11 @@ void Editor::paintOverChildren (juce::Graphics& g)
     auto& st = proc.brain().stats;
     g.setFont (mono (10)); g.setColour (C::text2);
     const int why = proc.instance().learnWhy.load();
-    const juce::String status = juce::String (why != 0 ? Instance::learnWhyText (why) : st.sleeping ? "sleeping" : "learning") + "  /  " + juce::String ((juce::int64) st.vaeSteps.load()) + " steps  /  "
-                              + juce::String ((juce::int64) st.framesLearned.load()) + " frames";
+    // (1.3) compact counts (19.1k, 2.3M), and the frames dropped if it still would not fit beside rec
+    auto compact = [] (uint64_t v) { return v >= 1000000 ? juce::String ((double) v / 1.0e6, 1) + "M" : v >= 10000 ? juce::String ((double) v / 1.0e3, 1) + "k" : juce::String ((juce::int64) v); };
+    const juce::String why1 = why != 0 ? Instance::learnWhyText (why) : st.sleeping ? "sleeping" : "learning";
+    juce::String status = why1 + "  /  " + compact (st.vaeSteps.load()) + " steps  /  " + compact (st.framesLearned.load()) + " frames";
+    if (textWidth (mono (10), status) > 186) status = why1 + "  /  " + compact (st.vaeSteps.load()) + " steps";
     g.drawText (status, h.reduced (14, 0), juce::Justification::centredRight);
     const float statusX = (float) vWidth() - 14 - textWidth (mono (10), status) - 12;
     g.setColour (st.sleeping || why != 0 ? C::muted : juce::Colours::white); g.fillRect (statusX, 12.0f, 5.0f, 5.0f);

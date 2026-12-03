@@ -929,8 +929,7 @@ public:
     std::atomic<int> learnWhy { 0 };
     static const char* learnWhyText (int w)
     {
-        static const char* t[] = { "learning", "not learning: learning off", "not learning: listen off", "not learning: under the gate",
-                                   "not learning: not voiced enough", "not learning: too still", "not learning: transient rule", "not learning: learn gate closed" };
+        static const char* t[] = { "learning", "learning off", "listen off", "under the gate", "not voiced", "too still", "transient rule", "gate closed" };
         return t[std::clamp (w, 0, 7)];
     }
     std::atomic<uint64_t> engineResetCount { 0 };   // (mirrors synth.engineResets for the UI)   // (1.3) health: this instance's own recoveries, its last hop
