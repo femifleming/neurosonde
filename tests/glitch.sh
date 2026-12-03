@@ -9,7 +9,7 @@ adb shell am force-stop com.femi.tafel; adb shell rm -f /sdcard/Tafel/session.js
 adb shell am start -n com.femi.tafel/.TapActivity --es play http://ice1.somafm.com/groovesalad-128-mp3 >/dev/null; sleep 8
 adb logcat -c
 adb shell "am start -n com.femi.tafel/.HomeActivity --es power '$PW' --ez chord true" >/dev/null
-adb shell am start -n com.femi.tafel/.HomeActivity --es setparam 13:run:1 >/dev/null; adb shell am start -n com.femi.tafel/.HomeActivity --es setparam 11:run:1 >/dev/null
+adb shell am start -n com.femi.tafel/.HomeActivity --es setparam 13:run:1 >/dev/null
 adb shell am start -n com.femi.tafel/.SystemActivity >/dev/null
 sleep 30; x0=$(adb logcat -d -s tafelstat:I | grep "cpu=" | tail -1 | grep -oE "xruns=[0-9]+" | cut -d= -f2)
 sleep "$SECS"; l=$(adb logcat -d -s tafelstat:I | grep "cpu=" | tail -1)

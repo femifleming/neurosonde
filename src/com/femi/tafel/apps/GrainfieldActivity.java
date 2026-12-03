@@ -275,7 +275,7 @@ public class GrainfieldActivity extends BaseActivity {
             "listen — off holds the buffer still so you can play it like an instrument",
             "freeze — tap a layer square to freeze what's playing; drag it up/down for pitch, sideways for pan",
             "long-press a layer — it follows the live sound instead (a spectral blur)",
-            "keys — play clouds from the keyboard (or from seaflake grid) at the position fader",
+            "keys — play clouds from the keyboard at the position fader",
             "clock — on the grains page: grains land on the beat (1/4 .. 1/32) instead of at random",
             "double-tap a fader — back to its default · second finger — fine",
         };

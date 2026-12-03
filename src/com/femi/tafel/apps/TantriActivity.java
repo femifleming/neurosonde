@@ -491,7 +491,7 @@ public class TantriActivity extends BaseActivity {
             String[] lines = {
                 "every pitch is sa × a just ratio: the 22 shrutis, not 12-tet.",
                 "the sitar's frets, its 13 taraf strings and the tanpura all follow the raga.",
-                "keys / seaflake notes: middle c = sa, quantised to the raga.",
+                "keys: middle c = sa, quantised to the raga.",
             };
             for (String s : lines) { c.drawText(s, 0, y, t); y += Theme.px(22); }
         }

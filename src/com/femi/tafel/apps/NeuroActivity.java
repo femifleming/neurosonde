@@ -286,7 +286,7 @@ public class NeuroActivity extends BaseActivity {
 
     // ---------------------------------------------------------------------------------------------- gain
     void buildGain(Grid g) {
-        g.add(new Ikeda.Win(this, 0x73, "output · limiter", null), 14, 1, 10, 15);
+        g.add(new Ikeda.Win(this, 0x73, "output · limiter (master)", null), 14, 1, 10, 15);
         g.add(S("gain"), 14, 2, 10, 1);
         g.add(T("autogain", "auto gain"), 14, 3, 5, 1);
         g.add(T("match", "match engine levels"), 19, 3, 5, 1);
@@ -294,8 +294,9 @@ public class NeuroActivity extends BaseActivity {
         g.add(S("width"), 14, 5, 10, 1);
         g.add(S("reverb"), 14, 6, 10, 1);
         g.add(S("size"), 14, 7, 10, 1);
-        g.add(S("ceiling"), 14, 8, 10, 1);
-        g.add(new Ikeda.Tabs(this, P("soft"), new String[] { "clean", "soft" }, null), 14, 9, 10, 1);
+        // the limiter moved to the master out (2026-12-03): these two set the master's, for every app
+        g.add(new Ikeda.Slider(this, Param.of(Native.MASTER, "ceiling")), 14, 8, 10, 1);
+        g.add(new Ikeda.Tabs(this, Param.of(Native.MASTER, "soft"), new String[] { "clean", "soft" }, null), 14, 9, 10, 1);
         g.add(new Meters(this), 14, 10, 10, 5);
     }
 
@@ -307,15 +308,16 @@ public class NeuroActivity extends BaseActivity {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
             String[] names = { "layer 1", "layer 2", "output", "limiter" };
-            float[] db = { st[10], st[11], st[8] > 0 ? (float) (20 * Math.log10(st[8])) : -60, -st[9] };
+            float lim = ms[Native.MS_LIMIT_GR];
+            float[] db = { st[10], st[11], st[8] > 0 ? (float) (20 * Math.log10(st[8])) : -60, -lim };
             String[] txt = { String.format(Locale.US, "%+.1f", st[10]), P("layerb").on() ? String.format(Locale.US, "%+.1f", st[11]) : "off",
-                String.format(Locale.US, "%.1f", db[2]), String.format(Locale.US, "%.1f", st[9]) };
+                String.format(Locale.US, "%.1f", db[2]), String.format(Locale.US, "%.1f", lim) };
             float cw = w / 4f, top = Theme.px(6), bot = h - Theme.px(30);
             for (int i = 0; i < 4; i++) {
                 float l = i * cw + cw * 0.3f, r = i * cw + cw * 0.7f;
                 pFill.setColor(Ikeda.RAISED);
                 c.drawRect(l, top, r, bot, pFill);
-                float n = i < 2 ? Math.max(0, Math.min(1, (db[i] + 24) / 42f)) : (i == 2 ? Math.max(0, Math.min(1, (db[2] + 60) / 60f)) : Math.max(0, Math.min(1, st[9] / 12f)));
+                float n = i < 2 ? Math.max(0, Math.min(1, (db[i] + 24) / 42f)) : (i == 2 ? Math.max(0, Math.min(1, (db[2] + 60) / 60f)) : Math.max(0, Math.min(1, lim / 12f)));
                 if (i == 1 && !P("layerb").on()) n = 0;
                 float y = bot - n * (bot - top);
                 for (float s = bot; s > y; s -= Theme.px(4)) {
@@ -380,7 +382,7 @@ public class NeuroActivity extends BaseActivity {
             "move — let go and it wanders, dreams along learned paths, follows the input or flies a route",
             "synthesis — seven engines, two layers and a morph, each matched to the learned loudness",
             "scenes — hold a snapshot to keep the sound, tap to recall; morph a ↔ b; a timeline of them",
-            "gain — output, dry / wet, width, nebula, ceiling and the limiter",
+            "gain — output, dry / wet, width, nebula; ceiling and clean / soft set the master limiter (every app passes it)",
             "radio — a kiwisdr receiver: drag the waterfall to tune, tap to jump, drag the passband edges, pinch to zoom; listen to it, feed it to the network or hear it dry",
             "radio · rx — receivers sorted by distance, users, free slots or snr; hold for a favourite; websdr.org opens in the browser",
             "radio · match — put the shortwave engine (sw) on a layer: its voices tune themselves so the radio sounds like the network",

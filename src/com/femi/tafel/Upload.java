@@ -16,8 +16,7 @@ import org.json.JSONObject;
 /**
  * Drop your own files onto the tablet from any computer on the same WiFi: open http://<tablet>:8080 and drag
  * files onto the page. They land in /sdcard/Tafel/<folder> and every app's sound picker sees them at once.
- * Folders: sounds (any audio: wav mp3 m4a ogg flac...), irs (impulse responses for convosolution),
- * grids (seaflake .orca files), spreekbuis. The page also lists, plays (into the Tap) and deletes files.
+ * Folders: sounds (any audio: wav mp3 m4a ogg flac...), recordings, spreekbuis. The page also lists, plays (into the Tap) and deletes files.
  * Plain HTTP on the local network only; uploads are streamed straight to the card (no size limit but free space).
  */
 public final class Upload {
@@ -25,8 +24,6 @@ public final class Upload {
     static boolean started;
 
     static File folder(String name) {
-        if ("irs".equals(name)) return TafelApp.irs;
-        if ("grids".equals(name)) return new File(TafelApp.root, "Grids");
         if ("spreekbuis".equals(name)) return new File(TafelApp.root, "Spreekbuis");
         if ("recordings".equals(name)) return TafelApp.recordings;
         return TafelApp.sounds;

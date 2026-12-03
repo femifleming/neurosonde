@@ -4,8 +4,8 @@ package com.femi.tafel;
 public final class Native {
     static { System.loadLibrary("tafel"); }
 
-    public static final int TAP = 0, PARTIALS = 1, GRAINFIELD = 2, TANTRI = 3, ONEIRO = 4, SONDU = 5 /* soundgrain */, SOUNDGRAIN = 5, CONVO = 6,
-            OPENPROC = 7, CASSETTER = 8, NEURO = 9, OBLIQ = 10, SEAFLAKE = 11, GAME = 12 /* balloon shop */, BALLOON = 12, KIT = 13, SPREEK = 14, MASTER = 15;
+    public static final int TAP = 0, PARTIALS = 1, GRAINFIELD = 2, TANTRI = 3, ONEIRO = 4, SONDU = 5 /* soundgrain */, SOUNDGRAIN = 5,
+            OPENPROC = 7, CASSETTER = 8, NEURO = 9, OBLIQ = 10, KIT = 13, SPREEK = 14, MASTER = 15;
 
     // event types (tf::EvType)
     public static final int EV_TOUCH = 1, EV_NOTE_ON = 2, EV_NOTE_MOVE = 3, EV_NOTE_OFF = 4, EV_CMD = 5, EV_ALL_OFF = 6;
@@ -13,14 +13,13 @@ public final class Native {
     public static final int T_DOWN = 0, T_MOVE = 1, T_UP = 2, T_CANCEL = 3;
 
     // master params (tf::MasterParam)
-    public static final int MP_VOLUME = 0, MP_QUELL_ON = 1, MP_QUELL_DEPTH = 2, MP_QUELL_DETAIL = 3, MP_QUELL_ATTACK = 4,
-            MP_QUELL_RELEASE = 5, MP_QUELL_MIX = 6, MP_QUELL_MAXCUT = 7, MP_GLUE_ON = 8, MP_GLUE = 9, MP_TILT = 10,
+    public static final int MP_VOLUME = 0, MP_SOFT = 1 /* 2..7: Quell's, removed */, MP_GLUE_ON = 8, MP_GLUE = 9, MP_TILT = 10,
             MP_LIMIT_ON = 11, MP_CEILING = 12, MP_BPM = 13, MP_SWING = 14, MP_TAP_GAIN = 15, MP_TAP_MONITOR = 16, MP_TAP_AUTO = 17, MP_THREADS = 18, MP_GUARD = 19, MP_QCAP = 20;
     // master state (tf::MasterState)
-    public static final int MS_CPU = 0, MS_PEAK_L = 1, MS_PEAK_R = 2, MS_QUELL_RED = 3, MS_GLUE_GR = 4, MS_LIMIT_GR = 5,
+    public static final int MS_CPU = 0, MS_PEAK_L = 1, MS_PEAK_R = 2, MS_GLUE_GR = 4, MS_LIMIT_GR = 5,
             MS_TAP_FILL = 6, MS_TAP_PEAK = 7, MS_UNDERRUNS = 8, MS_REC_SECONDS = 9, MS_BEAT = 10, MS_TAP_RATE = 11,
             MS_FOLLOW = 12, MS_CLIPS = 13, MS_QUALITY = 15, MS_GUARD_SEQ = 16, MS_GUARD_WHAT = 17, MS_THREADS = 18, MS_CPU_PEAK = 19, MS_XRUNS = 20,
-            MS_QUELL_BANDS = 32, MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_MOD_PEAKMS = 96, MS_COUNT = 112,
+            MS_MOD_PEAK = 64, MS_MOD_CPU = 80, MS_MOD_PEAKMS = 96, MS_COUNT = 112,
             MS_WAIT_PEAK = 21, MS_CB_PEAK = 22, MS_PRIO = 23;
 
     public static native boolean start(int frames);

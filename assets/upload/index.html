@@ -43,11 +43,11 @@ h2 span{font:12px Plex,monospace;color:var(--dim)}
 <div id="list"></div>
 <div class="btn" style="display:inline-block;margin-top:14px" onclick="post('/stop').then(load)">stop the tap</div>
 <p class="hint">play = plays it into the tap (every effect app hears it) · files go to /sdcard/Tafel/&lt;folder&gt;<br>
-irs = impulse responses for convosolution · grids = seaflake .orca files · spreekbuis = word recordings<br>
+spreekbuis = word recordings<br>
 over usb instead: ~/tafel/link/tafel-push file1.wav file2.mp3 …</p>
 </main>
 <script>
-const DIRS=[["sounds","sounds"],["irs","irs · convosolution"],["grids","grids · seaflake"],["recordings","recordings"],["spreekbuis","spreekbuis"]];
+const DIRS=[["sounds","sounds"],["recordings","recordings"],["spreekbuis","spreekbuis"]];
 let dir="sounds";
 const $=s=>document.querySelector(s);
 function tabs(){$("#tabs").innerHTML=DIRS.map(([d,l])=>`<button class="${d==dir?"on":""}" onclick="dir='${d}';tabs();load()">${l}</button>`).join("")}

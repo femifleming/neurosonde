@@ -133,7 +133,7 @@ public class SystemActivity extends BaseActivity {
                 c.drawText(pct(v), r + Theme.px(8), y + Theme.px(4), val);
                 y += Theme.px(30);
             }
-            c.drawText(any ? "+ master (quell · glue · limiter) ≈ " + pct(ms[Native.MS_CPU] > 0 ? 0.12f : 0) : "no app is running", 0, y, lab);
+            c.drawText(any ? "+ master (glue · limiter) ≈ " + pct(ms[Native.MS_CPU] > 0 ? 0.12f : 0) : "no app is running", 0, y, lab);
         }
     }
 }

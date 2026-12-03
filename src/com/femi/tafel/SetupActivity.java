@@ -75,7 +75,7 @@ public class SetupActivity extends BaseActivity {
                 "",
                 "Tablet address for WiFi: " + Tap.ip() + "  port " + Tap.LINK_PORT,
                 "YOUR OWN SOUNDS: open " + Upload.address() + " on the Mac (same WiFi) and drag files in, or: ~/tafel/link/tafel-push file.wav",
-                "Files: put sounds in /sdcard/Tafel/Sounds, impulse responses in /sdcard/Tafel/IRs.",
+                "Files: put sounds in /sdcard/Tafel/Sounds.",
                 "Recordings land in /sdcard/Tafel/Recordings (adb pull /sdcard/Tafel/Recordings).",
             };
             for (String s : lines) { c.drawText(s, x, y, s.startsWith("     ") || s.startsWith("Tablet") ? m : t); y += lh; }

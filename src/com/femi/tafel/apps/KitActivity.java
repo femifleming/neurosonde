@@ -180,7 +180,6 @@ public class KitActivity extends BaseActivity {
             "groove — swing, micro range, master, factory grooves, dice / clear / rotate a lane",
             "fx — dub delay + room, a send per voice",
             "a1..a8 — patterns; copy / paste / clear (hold); run follows the tafel tempo",
-            "seaflake grid — notes 36..43 (c2..g2) play bd1..cl8",
         };
     }
 

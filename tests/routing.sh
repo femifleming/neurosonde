@@ -34,16 +34,15 @@ run() { # name, power, route, note, extra-am-args, checks...
   done
   if [ $ok = 1 ]; then pass=$((pass+1)); echo "PASS  $name   (master $master, cpu $cpu)"; else fail=$((fail+1)); echo "FAIL  $name  $why"; echo "      $(echo "$mods" | tail -1)"; fi
 }
-NOTAP="0:1:0;0:2:0;0:5:0;0:6:0;0:7:0;0:8:0;0:9:0;0:12:0;0:14:0"
+NOTAP="0:1:0;0:2:0;0:4:0;0:5:0;0:7:0;0:8:0;0:9:0;0:14:0"
 run "partials -> grainfield (insert)"           "1,2"     "$NOTAP;1:2:1;1:15:0"                      "1:60,1:64" "" 1\>0 2\>0 master\>0
 run "grainfield -> neurosonde (the user's one)" "1,2,9"   "$NOTAP;1:2:1;1:15:0;2:9:1;2:15:0"         "1:57,1:64" "" 2\>0 9\>0 master\>0
-run "obliqsound -> convosolution (send)"        "10,6"    "$NOTAP;10:6:1"                            "10:60"     "" 10\>0 6\>0 master\>0
-run "oneirophone -> balloon shop"               "4,12"    "$NOTAP;4:12:1"                            "4:69"      "" 4\>0 12\>0 master\>0
-run "tantri -> convosolution"                   "3,6"     "$NOTAP;3:6:1;3:15:0"                      "3:62,3:69" "" 3\>0 6\>0 master\>0
-run "chain partials>grainfield>convo>neurosonde" "1,2,6,9" "$NOTAP;1:2:1;1:15:0;2:6:1;2:15:0;6:9:1;6:15:0" "1:60,1:67" "" 2\>0 6\>0 9\>0 master\>0
-run "feedback loop convo<->grainfield (stable)" "1,2,6"   "$NOTAP;1:6:1;6:2:1;2:6:0.9"               "1:60"      "" 6\>0 2\>0 master\>0 master\<=1
+run "obliqsound -> openprocess (send)"         "10,7"    "$NOTAP;10:7:1"                            "10:60"     "" 10\>0 7\>0 master\>0
+run "oneirophone -> neurosonde"               "4,9"     "$NOTAP;4:9:1;4:15:0"                      "4:69"      "" 4\>0 9\>0 master\>0
+run "chain partials>grainfield>openproc>neuro" "1,2,7,9" "$NOTAP;1:2:1;1:15:0;2:7:1;2:15:0;7:9:1;7:15:0" "1:60,1:67" "" 2\>0 7\>0 9\>0 master\>0
+run "feedback loop openproc<->grainfield"     "1,2,7"   "$NOTAP;1:7:1;7:2:1;2:7:0.9"               "1:60"      "" 7\>0 2\>0 master\>0 master\<=1
 run "spreekbuis -> grainfield"                  "14,2"    "$NOTAP;14:2:1"                            "14:60"     "" 14\>0 2\>0 master\>0
 run "tap radio -> grainfield + neurosonde"      "2,9"     "0:2:1;0:9:1"                              ""          "-n com.femi.tafel/.TapActivity --es play http://ice1.somafm.com/groovesalad-128-mp3" 2\>0 9\>0 master\>0
-run "insert really removes the dry"             "1,6"     "$NOTAP;1:6:0;1:15:0"                      "1:60"      "" 6=0
+run "insert really removes the dry"             "1,7"     "$NOTAP;1:7:0;1:15:0"                      "1:60"      "" 7=0
 adb shell am start -n $H --ez alloff true >/dev/null
 echo "routing: $pass passed, $fail failed"

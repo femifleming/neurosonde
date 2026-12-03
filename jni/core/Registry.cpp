@@ -12,13 +12,10 @@ WEAK_MAKER(makeOneiro)
 WEAK_MAKER(makeSoundgrain)
 WEAK_MAKER(makeKit)
 WEAK_MAKER(makeSpreek)
-WEAK_MAKER(makeConvo)
 WEAK_MAKER(makeOpenproc)
 WEAK_MAKER(makeCassetter)
 WEAK_MAKER(makeNeuro)
 WEAK_MAKER(makeObliq)
-WEAK_MAKER(makeSeaflake)
-WEAK_MAKER(makeGame)
 
 Module* createModule(int id)
 {
@@ -31,13 +28,10 @@ Module* createModule(int id)
         case M_SONDU: return makeSoundgrain(); // SoundGrain, stereo (the 3-D Sondugrande is not on the tablet)
         case M_KIT: return makeKit(); // faltung kt1 drum machine
         case M_SPREEK: return makeSpreek(); // spreekbuis
-        case M_CONVO: return makeConvo();
         case M_OPENPROC: return makeOpenproc();
         case M_CASSETTER: return makeCassetter();
         case M_NEURO: return makeNeuro();
         case M_OBLIQ: return makeObliq();
-        case M_SEAFLAKE: return makeSeaflake();
-        case M_GAME: return makeGame(); // slot 12 = Balloon Shop (stereo port of the user's plug-in)
         default: return nullptr;
     }
 }

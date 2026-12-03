@@ -13,7 +13,7 @@ import android.content.Context;
 
 /**
  * Home (the tablet's launcher when Tafel is set as Home): a tile per app. Running apps glow and show
- * their level; long-press a running tile to stop it. Right column: master volume, Quell, Tap, all-stop.
+ * their level; long-press a running tile to stop it. Right column: master volume, the limiter, Tap, all-stop.
  */
 public class HomeActivity extends BaseActivity {
     static final Object[][] APPS = {
@@ -23,13 +23,10 @@ public class HomeActivity extends BaseActivity {
         { Native.TANTRI, "Tantri", "sitar · tabla · tanpura", "com.femi.tafel.apps.TantriActivity" },
         { Native.ONEIRO, "Oneirophone", "the ear plays the third tone", "com.femi.tafel.apps.OneiroActivity" },
         { Native.SONDU, "SoundGrain", "draw paths over a sound", "com.femi.tafel.apps.SoundgrainActivity" },
-        { Native.CONVO, "ConvoSolution", "put the Tap in a room", "com.femi.tafel.apps.ConvoActivity" },
         { Native.OPENPROC, "openprocess", "loops you throw around", "com.femi.tafel.apps.OpenprocActivity" },
         { Native.CASSETTER, "Cassetter", "16 tapes, grains, reels", "com.femi.tafel.apps.CassetterActivity" },
         { Native.NEURO, "Neurosonde", "a map of timbres to roam", "com.femi.tafel.apps.NeuroActivity" },
         { Native.OBLIQ, "ObliqSound", "synth with a pin matrix", "com.femi.tafel.apps.ObliqActivity" },
-        { Native.SEAFLAKE, "Seaflake Grid", "live-coded sequencer grid", "com.femi.tafel.apps.SeaflakeActivity" },
-        { Native.GAME, "Balloon Shop", "the multi-effect you play as balloons", "com.femi.tafel.apps.BalloonActivity" },
         { Native.KIT, "faltung kt1", "microhouse drum machine", "com.femi.tafel.apps.KitActivity" },
         { Native.SPREEK, "Spreekbuis", "a voice you play", "com.femi.tafel.apps.SpreekActivity" },
     };
@@ -67,7 +64,7 @@ public class HomeActivity extends BaseActivity {
         Fader vol = new Fader(this, Param.of(Native.MASTER, "volume"));
         vol.labelOverride = "master";
         g.add(vol, 17, 6, 7, 1);
-        g.add(new QuellTile(this), 17, 7, 7, 4);
+        g.add(new LimiterTile(this), 17, 7, 7, 4);
         g.add(Btn.action(this, "recordings", new Runnable() { public void run() { openRecordings(); } }), 17, 11, 7, 1);
         Btn stop = Btn.action(this, "stop all", new Runnable() { public void run() {
             for (Object[] a : APPS) { int id = (Integer) a[0]; if (Native.exists(id)) Native.power(id, false); }
@@ -75,7 +72,7 @@ public class HomeActivity extends BaseActivity {
         } });
         g.add(stop, 17, 12, 7, 1);
         g.add(Btn.action(this, "setup", new Runnable() { public void run() { startActivity(new Intent(HomeActivity.this, SetupActivity.class)); } }), 17, 13, 7, 1);
-        Btn master = Btn.action(this, "master · quell", new Runnable() { public void run() { startActivity(new Intent(HomeActivity.this, MasterActivity.class)); } });
+        Btn master = Btn.action(this, "master · limiter", new Runnable() { public void run() { startActivity(new Intent(HomeActivity.this, MasterActivity.class)); } });
         master.primary = true;
         g.add(master, 17, 14, 7, 2);
     }
@@ -87,7 +84,7 @@ public class HomeActivity extends BaseActivity {
             "tap a strip — open the app (it starts playing and keeps playing when you leave)",
             "long-press a lit strip — stop that app",
             "tap chip — choose what feeds the apps: mac link, browser, radio, files",
-            "master · quell — tames harsh resonances, glues and limits everything you hear",
+            "master · limiter — glues and limits everything you hear (neurosonde's limiter, at the ceiling)",
             "● rec — record the master output to Tafel/Recordings",
             "bpm — tap it in time to set the tempo, drag sideways to fine-tune",
             "stop all — power off every app and the tap",
@@ -198,24 +195,29 @@ public class HomeActivity extends BaseActivity {
         }
     }
 
-    class QuellTile extends TView {
+    /** where Quell was: the master limiter (neurosonde's), its ceiling and a gain-reduction trace */
+    class LimiterTile extends TView {
         final android.graphics.Paint tn = Theme.mono(f.ink, 14, true);
-        QuellTile(Context c) { super(c); }
-        @Override public boolean tick() { return true; }
+        final float[] hist = new float[48];
+        int hp;
+        LimiterTile(Context c) { super(c); }
+        @Override public boolean tick() { hist[hp++ % hist.length] = HomeActivity.this.bar.ms[Native.MS_LIMIT_GR]; return true; }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
             float[] ms = HomeActivity.this.bar.ms;
             pFill.setColor(f.rule25);
             c.drawRect(0, 0, w, 1, pFill);
-            boolean q = Native.getParam(Native.MASTER, Native.MP_QUELL_ON) > 0.5f;
-            c.drawText("ms0 · quell " + (q ? "on" : "off"), 0, Theme.px(24), tn);
-            c.drawText(String.format("taming %.1f db · glue %.1f · limit %.1f", ms[Native.MS_QUELL_RED], ms[Native.MS_GLUE_GR], ms[Native.MS_LIMIT_GR]), 0, Theme.px(44), pLabel);
-            float bw = w / 16f, base = h - Theme.px(4), top = Theme.px(56);
-            for (int i = 0; i < 16; i++) {
-                float r = Math.min(1, ms[Native.MS_QUELL_BANDS + i] / 12f);
+            boolean on = Native.getParam(Native.MASTER, Native.MP_LIMIT_ON) > 0.5f, soft = Native.getParam(Native.MASTER, Native.MP_SOFT) > 0.5f;
+            c.drawText("ms0 · limiter " + (on ? (soft ? "soft" : "clean") : "off"), 0, Theme.px(24), tn);
+            c.drawText(String.format(java.util.Locale.US, "ceiling %.1f db · limit %.1f · glue %.1f", Native.getParam(Native.MASTER, Native.MP_CEILING), ms[Native.MS_LIMIT_GR], ms[Native.MS_GLUE_GR]), 0, Theme.px(44), pLabel);
+            int n = hist.length;
+            float bw = w / n, base = Theme.px(56), bot = h - Theme.px(4);
+            for (int i = 0; i < n; i++) {
+                float v = hist[(hp + i) % n];
+                float r = Math.min(1, v / 12f);
                 pFill.setColor(f.rule25);
-                c.drawRect(i * bw + 2, base - 1, (i + 1) * bw - 2, base, pFill);
-                if (r > 0.01f) skewFill(c, i * bw + 2, base - (base - top) * r, (i + 1) * bw - 2, base, 0.1f, f.ink);
+                c.drawRect(i * bw + 1, base, (i + 1) * bw - 1, base + 1, pFill);
+                if (r > 0.005f) { pFill.setColor(f.ink); c.drawRect(i * bw + 1, base, (i + 1) * bw - 1, base + (bot - base) * r, pFill); }
             }
         }
         @Override public boolean onTouchEvent(MotionEvent e) {

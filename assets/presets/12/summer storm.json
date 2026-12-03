@@ -1,9 +1,0 @@
-{
- "name": "summer storm",
- "params": {
-  "rain": 1,
-  "clouds": 1,
-  "grmix": 0.5,
-  "rvmix": 0.4
- }
-}

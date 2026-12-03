@@ -232,7 +232,7 @@ public class TapActivity extends BaseActivity {
         }
 
         boolean takesInput(int id) {
-            return id == Native.GRAINFIELD || id == Native.CONVO || id == Native.NEURO || id == Native.OPENPROC || id == Native.CASSETTER || id == Native.PARTIALS || id == Native.GAME;
+            return id == Native.GRAINFIELD || id == Native.NEURO || id == Native.OPENPROC || id == Native.CASSETTER || id == Native.PARTIALS;
         }
 
         float left() { return Theme.px(130); }

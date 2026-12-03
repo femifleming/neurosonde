@@ -881,7 +881,6 @@ public class CassetterActivity extends BaseActivity {
             "lfo — wave, rate and depth (+ sweeps up from the knob, - down)",
             "mixer — drag across a row to set that knob for all 16 tapes in one sweep",
             "shake — nudges the selected tape's sound knobs at random",
-            "seaflake grid — notes c1..d#2 (36..51) play tapes 0..f; other notes wrap round",
             "sets — save all 16 tapes (sounds + knobs) and load them back",
         };
     }

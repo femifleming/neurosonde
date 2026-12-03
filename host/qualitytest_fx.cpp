@@ -32,7 +32,7 @@ int main()
     Engine& e = Engine::get();
     e.start(512);
     int fails = 0;
-    for (int id : { (int)M_CONVO, (int)M_OPENPROC })
+    for (int id : { (int)M_OPENPROC })
     {
         Module* m = e.module(id);
         if (!m) { printf("[%d] missing\n", id); return 1; }
@@ -44,7 +44,7 @@ int main()
                 m->prm[o].store((float)((k * 7) % 64)); m->prm[o + 1].store((k % 5) / 4.0f); m->prm[o + 2].store(0.4f + (k % 3) * 0.2f);
                 m->prm[o + 5].store(k < 3 ? 5.0f : -1.0f);
             }
-        if (id == M_CONVO) { m->prm[6].store(2); m->prm[2].store(0.5f); } // 6 s rooms, both rooms heard
+
         double pk = 0;
         runSecs(e, 10, pk); // let loops / responses get made
         for (float q : { 1.0f, 0.8f, 0.6f, 0.5f, 1.0f })
@@ -56,7 +56,7 @@ int main()
             const bool ok = us >= 0 && peak > 1e-3;
             if (!ok) ++fails;
             printf("[%2d] %-12s quality %.2f  %6.0f us/blk  peak %.3f  state cap/budget %.0f  %s\n", id, m->name(), q, us, peak,
-                   id == M_CONVO ? m->st[15].load() : m->st[53].load(), ok ? "ok" : "FAIL");
+                   m->st[53].load(), ok ? "ok" : "FAIL");
         }
         gQ = 1.0f;
     }

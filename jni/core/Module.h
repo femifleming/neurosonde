@@ -30,8 +30,10 @@ constexpr float kSR = 44100.0f;
 // module ids (also routing node ids; 0 = Tap, kMaster = master bus)
 enum ModId
 {
-    M_TAP = 0, M_PARTIALS = 1, M_GRAINFIELD = 2, M_TANTRI = 3, M_ONEIRO = 4, M_SONDU = 5 /* soundgrain (stereo) */, M_CONVO = 6,
-    M_OPENPROC = 7, M_CASSETTER = 8, M_NEURO = 9, M_OBLIQ = 10, M_SEAFLAKE = 11, M_GAME = 12 /* balloon shop */, M_KIT = 13 /* faltung kt1 */, M_SPREEK = 14 /* spreekbuis */,
+    // 6 (convosolution), 11 (seaflake grid) and 12 (balloon shop) were removed 2026-12-03: free ids, never reused
+    // for something else so old sessions can't route into a stranger
+    M_TAP = 0, M_PARTIALS = 1, M_GRAINFIELD = 2, M_TANTRI = 3, M_ONEIRO = 4, M_SONDU = 5 /* soundgrain (stereo) */,
+    M_OPENPROC = 7, M_CASSETTER = 8, M_NEURO = 9, M_OBLIQ = 10, M_KIT = 13 /* faltung kt1 */, M_SPREEK = 14 /* spreekbuis */,
     M_COUNT = 15, M_MASTER = 15
 };
 

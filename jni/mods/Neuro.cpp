@@ -644,7 +644,7 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "autogain", 0, 1, 0, BOOL, "", "auto gain" },
     { "match", 0, 1, 1, BOOL, "", "match engine levels" },
     { "mix", 0, 1, 1, LIN, "", "dry / wet" },
-    { "ceiling", -12, 0, -1, LIN, "dB", "ceiling" },
+    { "ceiling", -12, 0, -1, LIN, "dB", "ceiling (moved to the master)" },
     { "soft", 0, 1, 0, BOOL, "", "soft clip" },
     { "gate", -80, -20, -52, LIN, "dB", "learn gate" },
     { "nconv", 0, 1, 0.25f, LIN, "", "neural reverb" },
@@ -739,7 +739,6 @@ public:
         nconv.init();
         wordsLoad();
         verb.init();
-        lim.ceiling = -1;
         analysisInit();
         brain = std::thread([this] { threadBackground(); brainLoop(); });
     }
@@ -1476,7 +1475,6 @@ public:
         setState(12, c.voicing);
         setState(13, c.centroid);
         setState(8, outLevel);
-        setState(9, lim.grDb);
         setState(10, gainToDb(layerGain[0]));
         setState(11, gainToDb(layerGain[1]));
         { const int we = p(P_WORDS) > 0.4f ? wEngine.load() : -1; setState(18, we >= 0 ? (float)we : p(P_ENGA)); }
@@ -1633,7 +1631,6 @@ public:
         else autoG += (1.0f - autoG) * 0.002f;
         g *= autoG;
         const float mix = p(P_MIX);
-        const bool soft = p(P_SOFT) > 0.5f;
         float pk = 0;
         double ev = 0;
         for (int i = 0; i < n; ++i)
@@ -1646,7 +1643,6 @@ public:
             wakeG += ((woke ? 1.0f : 0.0f) - wakeG) * 0.0004f;
             l = (l + vl) * g * wakeG; r = (r + vr) * g * wakeG;
             pk = std::max(pk, std::max(std::fabs(l), std::fabs(r)));
-            if (soft) { l = tanhFast(l); r = tanhFast(r); }
             outL[i] = inL[i] * (1 - mix) + l * mix;
             outR[i] = inR[i] * (1 - mix) + r * mix;
         }
@@ -1660,8 +1656,9 @@ public:
         }
         if (dryG > 0.0005f)
             for (int i = 0; i < n; ++i) { outL[i] += rdL[i] * dryG; outR[i] += rdR[i] * dryG; }
-        lim.ceiling = p(P_CEILING);
-        lim.process(outL, outR, n);
+        // (2026-12-03) Neurosonde's limiter now sits on the master out, for every app: nothing to limit here. A
+        // non-finite sample is silenced so it can't reach the apps this one feeds (the desktop's 1.3 fix)
+        for (int i = 0; i < n; ++i) { if (!std::isfinite(outL[i])) outL[i] = 0; if (!std::isfinite(outR[i])) outR[i] = 0; }
     }
 
     // UI thread: 0 U-matrix, 1 hits (0..1), 2 brightness per node (0..1), 3 pitch per node (log2 Hz), 4 route
@@ -1733,7 +1730,6 @@ private:
     int ncTail = 0;
     float targetLoud = 0.1f, layerRms[2] = {}, layerGain[2] = { 1, 1 }, gaNow = 1, gbNow = 0, outLevel = 0, inRms = 0, autoG = 1;
     MiniVerb verb;
-    Limiter lim;
     Rng rng { 0x9e37 };
 };
 

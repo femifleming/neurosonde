@@ -1,149 +1,13 @@
-// Master output chain: Quell (resonance suppressor, after ~/poppsphere-bundle/quell, soft mode)
-// -> glue compressor -> tone tilt -> look-ahead limiter. Runs on the audio thread at the end of every block.
-//
-// Quell on the tablet: STFT N=1024, hop 256, sqrt-Hann analysis + synthesis. Per bin: power (L/R linked),
-// log-width spectral envelope (two box passes), excess above it through Quell's soft knee, smoothed across
-// frequency (Detail) and time (attack/release per bin, faster up high), scaled by depth, clamped to max cut,
-// applied as a zero-phase gain (smooth so time aliasing stays far below audibility).
+// Master output chain: tone tilt -> glue compressor -> volume -> Neurosonde's limiter (clean or soft, at the
+// ceiling). Runs on the audio thread at the end of every block.
+// (2026-12-03: Quell was taken off the master at the user's request; Neurosonde's own output limiter moved here,
+// in its place. Neurosonde itself no longer limits: everything it plays passes this one.)
 #pragma once
 #include "Dsp.h"
 #include <atomic>
 
 namespace tf
 {
-struct QuellLite
-{
-    static constexpr int N = 1024, H = 512, B = N / 2 + 1; // 50% overlap: half the work of 4x, sqrt-Hann still sums flat
-    RealFFT fft;
-    float win[N];
-    float inRing[2][N] = {}, outAcc[2][N * 2] = {};
-    int ringPos = 0, since = 0, accPos = 0;
-    float spec[2][N + 2], frame[N], L[B], P[2][B], env[B], tmp[B], tmp2[B], red[B], gain[B];
-    int envHalf[B], smHalf[B];
-    float tA[B], tR[B], cA[B], cR[B]; // per-bin attack / release times and their per-hop coefficients
-    double prefix[B + 1];
-    float depth = 5, detail = 5, attack = 5, release = 5, mix = 1, maxCut = 18;
-    float lastD = -1, lastA = -1, lastR = -1;
-    float meter = 0; // max reduction dB (this frame)
-    float meterBand[16] = {}; // reduction per 16 log bands for the UI
-
-    void init()
-    {
-        fft.init(N);
-        for (int i = 0; i < N; ++i) win[i] = std::sqrt(0.5f - 0.5f * std::cos(kTwoPi * ((float)i + 0.5f) / (float)N));
-        for (int k = 0; k < B; ++k) red[k] = 0;
-        tables();
-    }
-
-    void tables()
-    {
-        lastD = detail; lastA = attack; lastR = release;
-        const float d = clampf(detail / 10.0f, 0, 1);
-        for (int k = 0; k < B; ++k)
-        {
-            const float f = std::max(43.0f, (float)k * 44100.0f / N);
-            const float envOct = std::pow(2.0f, lerp(std::log2(1.2f), std::log2(0.3f), d));
-            const float smOct = std::pow(2.0f, lerp(std::log2(0.5f), std::log2(1.0f / 30.0f), d));
-            auto halfBins = [&](float oct) { return (float)k * (std::pow(2.0f, oct * 0.5f) - 1.0f); };
-            envHalf[k] = clampi((int)std::round(halfBins(envOct) + 2.0f), 1, B - 1);
-            smHalf[k] = clampi((int)std::round(halfBins(smOct)), 0, B - 1);
-            const float ff = clampf(f, 30.0f, 20000.0f);
-            tA[k] = 0.0006f * std::pow(2.0f, attack * 0.75f) * std::pow(1000.0f / ff, 0.35f);
-            tR[k] = 0.006f * std::pow(2.0f, release * 0.72f) * std::pow(1000.0f / ff, 0.3f);
-            const float hopSec = (float)H / 44100.0f;   // the per-hop coefficients, made once here, not per bin per frame
-            cA[k] = 1.0f - std::exp(-hopSec / tA[k]);
-            cR[k] = 1.0f - std::exp(-hopSec / tR[k]);
-        }
-    }
-
-    void smooth(const float* in, float* out, const int* half)
-    {
-        prefix[0] = 0;
-        for (int k = 0; k < B; ++k) prefix[k + 1] = prefix[k] + in[k];
-        for (int k = 0; k < B; ++k)
-        {
-            const int h = half[k], a = std::max(0, k - h), b = std::min(B, k + h + 1);
-            out[k] = (float)((prefix[b] - prefix[a]) / (double)(b - a));
-        }
-    }
-
-    void doFrame()
-    {
-        if (detail != lastD || attack != lastA || release != lastR) tables();
-        const float norm = 4.0f / (float)N;
-        for (int c = 0; c < 2; ++c)
-        {
-            for (int i = 0; i < N; ++i) frame[i] = inRing[c][(ringPos + i) & (N - 1)] * win[i];
-            fft.forward(frame, spec[c]);
-            for (int k = 0; k < B; ++k)
-            {
-                const float re = spec[c][2 * k] * norm, im = spec[c][2 * k + 1] * norm;
-                P[c][k] = re * re + im * im;
-            }
-        }
-        for (int k = 0; k < B; ++k) L[k] = 10.0f * std::log10(0.5f * (P[0][k] + P[1][k]) + 1e-12f);
-        smooth(L, tmp, envHalf);
-        smooth(tmp, env, envHalf);
-        const float depthN = depth / 10.0f;
-        for (int k = 0; k < B; ++k)
-        {
-            const float x = (L[k] - env[k]) - 2.5f;
-            const float knee = x > 3.0f ? x : (x < -3.0f ? 0.0f : (x + 3.0f) * (x + 3.0f) / 12.0f);
-            float r = knee * depthN * 1.1f;
-            if (L[k] < -100.0f || k < 2) r = 0;
-            tmp[k] = r;
-        }
-        smooth(tmp, tmp2, smHalf);
-        smooth(tmp2, tmp, smHalf);
-        float mx = 0;
-        for (int k = 0; k < B; ++k)
-        {
-            red[k] += (tmp[k] - red[k]) * (tmp[k] > red[k] ? cA[k] : cR[k]);
-            const float rr = std::min(maxCut, red[k]);
-            if (rr > mx && k > 2) mx = rr;
-            gain[k] = 1.0f - mix + mix * (rr == 0.0f ? 1.0f : dbToGain(-rr)); // dbToGain(0) is 1
-        }
-        meter = mx;
-        for (int b = 0; b < 16; ++b)
-        {
-            const int k0 = (int)(2.0f * std::pow(256.0f, b / 16.0f)), k1 = (int)(2.0f * std::pow(256.0f, (b + 1) / 16.0f));
-            float m = 0;
-            for (int k = k0; k <= std::min(B - 1, k1); ++k) m = std::max(m, std::min(maxCut, red[k]) * mix);
-            meterBand[b] = m;
-        }
-        // synthesis: gain * spectrum, inverse, sqrt-Hann, overlap-add (sqrt-hann^2 at 2x overlap sums to 1)
-        for (int c = 0; c < 2; ++c)
-        {
-            float* s = spec[c];
-            for (int k = 0; k < B; ++k) { s[2 * k] *= gain[k]; s[2 * k + 1] *= gain[k]; }
-            fft.inverse(s, frame);
-            for (int i = 0; i < N; ++i) outAcc[c][(accPos + i) & (2 * N - 1)] += frame[i] * win[i];
-        }
-    }
-
-    // in place, latency N samples
-    void process(float* l, float* r, int n)
-    {
-        for (int i = 0; i < n; ++i)
-        {
-            inRing[0][ringPos] = l[i];
-            inRing[1][ringPos] = r[i];
-            ringPos = (ringPos + 1) & (N - 1);
-            float& a = outAcc[0][accPos];
-            float& b = outAcc[1][accPos];
-            l[i] = a; r[i] = b;
-            a = 0; b = 0;
-            accPos = (accPos + 1) & (2 * N - 1);
-            if (++since >= H)
-            {
-                since = 0;
-                // frame covers the last N inputs; its output starts at accPos (emitted from now on)
-                doFrame();
-            }
-        }
-    }
-};
-
 struct Glue // RMS bus compressor, gentle. Detector per sample; gain law every 16 samples (log/pow are costly).
 {
     float env = 0, gr = 1, target = 1, amount = 0.3f;
@@ -213,18 +77,14 @@ struct Limiter // 64-sample look-ahead peak limiter, ceiling in dB; running mini
 
 struct MasterChain
 {
-    QuellLite quell;
     Glue glue;
     Limiter lim;
     Biquad tiltLo[2], tiltHi[2];
     float lastTilt = 999;
-    bool quellOn = true;
-    void init() { quell.init(); }
-    // params: volume dB, quell on, depth, detail, attack, release, mix, glue, tilt(-1..1), ceiling
-    void process(float* l, float* r, int n, float volDb, bool qOn, float tilt, bool glueOn, bool limOn)
+    void init() {}
+    // volume dB, soft (Neurosonde's soft clip before the limiter), tilt (-1..1), glue on, limiter on
+    void process(float* l, float* r, int n, float volDb, bool soft, float tilt, bool glueOn, bool limOn)
     {
-        if (qOn) quell.process(l, r, n);
-        else quell.meter = 0;
         if (tilt != lastTilt)
         {
             lastTilt = tilt;
@@ -239,7 +99,14 @@ struct MasterChain
         if (glueOn) glue.process(l, r, n);
         else glue.grDb = 0;
         const float v = dbToGain(volDb);
-        for (int i = 0; i < n; ++i) { l[i] *= v; r[i] *= v; }
+        for (int i = 0; i < n; ++i)
+        {
+            float a = l[i] * v, b = r[i] * v;
+            if (!std::isfinite(a)) a = 0; // one bad sample never reaches the speaker (nor the limiter's state)
+            if (!std::isfinite(b)) b = 0;
+            if (soft) { a = tanhFast(a); b = tanhFast(b); }
+            l[i] = a; r[i] = b;
+        }
         if (limOn) lim.process(l, r, n);
         else
         {

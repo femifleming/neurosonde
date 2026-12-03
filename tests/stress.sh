@@ -21,7 +21,7 @@ LOCK=/tmp/tafel-device${ANDROID_SERIAL:+-$ANDROID_SERIAL}.lock
 RADIO="http://ice1.somafm.com/groovesalad-128-mp3"
 
 SCREENS_CORE="HomeActivity TapActivity SystemActivity MasterActivity SetupActivity RecordingsActivity BrowserActivity"
-SCREENS_APPS="apps.PartialsActivity apps.GrainfieldActivity apps.TantriActivity apps.OneiroActivity apps.SonduActivity apps.ConvoActivity apps.OpenprocActivity apps.CassetterActivity apps.NeuroActivity apps.ObliqActivity apps.SeaflakeActivity apps.BalloonActivity apps.KitActivity"
+SCREENS_APPS="apps.PartialsActivity apps.GrainfieldActivity apps.TantriActivity apps.OneiroActivity apps.SonduActivity apps.OpenprocActivity apps.CassetterActivity apps.NeuroActivity apps.ObliqActivity apps.KitActivity"
 
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$OUT/run.log"; }
 result() { printf "%-34s %-5s %s\n" "$1" "$2" "$3" >> "$RES"; log "RESULT $1 $2 $3"; }
@@ -215,7 +215,7 @@ phase_d() {
     adb logcat -c
     start HomeActivity --ez alloff true >/dev/null
     sleep 2
-    local mods="1 2 3 4 5 6 7 8 9 10 11 12 13 14"
+    local mods="1 2 3 4 5 7 8 9 10 13 14"
     for m in $mods; do
         if [ $((m % 4)) -eq 0 ]; then unlock; sleep 3; lock; wake; fi
         adb logcat -c

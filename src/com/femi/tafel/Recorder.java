@@ -7,7 +7,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-/** Records the master output (after Quell + limiter) to /sdcard/Tafel/Recordings/tafel-<date>.wav */
+/** Records the master output (after the master limiter) to /sdcard/Tafel/Recordings/tafel-<date>.wav */
 public final class Recorder {
     static volatile File current;
 

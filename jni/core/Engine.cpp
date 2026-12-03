@@ -43,18 +43,13 @@ Engine& Engine::get()
 
 static const float kMasterDefaults[MP_COUNT] = {
     0.0f,   // volume dB
-    1.0f,   // quell on
-    4.0f,   // depth
-    5.0f,   // detail
-    4.0f,   // attack
-    5.0f,   // release
-    1.0f,   // mix
-    12.0f,  // max cut dB
+    0.0f,   // limiter: clean (0) or soft (1), as on Neurosonde's gain page
+    0, 0, 0, 0, 0, 0, // (Quell's, removed)
     1.0f,   // glue on
     0.3f,   // glue amount
     0.0f,   // tilt
     1.0f,   // limiter on
-    -0.5f,  // ceiling
+    -1.0f,  // ceiling (Neurosonde's default)
     110.0f, // bpm
     0.0f,   // swing
     1.0f,   // tap gain
@@ -88,9 +83,10 @@ Engine::Engine()
     tapRing.init(44100 * 2);
     recRing.init(44100 * 20); // 20 s: the writer can fall behind on a busy tablet without losing audio
     master.init();
-    // processing order: sequencer + game first (they send notes), then instruments, then effects
-    const int ord[] = { M_SEAFLAKE, M_KIT, M_GAME, M_SPREEK, M_PARTIALS, M_TANTRI, M_ONEIRO, M_OBLIQ, M_CASSETTER, M_OPENPROC,
-                        M_GRAINFIELD, M_SONDU, M_NEURO, M_CONVO };
+    // processing order: the drum machine and the voice first, then instruments, then effects
+    // (ids 6 convosolution, 11 seaflake grid and 12 balloon shop were removed 2026-12-03; the ids stay free)
+    const int ord[] = { M_KIT, M_SPREEK, M_PARTIALS, M_TANTRI, M_ONEIRO, M_OBLIQ, M_CASSETTER, M_OPENPROC,
+                        M_GRAINFIELD, M_SONDU, M_NEURO };
     nOrder = (int)(sizeof(ord) / sizeof(ord[0]));
     for (int i = 0; i < nOrder; ++i) order[i] = ord[i];
 }
@@ -615,8 +611,7 @@ void Engine::processBlock(float* L, float* R, int n)
         }
         wasOn[id] = true;
         if (m->takesInput() && m->passesInput() && route[M_TAP][id].load(std::memory_order_relaxed) > 0.0001f) tapConsumed = true;
-        if (id == M_SEAFLAKE) runModule(id, n, inL, inR);
-        else list[nl++] = id;
+        list[nl++] = id;
     }
     const bool two = mprm[MP_THREADS].load() > 1.5f && nl > 1;
     mst[MS_THREADS].store(two ? 2.0f : 1.0f);
@@ -666,20 +661,12 @@ void Engine::processBlock(float* L, float* R, int n)
     }
 
     // master chain
-    master.quell.depth = mprm[MP_QUELL_DEPTH].load();
-    master.quell.detail = mprm[MP_QUELL_DETAIL].load();
-    master.quell.attack = mprm[MP_QUELL_ATTACK].load();
-    master.quell.release = mprm[MP_QUELL_RELEASE].load();
-    master.quell.mix = mprm[MP_QUELL_MIX].load();
-    master.quell.maxCut = mprm[MP_QUELL_MAXCUT].load();
     master.glue.amount = mprm[MP_GLUE].load();
     master.lim.ceiling = mprm[MP_CEILING].load();
     const auto mt0 = std::chrono::steady_clock::now();
-    master.process(L, R, n, mprm[MP_VOLUME].load(), mprm[MP_QUELL_ON].load() > 0.5f, mprm[MP_TILT].load(),
+    master.process(L, R, n, mprm[MP_VOLUME].load(), mprm[MP_SOFT].load() > 0.5f, mprm[MP_TILT].load(),
                    mprm[MP_GLUE_ON].load() > 0.5f, mprm[MP_LIMIT_ON].load() > 0.5f);
     masterCost += ((float)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - mt0).count() - masterCost) * 0.05f;
-    mst[MS_QUELL_RED].store(master.quell.meter);
-    for (int b = 0; b < 16; ++b) mst[MS_QUELL_BANDS + b].store(master.quell.meterBand[b]);
     mst[MS_GLUE_GR].store(master.glue.grDb);
     mst[MS_LIMIT_GR].store(master.lim.grDb);
 
