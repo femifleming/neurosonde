@@ -1,0 +1,13 @@
+{
+ "name": "expodec roll",
+ "params": {
+  "pattern": 1,
+  "rate": 70,
+  "size": 60,
+  "shape": 3,
+  "order": 1,
+  "scan": 0.5,
+  "posspread": 0,
+  "rvbmix": 0.2
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "name": "trainlets",
+ "params": {
+  "pattern": 2,
+  "source": 5,
+  "synfreq": 110,
+  "rate": 40,
+  "size": 35,
+  "shape": 3,
+  "pitchspread": 1200,
+  "quant": 1,
+  "panspread": 1,
+  "rvbmix": 0.35,
+  "evo_time": 12,
+  "evo_loop": 2,
+  "evo_dens": 4
+ }
+}

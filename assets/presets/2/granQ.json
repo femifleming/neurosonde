@@ -1,0 +1,15 @@
+{
+ "name": "granQ",
+ "params": {
+  "pattern": 2,
+  "granq": 1,
+  "qq": 10,
+  "q_lo": 150,
+  "q_hi": 8000,
+  "rate": 5,
+  "size": 40,
+  "shape": 1,
+  "panspread": 1,
+  "rvbmix": 0.3
+ }
+}

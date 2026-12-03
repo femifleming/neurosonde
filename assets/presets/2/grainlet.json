@@ -1,0 +1,14 @@
+{
+ "name": "grainlet",
+ "params": {
+  "pattern": 2,
+  "link_dur": 1,
+  "link_pan": 0.8,
+  "pitchspread": 2400,
+  "rate": 10,
+  "size": 150,
+  "shape": 0,
+  "panspread": 0.3,
+  "rvbmix": 0.3
+ }
+}
