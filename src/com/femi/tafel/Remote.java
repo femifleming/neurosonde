@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
  *   open <mod> [page]          show that app (9 = Neurosonde, page 0..8)
  *   name <text>                rename this tablet (beacon + status)
  *   save                       keep the session now
+ *   presets <mod>              its factory presets (and "* " user ones)      preset <mod> <name>   load one
  */
 public final class Remote {
     public static final int PORT = 47802;
@@ -51,6 +52,24 @@ public final class Remote {
         return "tafel-" + (serial.length() >= 3 ? serial.substring(serial.length() - 3) : "?");
     }
 
+    /** WiFi power save delays every packet by up to a second: while someone is playing this tablet from afar,
+     *  keep the radio fully awake (released two minutes after the last command) */
+    static android.net.wifi.WifiManager.WifiLock lock;
+    static final Runnable sleeper = new Runnable() { public void run() {
+        if (System.currentTimeMillis() - lastSeen >= 115000) { try { if (lock != null && lock.isHeld()) lock.release(); } catch (Exception ignored) {} }
+        else main.postDelayed(this, 10000);
+    } };
+    static void awake() {
+        try {
+            if (lock == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) TafelApp.app.getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
+                lock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tafel-remote");
+                lock.setReferenceCounted(false);
+            }
+            if (!lock.isHeld()) { lock.acquire(); main.removeCallbacks(sleeper); main.postDelayed(sleeper, 120000); }
+        } catch (Exception ignored) {}
+    }
+
     public static boolean active() { return System.currentTimeMillis() - lastSeen < 5000; }
 
     public static synchronized void start() {
@@ -66,6 +85,7 @@ public final class Remote {
                     DatagramPacket p = new DatagramPacket(buf, buf.length);
                     ds.receive(p);
                     lastSeen = System.currentTimeMillis();
+                    awake();
                     lastPeer = p.getAddress().getHostAddress();
                     boolean osc = p.getLength() > 0 && buf[0] == '/';
                     String text = osc ? fromOsc(buf, p.getLength()) : new String(buf, 0, p.getLength(), ASCII);
@@ -206,6 +226,23 @@ public final class Remote {
             return "ok name " + name();
         }
         if (c.equals("save")) { Session.save(); return "ok save"; }
+        if (c.equals("presets")) {
+            int m = mod(f[1]);
+            StringBuilder b = new StringBuilder("presets");
+            for (String n : Presets.factory(m)) b.append("\n").append(n);
+            for (String n : Presets.user(m)) b.append("\n* ").append(n);
+            return b.toString();
+        }
+        if (c.equals("preset")) {
+            // preset <mod> <name...>: a factory preset, or a user one ("* name")
+            int m = mod(f[1]);
+            String n = line.substring(line.indexOf(f[1]) + f[1].length()).trim();
+            org.json.JSONObject o = n.startsWith("* ") ? Presets.readUser(m, n.substring(2)) : Presets.readFactory(m, n);
+            if (o == null) return "error no preset " + n;
+            Presets.apply(m, o);
+            TafelApp.prefs.edit().putString("preset" + m, n).apply();
+            return "ok preset " + n;
+        }
         return "error unknown " + c;
     }
 

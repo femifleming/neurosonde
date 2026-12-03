@@ -6,14 +6,14 @@ Commands: see src/com/femi/tafel/Remote.java (ping, status, params, set, setn, g
 note, noteoff, alloff, link, open, name, save). Several commands: separate with ' ; '."""
 import socket, sys, time
 
-def find(secs=3.2):
+def find(secs=6):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
     s.bind(("", 47801)); s.settimeout(0.3)
     seen, end = {}, time.time() + secs
     # also ask directly: every tablet with remote control answers a broadcast ping at once
-    q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); q.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); q.settimeout(0.6)
+    q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); q.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1); q.settimeout(1.5)   # WiFi power save: replies can take a second
     try:
         q.sendto(b"ping", ("255.255.255.255", 47802))
         while True:

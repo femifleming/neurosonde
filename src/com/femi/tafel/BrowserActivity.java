@@ -250,6 +250,8 @@ public class BrowserActivity extends Activity {
                     if (!tracks.isEmpty()) break;
                 }
                 dbg("archive " + h.ia + ": " + tracks.size() + " tracks");
+                // some items hold hundreds of files: the tray gets the first 40 (each is a view; all of them froze the screen)
+                while (tracks.size() > 40) tracks.remove(tracks.size() - 1);
                 runOnUiThread(new Runnable() { public void run() {
                     if (tracks.isEmpty()) { android.widget.Toast.makeText(BrowserActivity.this, "no playable audio in " + h.title, android.widget.Toast.LENGTH_SHORT).show(); return; }
                     for (int i = tracks.size() - 1; i >= 0; i--) add(tracks.get(i)[0], tracks.get(i)[1]);
@@ -543,12 +545,12 @@ public class BrowserActivity extends Activity {
             }
             ArrayList<String> keys = new ArrayList<String>(found.keySet());
             float x = Theme.px(6) - scroll;
-            for (int i = keys.size() - 1; i >= 0; i--) {
+            for (int i = keys.size() - 1; i >= 0; i--, x += itemW()) {
+                if (x + itemW() < 0 || x > w) continue;   // only what's in view (a page can hold hundreds)
                 String u = keys.get(i);
-                skewLine(c, x, Theme.px(10), x + itemW() - Theme.px(8), h - Theme.px(10), 0.2f, f.ink, 1.2f);
+                skewLine(c, x, Theme.px(10), x + itemW() - Theme.px(8), h - Theme.px(10), 0f, f.ink, 1.2f);
                 c.drawText(fit(lc(found.get(u)), t, itemW() - Theme.px(24)), x + Theme.px(12), Theme.px(38), t);
                 c.drawText(fit(u.replaceFirst("https?://", ""), d, itemW() - Theme.px(24)), x + Theme.px(12), Theme.px(60), d);
-                x += itemW();
             }
         }
         @Override public boolean onTouchEvent(MotionEvent e) {

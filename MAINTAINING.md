@@ -107,6 +107,14 @@ Test hooks (intents to HomeActivity, see `TestHooks.java`): `--es setparam 9:gai
   `link/tafel-conductor.swift`). First launch: allow Local Network (finding the tablets) and Microphone (capturing the
   input). `--stream <device>` starts streaming without a click. `link/tafel-say` is the shell version
   (`tafel-say find`, `tafel-say all set neuro gain -3`, `tafel-say tafel-HKM status`); `tests/remote.sh` checks it.
+- **Drift** (conductor fader): every tablet wanders slowly from the values you set (its own two slow sines per
+  parameter, 20-100 s, up to +-20 % of the range at full drift); only parameters moved from the conductor, never
+  switches or engine choices; drift 0 sends everyone the exact value again. `--move <param> <v> --drift <0..1>` script it.
+- **Older tablets** (no remote in their beacon) still get the audio from the conductor ("audio only").
+- **macOS Local Network permission**: the conductor and tafel-link only see the tablets once macOS allows them
+  (System Settings > Privacy & Security > Local Network). make-conductor.sh signs with the Apple Development
+  certificate so the permission survives rebuilds; an ad-hoc build asks again every time. Python (tafel-say) is allowed.
+- Tablets hold a high-performance WiFi lock for 2 min after any remote command (power save delayed packets ~1 s).
 - The conductor's faders come from the lead tablet's `params 9` (all Neurosonde params, refreshed every 3 s); moves go
   to every tablet in the group (lossy while dragging, the final value confirmed).
 

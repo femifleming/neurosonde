@@ -11,6 +11,9 @@ import CoreAudio
 import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
+let started = Date()
+let debugNet = ProcessInfo.processInfo.environment["TAFEL_DEBUG"] != nil
+func log(_ s: String) { print(String(format: "%5.1f s  ", Date().timeIntervalSince(started)) + s) }
 signal(SIGPIPE, SIG_IGN)
 let linkPort: UInt16 = 47800, beaconPort: UInt16 = 47801, remotePort: UInt16 = 47802
 let rate: Double = 44100
@@ -192,8 +195,9 @@ final class Tablet {
     var inGroup = true
     var sender: Sender?
     var paramsBuf: [PSpec] = []
+    var old = false                     // an older Tafel (no remote control): audio only
     init(ip: String, name: String) { self.ip = ip; self.name = name }
-    var alive: Bool { Date().timeIntervalSince(statusAt) < 3 || Date().timeIntervalSince(seen) < 5 }
+    var alive: Bool { Date().timeIntervalSince(statusAt) < 3 || Date().timeIntervalSince(seen) < (old ? 8 : 5) }
     func d(_ k: String) -> Double { Double(status[k] ?? "") ?? 0 }
 }
 
@@ -206,7 +210,8 @@ func udpSocket(bindPort: UInt16) -> Int32 {
     sa.sin_family = sa_family_t(AF_INET)
     sa.sin_port = bindPort.bigEndian
     sa.sin_addr.s_addr = INADDR_ANY
-    _ = withUnsafePointer(to: &sa) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+    let r = withUnsafePointer(to: &sa) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+    if r != 0 { log("can't listen on UDP \(bindPort): errno \(errno)") }
     return fd
 }
 
@@ -222,6 +227,7 @@ func recvLoop(_ fd: Int32, _ handle: @escaping (String, String) -> Void) {
             inet_ntop(AF_INET, &from.sin_addr, &ip, 32)
             let s = String(decoding: buf[0..<n], as: UTF8.self)
             let addr = String(cString: ip)
+            if debugNet { log("udp from \(addr): \(s.prefix(40))") }
             DispatchQueue.main.async { handle(addr, s) }
         }
     }
@@ -472,6 +478,8 @@ final class Conductor: NSObject, NSWindowDelegate {
     var sendQ: [String: Double] = [:]          // fader moves waiting for the next 30 ms tick
     var lastMove: [String: Date] = [:]
     var settled: Set<String> = []
+    var pollN = 0
+    let driftLabel = Label("drift: off (every tablet gets exactly your value)", 10.5, TEXT2)
 
     override init() {
         win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -493,6 +501,7 @@ final class Conductor: NSObject, NSWindowDelegate {
         remote.onReply = { [weak self] ip, s in self?.reply(ip, s) }
         Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.poll() }
         Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in self?.flushMoves() }
+        Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in self?.driftTick() }
         // also ask: every tablet with remote control answers a broadcast ping (finds them even when beacons get lost)
         remote.send("255.255.255.255", "ping")
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.remote.send("255.255.255.255", "ping") }
@@ -539,7 +548,11 @@ final class Conductor: NSObject, NSWindowDelegate {
 
         // right: Neurosonde
         let rx: CGFloat = 470
-        place(Label("NEUROSONDE  ·  every change goes to all tablets in the group", 11, TEXT), rx, 62, 600, 16)
+        place(Label("NEUROSONDE  ·  every change goes to all tablets in the group", 11, TEXT), rx, 40, 600, 16)
+        let df = IkFader(PSpec(idx: -1, name: "drift", min: 0, max: 1, def: 0, curve: 0, label: "drift (tablets wander apart)", unit: "", value: 0))
+        df.onChange = { [weak self] v in self?.setDrift(v) }
+        place(df, rx, 58, 330, 20)
+        place(driftLabel, rx + 340, 62, 350, 16)
         place(Label("layer a", 10.5, TEXT2), rx, 88, 60, 14)
         place(Label("layer b", 10.5, TEXT2), rx, 116, 60, 14)
         for (i, n) in ENGINES.enumerated() {
@@ -587,17 +600,20 @@ final class Conductor: NSObject, NSWindowDelegate {
 
     // ------------------------------------------------ tablets
     var group: [Tablet] { tablets.values.filter { $0.inGroup && $0.alive }.sorted { $0.name < $1.name } }
-    var lead: Tablet? { group.first(where: { $0.status["neuro"] != nil }) ?? group.first }
+    var ctl: [Tablet] { group.filter { !$0.old } }   // the ones that take remote control
+    var lead: Tablet? { group.first(where: { $0.status["neuro"] != nil }) ?? group.first(where: { !$0.old }) }
 
     func beacon(_ ip: String, _ s: String) {
         guard s.hasPrefix("TAFEL") else { return }
         var kv: [String: String] = [:]
         for w in s.split(separator: " ") { if let e = w.firstIndex(of: "=") { kv[String(w[..<e])] = String(w[w.index(after: e)...]) } }
-        guard kv["remote"] != nil else { return }      // an older Tafel without remote control
+        let old = kv["remote"] == nil                  // an older Tafel: no remote control, but it takes the audio
         if let t = tablets[ip] { t.seen = Date(); if let n = kv["name"], t.name != n { t.name = n; layoutTablets() } }
         else {
-            let t = Tablet(ip: ip, name: kv["name"] ?? ip)
+            let t = Tablet(ip: ip, name: kv["name"] ?? (old ? "older tafel ." + (ip.split(separator: ".").last.map(String.init) ?? ip) : ip))
+            t.old = old
             tablets[ip] = t
+            log("found \(t.name) \(ip)")
             remote.send(ip, "status")
             layoutTablets()
         }
@@ -639,6 +655,8 @@ final class Conductor: NSObject, NSWindowDelegate {
                 lines.append(String(format: "%@  %@  %.1f MB%@", t.name, s?.state ?? "-", Double(s?.sent ?? 0) / 1_048_576,
                                     (s?.dropped ?? 0) > 0 ? "  (\(s!.dropped) late chunks dropped)" : ""))
             }
+            pollN += 1
+            if pollN % 40 == 0 { log(lines.joined(separator: " | ")) }
             audioStatus.text = "streaming \(devPop.titleOfSelectedItem ?? "") · 44.1k stereo · 1.4 Mbit/s each\n" + lines.joined(separator: "\n")
         } else {
             audioStatus.text = "pick the Mac input that carries your audio (umleitung, BlackHole…)\nand stream: every tablet in the group gets the same stereo\ninto its Tap (Neurosonde listens to the Tap)."
@@ -678,6 +696,7 @@ final class Conductor: NSObject, NSWindowDelegate {
 
     func gotParams(_ ps: [PSpec]) {
         if ps.isEmpty { return }
+        if specs.isEmpty { log("parameters from the lead: \(ps.count)") }
         if specs.map({ $0.name }) != ps.map({ $0.name }) {
             specs = ps
             paramBox.subviews.forEach { $0.removeFromSuperview() }
@@ -696,14 +715,14 @@ final class Conductor: NSObject, NSWindowDelegate {
         } else {
             for p in ps {
                 guard let f = faders[p.name] else { continue }
-                if Date().timeIntervalSince(f.touched) > 2.5 && sendQ[p.name] == nil { f.value = p.value }
+                if Date().timeIntervalSince(f.touched) > 2.5 && sendQ[p.name] == nil && !(drift > 0 && controlled.contains(p.name)) { f.value = p.value }
             }
         }
     }
 
     // ------------------------------------------------ sending
     func all(_ cmd: String, sure: Bool) {
-        for t in group { if sure { remote.sure(t.ip, cmd) } else { remote.send(t.ip, cmd) } }
+        for t in ctl { if sure { remote.sure(t.ip, cmd) } else { remote.send(t.ip, cmd) } }
     }
     func setParam(_ name: String, _ v: Double) {
         all("set 9 \(name) \(v)", sure: true)
@@ -711,21 +730,62 @@ final class Conductor: NSObject, NSWindowDelegate {
         if name == "enga" { for (i, x) in engA.enumerated() { x.selected = Double(i) == v } }
         if name == "engb" { for (i, x) in engB.enumerated() { x.selected = Double(i) == v } }
     }
-    func moved(_ name: String, _ v: Double) { sendQ[name] = v; lastMove[name] = Date(); settled.remove(name) }
+    func moved(_ name: String, _ v: Double) {
+        sendQ[name] = v; lastMove[name] = Date(); settled.remove(name)
+        if let f = faders[name], f.spec.curve < 2 { controlled.insert(name) }
+    }
     /// moves go out at most every 30 ms (lossy, fine while dragging); the last value is sent once more until confirmed
     func flushMoves() {
-        let g = group
-        for (k, v) in sendQ { for t in g { remote.send(t.ip, String(format: "set 9 %@ %.6g", k, v)) } }
+        let g = ctl
+        for (k, v) in sendQ { for t in g { remote.send(t.ip, String(format: "set 9 %@ %.6g", k, drifted(k, v, t.ip))) } }
         sendQ.removeAll()
         let now = Date()
         for (k, at) in lastMove where now.timeIntervalSince(at) > 0.3 && !settled.contains(k) {
             settled.insert(k)
-            if let f = faders[k] { for t in g { remote.sure(t.ip, String(format: "set 9 %@ %.6g", k, f.value)) } }
+            if let f = faders[k] { for t in g { remote.sure(t.ip, String(format: "set 9 %@ %.6g", k, drifted(k, f.value, t.ip))) } }
         }
+    }
+
+    // ------------------------------------------------ drift: every tablet wanders a little from what you set
+    // Each tablet has its own slow offset per parameter (two slow sines, 20-100 s, random phases): the drift fader
+    // scales it, up to +-20 % of the parameter's range. Only the parameters you move from here, never switches or
+    // engine choices. At 0 every tablet gets exactly your value again.
+    var drift: Double = 0
+    var controlled: Set<String> = []
+    var driftSeeds: [String: (Double, Double, Double, Double)] = [:]
+    let t0 = Date()
+    func driftOffset(_ name: String, _ ip: String) -> Double {
+        let key = ip + "/" + name
+        let s = driftSeeds[key] ?? {
+            let v = (Double.random(in: 0.01...0.05), Double.random(in: 0...(2 * .pi)), Double.random(in: 0.01...0.05), Double.random(in: 0...(2 * .pi)))
+            driftSeeds[key] = v
+            return v
+        }()
+        let t = Date().timeIntervalSince(t0)
+        return 0.6 * sin(2 * .pi * s.0 * t + s.1) + 0.4 * sin(2 * .pi * s.2 * t + s.3)
+    }
+    func drifted(_ name: String, _ v: Double, _ ip: String) -> Double {
+        guard drift > 0, controlled.contains(name), let f = faders[name], f.spec.curve < 2 else { return v }
+        let n = max(0, min(1, f.spec.toNorm(v) + drift * 0.2 * driftOffset(name, ip)))
+        return f.spec.clamp(f.spec.fromNorm(n))
+    }
+    /// every 300 ms: the drifting values to each tablet (lossy is fine, the next one follows)
+    func driftTick() {
+        guard drift > 0 else { return }
+        for t in ctl { for k in controlled where sendQ[k] == nil { if let f = faders[k] { remote.send(t.ip, String(format: "set 9 %@ %.6g", k, drifted(k, f.value, t.ip))) } } }
+    }
+    func setDrift(_ v: Double) {
+        let was = drift
+        drift = v
+        if v == 0 && was > 0 {   // back to exactly what you set, everywhere
+            for t in ctl { for k in controlled { if let f = faders[k] { remote.sure(t.ip, String(format: "set 9 %@ %.6g", k, f.value)) } } }
+        }
+        driftLabel.text = drift > 0 ? String(format: "drift %.0f%%: %d parameter%@ wandering apart, tablet to tablet", drift * 100, controlled.count, controlled.count == 1 ? "" : "s")
+            : "drift: off (every tablet gets exactly your value)"
     }
     func copyLead() {
         guard let l = lead else { return }
-        let others = group.filter { $0 !== l }
+        let others = ctl.filter { $0 !== l }
         if others.isEmpty { return }
         var cmds: [String] = []
         for p in specs { cmds.append(String(format: "set 9 %@ %.6g", p.name, faders[p.name]?.value ?? p.value)) }
@@ -795,6 +855,7 @@ final class TabletRow: Flipped {
         name.text = t.name + "   " + t.ip + (alive ? "" : "   (not answering)")
         name.color = alive ? TEXT : MUTED
         let s = t.status
+        if t.old { info.text = "an older Tafel: it takes the audio, but update it\n(dist/install-all.sh over USB) to control it from here"; name.color = TEXT; name.text = t.name + "   " + t.ip; return }
         if s.isEmpty { info.text = "…"; return }
         var a = String(format: "cpu %.0f%%  peak %.0f%%  out %.2f  %@", t.d("cpu") * 100, t.d("cpupeak") * 100, t.d("out"), s["link"] == "1" ? "· mac audio in" : "· no mac audio")
         if s["neuro"] == "1" {
@@ -820,6 +881,17 @@ sub.addItem(NSMenuItem(title: "Quit tafel conductor", action: #selector(NSApplic
 item.submenu = sub
 app.mainMenu = menu
 let conductor = Conductor()
+// scripting / tests: --move <param> <value> (as if you moved its fader), --drift <0..1>
+var scripted = false
+Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { t in
+    let a = CommandLine.arguments
+    guard a.contains("--move") || a.contains("--drift") else { t.invalidate(); return }
+    if conductor.faders.isEmpty { return }      // wait for a tablet's parameters
+    t.invalidate()
+    if let i = a.firstIndex(of: "--move"), i + 2 < a.count, let v = Double(a[i + 2]), let f = conductor.faders[a[i + 1]] { f.touched = Date(); f.value = v; conductor.moved(a[i + 1], v) }
+    if let i = a.firstIndex(of: "--drift"), i + 1 < a.count, let v = Double(a[i + 1]) { conductor.setDrift(v) }
+    log("scripted: moved + drift set"); scripted = true
+}
 if let i = CommandLine.arguments.firstIndex(of: "--stream") {
     let want = i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1].lowercased() : ""
     DispatchQueue.main.asyncAfter(deadline: .now() + 3) {

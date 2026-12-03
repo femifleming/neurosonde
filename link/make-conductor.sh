@@ -20,5 +20,12 @@ cat > "$A/Contents/Info.plist" <<P
 <key>NSLocalNetworkUsageDescription</key><string>Tafel Conductor finds and controls the Tafel tablets on your WiFi.</string>
 </dict></plist>
 P
-codesign --force -s - "$A"
+# sign with an Apple Development identity when there is one: macOS then remembers the Local Network and Microphone
+# permissions across rebuilds (an ad-hoc signature is a new app to it every build, and it asks again)
+ID=$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/{print $2; exit}')   # by hash: two certs can share a name
+if [ -n "$ID" ]; then codesign --force --options runtime --entitlements /dev/stdin -s "$ID" "$A" <<E >/dev/null 2>&1 || codesign --force -s "$ID" "$A"
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><true/></dict></plist>
+E
+else codesign --force -s - "$A"; fi
 echo "built $A"
