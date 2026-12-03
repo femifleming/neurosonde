@@ -17,7 +17,6 @@ int main(int argc, char** argv)
     e.start(512);
     e.mprm[MP_THREADS].store(1);
     e.mprm[MP_GUARD].store(1.0f);   // (on: quality is what we set, not forced to 1)
-    e.mprm[MP_QUELL_ON].store(0.0f);
     e.mprm[MP_GLUE_ON].store(0.0f);
     Module* m = e.module(id);
     int np = 0; const ParamSpec* ps = m->specs(np);

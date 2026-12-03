@@ -6,6 +6,9 @@
 //   loop    - the lesson as call and response (on the engine clock), whispered English in the answer bars
 //   wolk    - granular cloud of the lesson's words
 //   fx, mod - bitcrush, width, ping-pong echo, reverb; 4 LFOs, 4 matrix slots, 3 macros
+// Low power (param lowpower, last, default on; also whenever EngineApi::quality() < 0.75): the Klatt voice, the vowel
+// chart, the vocoder bands, the whispers and the room run at 22.05 kHz with a half-band interpolator back up (the
+// frication stays at 44.1 kHz). Every layer is its own pass over the block and runs only while it sounds.
 // The words are spoken by the built-in voice (no recordings needed); a rendered bank can be pushed (push-spreek.sh).
 // Processor logic follows ~/spreek/Source/Processor.cpp processBlock; MIDI/host parts are replaced by Tafel events
 // and the engine clock, the Orca UDP bridge by Seaflake Grid notes.
@@ -20,6 +23,17 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+// host profiling only (host/spreekprof.cpp, built with -DSPREEK_PROF): retired instructions per part of process()
+#ifdef SPREEK_PROF
+extern "C" int thread_selfcounts(int type, void* buf, size_t nbytes);
+namespace tf { double gSpProf[16]; }
+static inline double spKi() { uint64_t c[2] = {}; thread_selfcounts(1, c, sizeof c); return (double)c[0]; }
+#define SPP(k) { const double t_ = spKi(); tf::gSpProf[k] += t_ - spT; spT = t_; }
+#define SPP0 double spT = spKi();
+#else
+#define SPP(k)
+#define SPP0
+#endif
 
 namespace tf
 {
@@ -39,6 +53,7 @@ enum P
     CV1SRC, CV1DST, CV1AMT, CV2SRC, CV2DST, CV2AMT, CV3SRC, CV3DST, CV3AMT, CV4SRC, CV4DST, CV4AMT,
     M1DST, M2DST, M3DST,
     LOOP_ECHO, LOOP_TRIG, VOCMOD, FX_SRC,
+    LOWPOWER,
     P_COUNT
 };
 
@@ -139,6 +154,9 @@ const ParamSpec kSpecs[P_COUNT] = {
     { "loop_trig", 0, 2, 0, INT, "", "loop words trigger" },
     { "vocmod", 0, 3, 0, INT, "", "vocoder hears" },
     { "fx_src", 0, 1, 0, INT, "", "fx on" },
+    // appended last (preset indices stay): on = the cheap paths (the voice, the vowel chart, the vocoder, the whispers
+    // and the room at half the rate, at most 16 grains); off = everything at the full rate
+    { "lowpower", 0, 1, 1, BOOL, "", "low power" },
 };
 
 // prm:: enums of the original
@@ -210,39 +228,69 @@ struct JReverb
 };
 
 // the room on the tablet: a 4-line FDN like the core MiniVerb (same lengths, Householder mix, damping) but with
-// integer taps set once per block and no modulation - about a quarter of its cost
+// integer taps set once per block and no modulation - about a quarter of its cost. Low power runs it at half the rate
+// (half the lengths, the damping matched, a half-band interpolator back up): the same room for half again.
 struct LiteRoom
 {
     static constexpr int kLen = 8192, kMask = kLen - 1;
-    std::vector<float> buf[4];
+    typedef float F4 __attribute__((vector_size(16)));
+    std::vector<float> buf;   // the 4 lines interleaved: one 4-wide write per sample
     int w = 0, len[4] = { 1557, 1617, 1491, 1422 };
     float lp[4] = {}, g = 0.8f, a = 0.5f;
-    void init() { for (auto& b : buf) b.assign(kLen, 0.0f); }
-    void set(float size, float damp)   // per block
+    int tailN = 0;          // samples (at 44.1 k) for the tail to fall 100 dB
+    bool half = false;
+    sb::Up2 upL, upR;
+    void init() { buf.assign((size_t)kLen * 4, 0.0f); }
+    void set(float size, float damp, bool halfRate)   // per block
     {
         static const float base[4] = { 1557.0f, 1617.0f, 1491.0f, 1422.0f };
-        const float scale = 0.6f + size * 1.6f;
-        for (int i = 0; i < 4; ++i) len[i] = clampi((int)(base[i] * scale), 64, kLen - 2);
+        const float scale = (0.6f + size * 1.6f) * (halfRate ? 0.5f : 1.0f);
+        int mx = 0;
+        for (int i = 0; i < 4; ++i) { len[i] = clampi((int)(base[i] * scale), 32, kLen - 2); mx = std::max(mx, len[i]); }
         g = 0.55f + 0.44f * size;
         a = 1.0f - (0.15f + 0.8f * damp) * 0.9f;
+        if (halfRate) a = 1.0f - (1.0f - a) * (1.0f - a);
+        if (halfRate != half) { half = halfRate; upL.reset(); upR.reset(); }
+        tailN = (int)((float)mx * (halfRate ? 2.0f : 1.0f) * (-11.5f / std::log(g))) + 4096;
     }
-    inline void process(float inL, float inR, float& outL, float& outR)
+    int tail() const { return tailN; }
+    // n samples in place: the sends in, the wet room out (at the rate the lengths were set for). The four lines are
+    // one 4-wide vector (NEON on the tablet): the Householder mix, the feedback and the damping for all four at once.
+    void run(float* L, float* R, int n)
     {
-        float o[4];
-        for (int i = 0; i < 4; ++i) o[i] = buf[i][(size_t)((w - len[i]) & kMask)];
-        const float s = (o[0] + o[1] + o[2] + o[3]) * 0.5f;
-        const float in[4] = { inL, inR, inL, inR };
-        for (int i = 0; i < 4; ++i)
+        float* bb = buf.data();
+        const int l0 = len[0], l1 = len[1], l2 = len[2], l3 = len[3];
+        F4 p; std::memcpy(&p, lp, sizeof p);
+        const F4 gg = { g, g, g, g }, aa = { a, a, a, a };
+        int ww = w;
+        for (int i = 0; i < n; ++i)
         {
-            const float v = (o[i] - s) * g;
-            lp[i] += (v - lp[i]) * a;
-            buf[i][(size_t)w] = lp[i] + in[i] * 0.35f;
+            const F4 o = { bb[((ww - l0) & kMask) * 4], bb[((ww - l1) & kMask) * 4 + 1], bb[((ww - l2) & kMask) * 4 + 2], bb[((ww - l3) & kMask) * 4 + 3] };
+            const float sh = (o[0] + o[1] + o[2] + o[3]) * 0.5f;
+            const F4 s4 = { sh, sh, sh, sh };
+            p += ((o - s4) * gg - p) * aa;
+            const float inL = L[i] * 0.35f, inR = R[i] * 0.35f;
+            const F4 in = { inL, inR, inL, inR };
+            const F4 v = p + in;
+            std::memcpy(bb + ww * 4, &v, sizeof v);
+            ww = (ww + 1) & kMask;
+            L[i] = (o[0] + o[2]) * 0.5f;
+            R[i] = (o[1] + o[3]) * 0.5f;
         }
-        w = (w + 1) & kMask;
-        outL = (o[0] + o[2]) * 0.5f;
-        outR = (o[1] + o[3]) * 0.5f;
+        std::memcpy(lp, &p, sizeof p);
+        w = ww;
     }
 };
+
+// the largest |x| of a block, as integers (the bit patterns of |x| sort like the values, so this vectorizes without
+// -ffast-math); a NaN or inf in the block comes back as inf or NaN, never as a small number
+inline float peakAbs(const float* x, int n)
+{
+    uint32_t m = 0;
+    for (int i = 0; i < n; ++i) { uint32_t u; std::memcpy(&u, x + i, 4); u &= 0x7fffffffu; m = u > m ? u : m; }
+    float r; std::memcpy(&r, &m, 4);
+    return r;
+}
 
 std::string dataRoot()
 {
@@ -293,7 +341,9 @@ public:
         dlyL.assign((size_t)(sr * 4.0) + 1, 0.f);
         dlyR.assign((size_t)(sr * 4.0) + 1, 0.f);
         widthBuf.assign(4096, 0.f);
-        for (auto* v : { &wordsL, &wordsR, &cloudL, &cloudR, &whisL, &whisR, &spk, &fxL, &fxR, &bankMod, &speech }) v->assign(kMaxBlock, 0.0f);
+        for (auto* v : { &wordsL, &wordsR, &cloudL, &cloudR, &whisL, &whisR, &spk, &fxL, &fxR, &bankMod, &speech, &vfeed, &vtmp, &vin, &vhalf, &fxS, &roomL, &roomR, &whisIn })
+            v->assign(kMaxBlock, 0.0f);
+        sb::hannTable();
         for (int k = 0; k < 4; ++k) baseSemis[k] = 48;
         updateTuning();
     }
@@ -522,10 +572,100 @@ public:
         }
     }
 
+    // ------------------------------------------------------------------ the vowel chart, rendered
+    struct VowelCtl
+    {
+        float x, y, rate, q, shift, fF1, fF2, fF3, smooth16, attack, release, level, noise;
+        int glide, src;
+        bool on;
+    };
+    // m samples at `rate` (the full rate, or half of it: hop = 2 full-rate samples per step). The formants follow at a
+    // control rate (every 16 full-rate samples); between control points the state lives in locals.
+    void renderVowel(float* out, int m, const float* in, const float* fd, float rate, int hop, const VowelCtl& c)
+    {
+        const float atk = 1 - std::exp(-1.0f / (c.attack * rate)), rel = 1 - std::exp(-1.0f / (c.release * rate));
+        const bool synthSrc = c.src == 0 || c.src == 1 || c.src == 3;
+        const auto& gl = sb::glides()[(size_t)clampi(c.glide - 1, 0, 2)];
+        sb::Svf b1 = vowel.b1, b2 = vowel.b2, b3 = vowel.b3;
+        float env = vowel.env, ph = vowel.phase;
+        const float dt = vowel.freq / rate, nz = c.noise * 0.8f * (hop == 2 ? 0.70710678f : 1.0f), saw = 1.0f - c.noise;   // (half rate: the same noise density per Hz)
+        uint32_t rs = vowel.rng.s;
+        int hold = vowelHold;
+        float gate = vowel.gate;
+        int i = 0;
+        while (i < m)
+        {
+            const int chunk = std::min(m - i, std::max(1, (16 - vowelCtl) / hop));
+            if (vowelCtl == 0)
+            {
+                float x = c.x, y = c.y;
+                if (c.glide > 0)
+                {
+                    glidePh += c.rate / rate * (float)chunk; glidePh -= std::floor(glidePh);
+                    glideT = 0.5f - 0.5f * std::cos(2 * kPi * glidePh);
+                    x = gl.x0 + (gl.x1 - gl.x0) * glideT; y = gl.y0 + (gl.y1 - gl.y0) * glideT;
+                }
+                padX = x; padY = y;
+                // the chart's formants only when the point moved; the filters only when a formant moved by more than
+                // 1/20 of a semitone (or the resonance / rate changed): a still vowel costs no tan() at all
+                if (x != vowelAtX || y != vowelAtY) { sb::formantsAt(x, y, vowelF[0], vowelF[1], vowelF[2]); vowelAtX = x; vowelAtY = y; }
+                f1s += c.smooth16 * (vowelF[0] * c.fF1 * c.shift - f1s); f2s += c.smooth16 * (vowelF[1] * c.fF2 * c.shift - f2s); f3s += c.smooth16 * (vowelF[2] * c.fF3 * c.shift - f3s);
+                const bool reset = c.q != vowelSetQ || rate != vowelSetRate;
+                if (reset || std::fabs(f1s - vowelSet[0]) > 0.003f * f1s) { b1.set(f1s, 6.0f * c.q, rate); vowelSet[0] = f1s; }
+                if (reset || std::fabs(f2s - vowelSet[1]) > 0.003f * f2s) { b2.set(f2s, 9.0f * c.q, rate); vowelSet[1] = f2s; }
+                if (reset || std::fabs(f3s - vowelSet[2]) > 0.003f * f3s) { b3.set(f3s, 12.0f * c.q, rate); vowelSet[2] = f3s; }
+                vowelSetQ = c.q; vowelSetRate = rate;
+            }
+            vowelCtl += chunk * hop; if (vowelCtl >= 16) vowelCtl = 0;
+            int len = chunk;
+            // the gate is fixed for the chunk unless a hold runs out inside it
+            int kEnd = i + len;
+            if (hold > 0 && hold <= len * hop) kEnd = i + (hold + hop - 1) / hop;
+            for (int seg = 0; seg < 2 && i < kEnd; ++seg)
+            {
+                const float gateNow = (c.on || padHeld || hold > 0) ? gate : 0.0f;
+                const float coef = gateNow > env ? atk : rel;   // (the env never crosses the gate: one side per run)
+                const float lv = 0.5f * c.level;
+                if (synthSrc)
+                    for (int k = i; k < kEnd; ++k)
+                    {
+                        env += coef * (gateNow - env);
+                        ph += dt; if (ph >= 1) ph -= 1;
+                        const float sw = 2 * ph - 1 - sb::polyBlep(ph, dt);
+                        rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5;
+                        const float nv = (float)(int32_t)(rs & 0xffffff) * (1.0f / 8388608.0f) - 1.0f;
+                        float s = (sw * saw + nv * nz) * env;
+                        if (in) s += in[k] * 2.0f;
+                        if (fd) s += fd[k] * 2.0f;
+                        out[k] = (b1.bp(s) + b2.bp(s) * 0.7f + b3.bp(s) * 0.4f) * lv;
+                    }
+                else
+                    for (int k = i; k < kEnd; ++k)
+                    {
+                        env += coef * (gateNow - env);
+                        float s = 0;
+                        if (in) s += in[k] * 2.0f;
+                        if (fd) s += fd[k] * 2.0f;
+                        out[k] = (b1.bp(s) + b2.bp(s) * 0.7f + b3.bp(s) * 0.4f) * lv;
+                    }
+                if (hold > 0) { hold = std::max(0, hold - (kEnd - i) * hop); if (hold == 0 && nVowelNotes == 0 && !padHeld) gate = 0; }
+                len -= kEnd - i;
+                i = kEnd;
+                kEnd = i + len;
+            }
+        }
+        vowel.b1 = b1; vowel.b2 = b2; vowel.b3 = b3;
+        vowel.env = env; vowel.phase = ph; vowel.rng.s = rs;
+        vowelHold = hold; vowel.gate = gate;
+    }
+
     // ------------------------------------------------------------------ process (after Processor::processBlock)
     void process(const float* inL, const float* inR, float* L, float* R, int N) override
     {
         if (!maker || !plan) { std::fill(L, L + N, 0.0f); std::fill(R, R + N, 0.0f); return; }
+        SPP0
+        const float qual = EngineApi::quality();   // 1 normal .. 0.5 overloaded: shed voices, bands, grains
+        lowPower = p(LOWPOWER) > 0.5f || qual < 0.75f;   // overloaded: the cheap paths even when low power is off
         if (lastMicro != (int)p(MICRO)) updateTuning();
         maker->want((int)p(LOOP_UNIT), p(VOICE) > 0.5f);
         const sb::Bank* b = maker->current();
@@ -542,12 +682,12 @@ public:
         maker->acknowledge(b);
 
         // inputs: the Tap (or what the patch bay sends) = the vowel chart's "ingang" and the vocoder's carrier
-        bool hasCar = false;
-        {
-            double ss = 0;
+        // (only the vocoder asks: measured when it runs)
+        auto hasCarrier = [&] {
+            float ss = 0;
             for (int i = 0; i < N; ++i) { const float m = 0.5f * (inL[i] + inR[i]); ss += m * m; }
-            hasCar = ss / N > 1.0e-8;
-        }
+            return ss / (float)N > 1.0e-8f;
+        };
 
         // the clock: the engine's
         Clock& ck = EngineApi::clock();
@@ -627,10 +767,10 @@ public:
         float pkLoop = 0, pkCloud = 0, pkWh = 0, pkVow = 0, pkG = 0, pkSpk = 0;
         static const int kScale[] = { 0, 3, 5, 7, 10, 12, 15, 17 };
 
+        SPP(0)
         // stage 1: the lesson loop, the words played by keys, the cloud, the whispers.
         // Skipped entirely (zeros) when nothing in it is on or still sounding.
-        const float qual = EngineApi::quality();   // 1 normal .. 0.5 overloaded: shed voices, bands, grains
-        const int maxGrains = clampi((int)(40 * qual), 8, 40);
+        const int maxGrains = clampi((int)((lowPower ? 16 : 40) * qual), 8, 40);
         bool stage1 = (loopOn && b && cycleLen > 0) || (cloudOn && b && density > 0.01f) || whisperTail > 0
                       || loopVoice.active || loopWhisper.active;
         for (const auto& s : shots) stage1 |= s.active;
@@ -641,106 +781,129 @@ public:
             std::memset(cloudL.data(), 0, sizeof(float) * (size_t)N); std::memset(cloudR.data(), 0, sizeof(float) * (size_t)N);
             std::memset(whisL.data(), 0, sizeof(float) * (size_t)N); std::memset(whisR.data(), 0, sizeof(float) * (size_t)N);
         }
-        for (int i = 0; stage1 && i < N; ++i)
+        // in passes over the block (one voice / grain at a time, not every voice at every sample)
+        if (stage1)
         {
+            float *wl = wordsL.data(), *wr = wordsR.data(), *cl = cloudL.data(), *cr = cloudR.data(), *wi = whisIn.data();
+            const size_t bytes = sizeof(float) * (size_t)N;
+            std::memset(wl, 0, bytes); std::memset(wr, 0, bytes); std::memset(cl, 0, bytes); std::memset(cr, 0, bytes); std::memset(wi, 0, bytes);
+            // a. the lesson loop on the clock: per sample (the bar lines and the word onsets fall anywhere in a block)
             if (loopOn && b && cycleLen > 0)
-            {
-                const double pp = ppq + i * ppqPerSample;
-                const long long cyc = (long long)std::floor(pp / cycleLen);
-                if (cyc != lastCycle)
+                for (int i = 0; i < N; ++i)
                 {
-                    lastCycle = cyc; whisperFired = false; echoFired = false;
-                    loopItem = pickLessonItem(*b, loopSet);
-                    if (loopItem >= 0)
+                    const double pp = ppq + i * ppqPerSample;
+                    const long long cyc = (long long)std::floor(pp / cycleLen);
+                    if (cyc != lastCycle)
                     {
-                        loopVoice.start(&b->items[(size_t)loopItem].nlS, loopItem, loopRate, 1.0f);
-                        loopWord = -1; shownItem = loopItem; shownWord = -1;
-                        if (echoOn) plan->requestItem(loopItem);
-                    }
-                }
-                const bool answer = gapBars > 0 && pp - (double)cyc * cycleLen >= barLen * callBars;
-                if (!whisperFired && answer && whisperOn)
-                {
-                    whisperFired = true;
-                    if (loopItem >= 0 && loopItem < (int)b->items.size()) loopWhisper.start(&b->items[(size_t)loopItem].enS, loopItem, sb::kBankRate / sr, 1.0f);
-                }
-                if (!echoFired && answer && echoOn) { echoFired = true; if (echoAt < 0) echoAt = i; }
-                if (loopVoice.active && loopItem >= 0 && loopItem < (int)b->items.size())
-                {
-                    const auto& ons = b->items[(size_t)loopItem].onsets;
-                    const int w = loopWord + 1;
-                    if (w < (int)ons.size() && loopVoice.pos >= ons[(size_t)w])
-                    {
-                        loopWord = w; shownWord = w;
-                        if (nOnsets < 16) onsets[nOnsets++] = { i, clampi((int)p(ROOT) + 12 + kScale[w % 8], 0, 127) };
-                        wordEnv = 1.0f;
-                    }
-                }
-            }
-            float wIn = 0, loopL = 0, loopR = 0;
-            if (b)
-            {
-                const float lv = loopVoice.tick() * lLoop; loopL += lv; loopR += lv;
-                wIn += loopWhisper.tick();
-                for (auto& s : shots)
-                {
-                    if (!s.active) continue;
-                    const float v = s.tick() * lLoop;
-                    loopL += v * (1 - s.pan); loopR += v * (1 + s.pan);
-                }
-            }
-            wordsL[i] = loopL; wordsR[i] = loopR;
-
-            if (cloudOn && b && density > 0.01f)
-            {
-                grainCountdown -= 1;
-                if (grainCountdown <= 0)
-                {
-                    grainCountdown = sr / density * (0.5 + rng.next());
-                    int item = -1;
-                    int nh = 0, pickH = -1;
-                    for (int k = 0; k < 1024 && k < (int)b->items.size(); ++k) if (heldItems[k]) { ++nh; if (rng.next() * nh < 1.0f) pickH = k; }
-                    if (pickH >= 0) item = pickH;
-                    else if (!b->pool.empty()) item = b->pool[(size_t)(rng.next() * b->pool.size()) % b->pool.size()];
-                    if (item >= 0 && item < (int)b->items.size())
-                    {
-                        const auto& it = b->items[(size_t)item];
-                        const bool en = rng.next() < cWhisper && !it.enS.empty();
-                        const auto& d = en ? it.enS : it.nlS;
-                        for (int gi = 0; gi < maxGrains; ++gi)
+                        lastCycle = cyc; whisperFired = false; echoFired = false;
+                        loopItem = pickLessonItem(*b, loopSet);
+                        if (loopItem >= 0)
                         {
-                            auto& g = grains[gi];
-                            if (g.active || d.empty()) continue;
-                            const float centre = clampf(posP + scatter * rng.bi() * 0.5f, 0.0f, 1.0f);
-                            g.data = &d; g.len = std::max(16, (int)(sizeMs * 0.001 * sr));
-                            double inc = sb::kBankRate / sr * std::pow(2.0, (cPitch + (scatter * 0.3f) * rng.bi()) / 12.0);
-                            if (rng.next() < revP) inc = -inc;
-                            g.inc = inc; g.pos = centre * (double)d.size(); g.age = 0;
-                            const float pan = spread * rng.bi();
-                            g.panL = std::sqrt(0.5f * (1 - pan)); g.panR = std::sqrt(0.5f * (1 + pan));
-                            g.gain = 0.6f; g.whisper = en; g.active = true;
-                            break;
+                            loopVoice.start(&b->items[(size_t)loopItem].nlS, loopItem, loopRate, 1.0f);
+                            loopWord = -1; shownItem = loopItem; shownWord = -1;
+                            if (echoOn) plan->requestItem(loopItem);
                         }
                     }
+                    const bool answer = gapBars > 0 && pp - (double)cyc * cycleLen >= barLen * callBars;
+                    if (!whisperFired && answer && whisperOn)
+                    {
+                        whisperFired = true;
+                        if (loopItem >= 0 && loopItem < (int)b->items.size()) loopWhisper.start(&b->items[(size_t)loopItem].enS, loopItem, sb::kBankRate / sr, 1.0f);
+                    }
+                    if (!echoFired && answer && echoOn) { echoFired = true; if (echoAt < 0) echoAt = i; }
+                    if (loopVoice.active && loopItem >= 0 && loopItem < (int)b->items.size())
+                    {
+                        const auto& ons = b->items[(size_t)loopItem].onsets;
+                        const int w = loopWord + 1;
+                        if (w < (int)ons.size() && loopVoice.pos >= ons[(size_t)w])
+                        {
+                            loopWord = w; shownWord = w;
+                            if (nOnsets < 16) onsets[nOnsets++] = { i, clampi((int)p(ROOT) + 12 + kScale[w % 8], 0, 127) };
+                            wordEnv = 1.0f;
+                        }
+                    }
+                    const float lv = loopVoice.tick() * lLoop;
+                    wl[i] += lv; wr[i] += lv;
+                    wi[i] += loopWhisper.tick();
                 }
-            }
-            float cl = 0, cr = 0;
-            for (auto& g : grains)
+            else if (b)
             {
-                if (!g.active) continue;
-                const float v = g.tick();
-                if (g.whisper) wIn += v * 0.7f;
-                else { cl += v * g.panL; cr += v * g.panR; }
+                // the loop switched off: what it was saying finishes
+                loopVoice.render(wl, wr, N, lLoop, lLoop);
+                loopWhisper.render(wi, nullptr, N, 1.0f, 0.0f);
             }
-            cloudL[i] = cl; cloudR[i] = cr;
+            // b. the words played by the keys
+            if (b) for (auto& sh : shots) if (sh.active) sh.render(wl, wr, N, lLoop * (1 - sh.pan), lLoop * (1 + sh.pan));
+            // c. the cloud: the grains render a segment at a time, split where a new one starts
+            const bool spawning = cloudOn && b && density > 0.01f;
+            int from = 0, t = 0;
+            while (true)
             {
-                const float w = (wIn != 0.0f || whisperTail > 0) ? whisper.process(wIn) * lWh : 0.0f;
-                if (wIn != 0.0f) whisperTail = (int)sr; else if (whisperTail > 0) --whisperTail;
-                whisL[i] = w * 0.9f; whisR[i] = w;
+                int sp = N;
+                if (spawning)
+                {
+                    sp = t + std::max(0, (int)std::ceil(grainCountdown) - 1);
+                    if (sp >= N) { grainCountdown -= (double)(N - t); sp = N; }
+                }
+                for (auto& g : grains) if (g.active) g.render(cl + from, cr + from, wi + from, sp - from);
+                if (sp >= N) break;
+                // a new grain at sp (it sounds from sp on)
+                grainCountdown = sr / density * (0.5 + rng.next());
+                int item = -1;
+                int nh = 0, pickH = -1;
+                for (int k = 0; k < 1024 && k < (int)b->items.size(); ++k) if (heldItems[k]) { ++nh; if (rng.next() * nh < 1.0f) pickH = k; }
+                if (pickH >= 0) item = pickH;
+                else if (!b->pool.empty()) item = b->pool[(size_t)(rng.next() * b->pool.size()) % b->pool.size()];
+                if (item >= 0 && item < (int)b->items.size())
+                {
+                    const auto& it = b->items[(size_t)item];
+                    const bool en = rng.next() < cWhisper && !it.enS.empty();
+                    const auto& d = en ? it.enS : it.nlS;
+                    for (int gi = 0; gi < maxGrains; ++gi)
+                    {
+                        auto& g = grains[gi];
+                        if (g.active || d.empty()) continue;
+                        const float centre = clampf(posP + scatter * rng.bi() * 0.5f, 0.0f, 1.0f);
+                        g.data = &d; g.len = std::max(16, (int)(sizeMs * 0.001 * sr));
+                        double inc = sb::kBankRate / sr * std::pow(2.0, (cPitch + (scatter * 0.3f) * rng.bi()) / 12.0);
+                        if (rng.next() < revP) inc = -inc;
+                        g.inc = inc; g.pos = centre * (double)d.size(); g.age = 0;
+                        const float pan = spread * rng.bi();
+                        g.panL = std::sqrt(0.5f * (1 - pan)); g.panR = std::sqrt(0.5f * (1 + pan));
+                        g.gain = 0.6f; g.whisper = en; g.active = true;
+                        break;
+                    }
+                }
+                from = sp; t = sp + 1;
             }
-            pkLoop = std::max(pkLoop, std::fabs(loopL)); pkCloud = std::max(pkCloud, std::fabs(cl) * lCloud); pkWh = std::max(pkWh, std::fabs(whisR[i]));
+            pkLoop = peakAbs(wl, N);
+            pkCloud = peakAbs(cl, N) * lCloud;
+        }
+        SPP(13)
+        // the whispers (a 12-band noise vocoder): a pass of their own, only while they sound (+ 1 s of tail);
+        // low power runs it at half the rate
+        if (stage1)
+        {
+            if (!lowPower && whisHalf) { whisHalf = false; whisper.prepare((float)sr); }
+            int lastIn = -1;
+            for (int i = 0; i < N; ++i) if (whisIn[i] != 0.0f) lastIn = i;
+            if (lastIn >= 0 || whisperTail > 0)
+            {
+                float* wo = whisR.data();
+                const float* wi = whisIn.data();
+                if (!lowPower) for (int i = 0; i < N; ++i) wo[i] = whisper.process(wi[i]) * lWh;
+                else
+                {
+                    if (!whisHalf) { whisHalf = true; whisper.prepare(0.5f * (float)sr); whisUp.reset(); }
+                    whisUp.run(wo, N, [&](int j) { const int j1 = j + 1 < N ? j + 1 : j; return whisper.process(0.5f * (wi[j] + wi[j1])) * lWh; });
+                }
+                for (int i = 0; i < N; ++i) { whisL[i] = wo[i] * 0.9f; pkWh = std::max(pkWh, std::fabs(wo[i])); }
+                whisperTail = lastIn >= 0 ? (int)sr - (N - 1 - lastIn) : std::max(0, whisperTail - N);
+            }
+            else { std::memset(whisL.data(), 0, sizeof(float) * (size_t)N); std::memset(whisR.data(), 0, sizeof(float) * (size_t)N); }
         }
 
+        SPP(1)
         // routing
         const bool vowelOn = p(VOWEL_ON) > 0.5f;
         const int glide = (int)p(VOWEL_GLIDE), src = (int)p(VOWEL_SRC);
@@ -769,6 +932,7 @@ public:
         spraakWasOn = run;
         if (run || anyActive)
         {
+            for (auto& v : voices) v.setHalfRate(lowPower);
             if (loopToVoc || cloudToVoc)
                 for (int i = 0; i < N; ++i)
                     bankMod[i] = (loopToVoc ? 0.5f * (wordsL[i] + wordsR[i]) : 0.0f) + (cloudToVoc ? 0.5f * (cloudL[i] + cloudR[i]) * lCloud : 0.0f);
@@ -883,10 +1047,11 @@ public:
                 }
                 for (int k = nSpeech; k < 4; ++k) if (voices[k].active()) voices[k].stop();
             }
+            SPP(2)
             if (engine == 0) std::copy(speech.begin(), speech.begin() + N, spk.begin());
             else
             {
-                const bool extC = engine == 1 && hasCar;
+                const bool extC = engine == 1 && hasCarrier();
                 const int nCar = std::max(1, poly);
                 float carFreq[4];
                 for (int k = 0; k < nCar; ++k)
@@ -897,14 +1062,38 @@ public:
                     const float det = nCar > 1 ? fine * ((float)k - (nCar - 1) * 0.5f) / std::max(1.f, (nCar - 1) * 0.5f) : 0.f;
                     carFreq[k] = hz(note + centsTable[clampi((int)note, 0, 127)] / 100.f + det / 100.f + (engine == 2 ? 0.f : pitchSemis));
                 }
-                vocoder.configure(std::max(8, (int)std::lround(p(BANDS) * qual)), formantScale, bright);
                 const int wave = (int)p(CARRIER);
                 const bool fromBank = loopToVoc || cloudToVoc;
-                for (int i = 0; i < N; ++i)
+                const float* md = fromBank ? bankMod.data() : speech.data();
+                const float mg = fromBank ? 0.5f : 1.0f;
+                if (!lowPower)
                 {
-                    const float m = fromBank ? bankMod[i] * 0.5f : speech[i];
-                    const float c = extC ? 0.5f * (inL[i] + inR[i]) : carrierOsc.tick(carFreq, nCar, wave);
-                    spk[i] = vocoder.tick(m, c);
+                    vocoder.setRate((float)sr);
+                    carrierOsc.prepare((float)sr);
+                    vocoder.configure(std::max(8, (int)std::lround(p(BANDS) * qual)), formantScale, bright);
+                    for (int i = 0; i < N; ++i)
+                    {
+                        const float m = md[i] * mg;
+                        const float c = extC ? 0.5f * (inL[i] + inR[i]) : carrierOsc.tick(carFreq, nCar, wave);
+                        spk[i] = vocoder.tick(m, c);
+                    }
+                }
+                else
+                {
+                    // low power: the bands (and the carrier) at half the rate; the sibilance high-pass stays at the
+                    // full rate
+                    if (vocoder.rate() != 0.5f * (float)sr) { vocoder.setRate(0.5f * (float)sr); vocUp.reset(); }
+                    carrierOsc.prepare(0.5f * (float)sr);
+                    vocoder.configure(std::max(8, (int)std::lround(p(BANDS) * qual)), formantScale, bright);
+                    float* o = spk.data();
+                    vocUp.run(o, N, [&](int j) {
+                        const int j1 = j + 1 < N ? j + 1 : j;
+                        const float m = 0.5f * (md[j] + md[j1]) * mg;
+                        const float c = extC ? 0.25f * (inL[j] + inR[j] + inL[j1] + inR[j1]) : carrierOsc.tick(carFreq, nCar, wave);
+                        return vocoder.tickBands(m, c);
+                    });
+                    const float nrm = vocoder.norm();
+                    for (int i = 0; i < N; ++i) o[i] = (o[i] + vocoder.hpTick(md[i] * mg)) * nrm;
                 }
             }
             meterLevel = voices[0].meter();
@@ -919,10 +1108,12 @@ public:
             meterLevel = 0; speakingNow = false;
         }
         nev = 0;
+        SPP(3)
 
-        // stage 3: the vowel chart, the g, the effects, the mix
+        // stage 3: the vowel chart, the g, the effects, the mix. Each part is its own pass over the block and runs only
+        // when it sounds (flags per block, not checks per sample); low power runs the vowel chart and the room at half
+        // the rate.
         const float vRate = p(VOWEL_RATE), vNoise = p(VOWEL_NOISE), vQ = p(VOWEL_Q), vShift = std::pow(2.0f, p(VOWEL_SHIFT) / 12.0f);
-        const float vAtk = 1 - std::exp(-1.0f / (p(VOWEL_ATTACK) * (float)sr)), vRel = 1 - std::exp(-1.0f / (p(VOWEL_RELEASE) * (float)sr));
         const float fSmooth = 1 - std::exp(-1.0f / (0.01f * (float)sr));
         const bool female = p(VOICE) > 0.5f;
         const float fF1 = female ? 1.17f : 1.0f, fF2 = female ? 1.18f : 1.0f, fF3 = female ? 1.15f : 1.0f;
@@ -934,7 +1125,6 @@ public:
         }
         const bool gOn = p(G_ON) > 0.5f || gTouch;
         const float gSoft = cl01(p(G_SOFT) + off[dGSoft]), gRasp = p(G_RASP), gVoice = p(G_VOICE), gHarm = p(G_HARM);
-        const float gRel = 1 - std::exp(-1.0f / (p(G_RELEASE) * (float)sr));
         const float vxOff = off[dVowelX], vyOff = off[dVowelY];
         const bool fxAll = (int)p(FX_SRC) == 1;
         const float spkGain = p(LEVEL) * 1.2f;
@@ -949,9 +1139,11 @@ public:
         const int dlySamples = clampi((int)(dlyQ[clampi((int)p(DLYTIME), 0, 5)] * 60.0 / bpm * sr), 1, dsz - 2);
         const float fb = p(DLYFB);
         const int wsz = (int)widthBuf.size();
+        const bool useWidth = width > 0.0005f, useDelay = dlyMix > 0.0005f, useCrush = down > 1 || bits < 16;
         bool spkPresent = speakingNow;
         if (!spkPresent) for (int i = 0; i < N; i += 16) if (std::fabs(spk[i]) > 1.0e-6f) { spkPresent = true; break; }
-        if (spkPresent || fxAll) fxTail = (int)(sr * 12.0);
+        // the fx keep running after the speech stops while something rings on: the echo (12 s) or the width taps (~20 ms)
+        if (spkPresent || fxAll) fxTail = std::max(fxTail, useDelay ? (int)(sr * 12.0) : 4096);
         const bool fxRun = fxTail > 0;
         if (fxRun) fxTail -= N;
         // per-block controls: the width taps move at 0.25 Hz, so once per block is plenty
@@ -960,126 +1152,186 @@ public:
         const float wd2 = (0.017f + 0.002f * std::cos(6.2831853f * widthPhase)) * (float)sr;
         const int wi1 = (int)wd1, wi2 = (int)wd2;
         const float wf1 = wd1 - (float)wi1, wf2 = wd2 - (float)wi2;
-        const bool useWidth = width > 0.0005f, useDelay = dlyMix > 0.0005f, useCrush = down > 1 || bits < 16;
         // the vowel chart's formants follow at a control rate (every 16 samples)
         const float fSmooth16 = 1.0f - std::pow(1.0f - fSmooth, 16.0f);
 
-        for (int i = 0; i < N; ++i)
+        SPP(4)
+        // a. the bank layers (loop, words, cloud, whispers) into the mix
+        if (stage1)
         {
-            float l = 0, r = 0;
-            const float loopL = wordsL[i], loopR = wordsR[i];
-            const float cl = cloudL[i], cr = cloudR[i];
-            const float s = spk[i];
-            float vowelFeed = 0;
-            if (loopToVoc) {}
-            else if (loopToVowel) vowelFeed += 0.5f * (loopL + loopR); else { l += loopL; r += loopR; }
-            if (cloudToVoc) {}
-            else if (cloudToVowel) vowelFeed += 0.5f * (cl + cr) * lCloud; else { l += cl * lCloud; r += cr * lCloud; }
-            if (spraakToVowel) vowelFeed += s * spkGain * 1.5f;
-            l += whisL[i]; r += whisR[i];
+            const float wg = (loopToVoc || loopToVowel) ? 0.0f : 1.0f, cg = (cloudToVoc || cloudToVowel) ? 0.0f : lCloud;
+            const float *wl = wordsL.data(), *wr = wordsR.data(), *cl = cloudL.data(), *cr = cloudR.data(), *hl = whisL.data(), *hr = whisR.data();
+            for (int i = 0; i < N; ++i) { L[i] = wl[i] * wg + cl[i] * cg + hl[i]; R[i] = wr[i] * wg + cr[i] * cg + hr[i]; }
+        }
+        else { std::memset(L, 0, sizeof(float) * (size_t)N); std::memset(R, 0, sizeof(float) * (size_t)N); }
+        if (spkPresent) pkSpk = peakAbs(spk.data(), N) * spkGain;
 
-            if (vowelOn || padHeld || vowelHold > 0 || vowel.env > 1e-4f)
+        SPP(9)
+        // b. the vowel chart
+        if (vowelOn || padHeld || vowelHold > 0 || vowel.env > 1e-4f)
+        {
+            float* feed = vfeed.data();
+            if (src >= 4)
+                for (int i = 0; i < N; ++i)
+                    feed[i] = (loopToVowel ? 0.5f * (wordsL[i] + wordsR[i]) : 0.0f) + (cloudToVowel ? 0.5f * (cloudL[i] + cloudR[i]) * lCloud : 0.0f)
+                              + (spraakToVowel ? spk[i] * spkGain * 1.5f : 0.0f);
+            const bool tapSrc = src == 2 || src == 3;
+            float* in = vin.data();
+            if (tapSrc) for (int i = 0; i < N; ++i) in[i] = 0.5f * (inL[i] + inR[i]);
+            const VowelCtl vc { cl01(p(VOWEL_X) + vxOff), cl01(p(VOWEL_Y) + vyOff), vRate, vQ, vShift, fF1, fF2, fF3, fSmooth16,
+                                p(VOWEL_ATTACK), p(VOWEL_RELEASE), lVow, src == 1 ? 1.0f : vNoise, glide, src, vowelOn };
+            float* vb = vtmp.data();
+            if (!lowPower)
             {
-                float x = cl01(p(VOWEL_X) + vxOff), y = cl01(p(VOWEL_Y) + vyOff);
-                if (glide > 0)
-                {
-                    glidePh += vRate / (float)sr; if (glidePh >= 1) glidePh -= 1;
-                    if ((i & 15) == 0) glideT = 0.5f - 0.5f * std::cos(2 * kPi * glidePh);
-                    const auto& gl = sb::glides()[(size_t)glide - 1];
-                    x = gl.x0 + (gl.x1 - gl.x0) * glideT; y = gl.y0 + (gl.y1 - gl.y0) * glideT;
-                }
-                if (vowelHold > 0 && --vowelHold == 0 && nVowelNotes == 0 && !padHeld) vowel.gate = 0;
-                if ((i & 15) == 0)
-                {
-                    padX = x; padY = y;
-                    float f1, f2, f3;
-                    sb::formantsAt(x, y, f1, f2, f3);
-                    f1s += fSmooth16 * (f1 * fF1 * vShift - f1s); f2s += fSmooth16 * (f2 * fF2 * vShift - f2s); f3s += fSmooth16 * (f3 * fF3 * vShift - f3s);
-                    vowel.b1.set(f1s, 6.0f * vQ, vowel.sr); vowel.b2.set(f2s, 9.0f * vQ, vowel.sr); vowel.b3.set(f3s, 12.0f * vQ, vowel.sr);
-                }
-                float srcSig = 0;
-                const float inMono = 0.5f * (inL[i] + inR[i]);
-                const bool synthSrc = src == 0 || src == 1 || src == 3;
-                const float gateNow = (vowelOn || padHeld || vowelHold > 0) ? vowel.gate : 0.0f;
-                vowel.env += (gateNow > vowel.env ? vAtk : vRel) * (gateNow - vowel.env);
-                if (synthSrc) srcSig += vowel.osc(src == 1 ? 1.0f : vNoise) * vowel.env;
-                if (src == 2 || src == 3) srcSig += inMono * 2.0f;
-                if (src >= 4) srcSig += vowelFeed * 2.0f;
-                const float v = (vowel.b1.bp(srcSig) + vowel.b2.bp(srcSig) * 0.7f + vowel.b3.bp(srcSig) * 0.4f) * 0.5f * lVow;
-                l += v; r += v;
-                pkVow = std::max(pkVow, std::fabs(v));
+                if (vowelHalf) { vowelHalf = false; vowelCtl = 0; }
+                renderVowel(vb, N, tapSrc ? in : nullptr, src >= 4 ? feed : nullptr, (float)sr, 1, vc);
             }
-
-            if (gOn || gHold > 0 || gv.env > 1e-5f)
+            else
+            {
+                // half the rate: the inputs pair-averaged down, the chart, the half-band interpolator back up
+                if (!vowelHalf) { vowelHalf = true; vowelCtl = 0; vowelUp.reset(); }
+                const int m = vowelUp.need(N);
+                float* hb = vhalf.data();
+                if (tapSrc) vowelUp.decimate(in, N, in);      // in place: index k <= 2 k + first
+                if (src >= 4) vowelUp.decimate(feed, N, feed);
+                renderVowel(hb, m, tapSrc ? in : nullptr, src >= 4 ? feed : nullptr, 0.5f * (float)sr, 2, vc);
+                vowelUp.runBuf(vb, N, hb);
+            }
+            for (int i = 0; i < N; ++i) { L[i] += vb[i]; R[i] += vb[i]; }
+            pkVow = peakAbs(vb, N);
+        }
+        SPP(10)
+        // c. the g
+        if (gOn || gHold > 0 || gv.env > 1e-5f)
+        {
+            const float gRel = 1 - std::exp(-1.0f / (p(G_RELEASE) * (float)sr));
+            for (int i = 0; i < N; ++i)
             {
                 if (gHold > 0 && --gHold == 0 && nGNotes == 0 && !gTouch) gv.gate = 0;
+                if (gv.env < 1e-5f && gv.gate == 0 && gHold == 0) break;   // (gv.tick returns 0 from here on)
                 const float g = gv.tick(gSoft, gRasp, gVoice, gHarm, gRel) * 0.5f * lG;
-                l += g; r += g;
+                L[i] += g; R[i] += g;
                 pkG = std::max(pkG, std::fabs(g));
             }
+        }
 
-            if (fxRun)
+        SPP(11)
+        // d. the speech effects: bitcrush, width, ping-pong echo (fxL/fxR = what goes on to the master and the reverb)
+        if (fxRun)
+        {
+            float *xs = fxS.data(), *bl = fxL.data(), *br = fxR.data();
+            if (spraakToVowel) std::memset(xs, 0, sizeof(float) * (size_t)N);
+            else std::memcpy(xs, spk.data(), sizeof(float) * (size_t)N);
+            if (fxAll)
             {
-                float xs = spraakToVowel ? 0.0f : s, bl = 0, br = 0;
-                if (fxAll) { bl = l; br = r; l = 0; r = 0; }
-                if (useCrush)
+                std::memcpy(bl, L, sizeof(float) * (size_t)N); std::memcpy(br, R, sizeof(float) * (size_t)N);
+                std::memset(L, 0, sizeof(float) * (size_t)N); std::memset(R, 0, sizeof(float) * (size_t)N);
+            }
+            else { std::memset(bl, 0, sizeof(float) * (size_t)N); std::memset(br, 0, sizeof(float) * (size_t)N); }
+            if (useCrush)
+                for (int i = 0; i < N; ++i)
                 {
-                    if (down > 1) { if (crushCount++ % down == 0) { crushS = xs; crushL = bl; crushR = br; } xs = crushS; bl = crushL; br = crushR; }
-                    if (bits < 16) { xs = std::round(xs * q) / q; bl = std::round(bl * q) / q; br = std::round(br * q) / q; }
+                    if (down > 1) { if (crushCount++ % down == 0) { crushS = xs[i]; crushL = bl[i]; crushR = br[i]; } xs[i] = crushS; bl[i] = crushL; br[i] = crushR; }
+                    if (bits < 16) { xs[i] = std::round(xs[i] * q) / q; bl[i] = std::round(bl[i] * q) / q; br[i] = std::round(br[i] * q) / q; }
                 }
-                xs *= spkGain;
+            float* wb = widthBuf.data();
+            const int wm = wsz - 1;
+            const float wAmt = 0.5f * width * 1.6f;
+            for (int i = 0; i < N; ++i)
+            {
+                const float x = xs[i] * spkGain;
+                wb[widthW] = x + 0.5f * (bl[i] + br[i]);
                 float side = 0;
-                widthBuf[(size_t)widthW] = xs + 0.5f * (bl + br);
                 if (useWidth)
                 {
-                    auto tap = [&](int di, float fr) {
-                        const float a = widthBuf[(size_t)((widthW - di + wsz) & (wsz - 1))], bb = widthBuf[(size_t)((widthW - di - 1 + wsz) & (wsz - 1))];
-                        return a + (bb - a) * fr; };
-                    side = 0.5f * (tap(wi1, wf1) - tap(wi2, wf2)) * width * 1.6f;
+                    const float a1 = wb[(widthW - wi1) & wm], b1 = wb[(widthW - wi1 - 1) & wm];
+                    const float a2 = wb[(widthW - wi2) & wm], b2 = wb[(widthW - wi2 - 1) & wm];
+                    side = ((a1 + (b1 - a1) * wf1) - (a2 + (b2 - a2) * wf2)) * wAmt;
                 }
-                widthW = (widthW + 1) & (wsz - 1);
-                const float fl = xs + bl + side, fr = xs + br - side;
-                if (useDelay)
+                widthW = (widthW + 1) & wm;
+                bl[i] = x + bl[i] + side;
+                br[i] = x + br[i] - side;
+            }
+            if (useDelay)
+                for (int i = 0; i < N; ++i)
                 {
                     int rd = dlyW - dlySamples; if (rd < 0) rd += dsz;
                     const float dl = dlyL[(size_t)rd], dr = dlyR[(size_t)rd];
-                    dlyL[(size_t)dlyW] = 0.5f * (fl + fr) + dr * fb;
+                    dlyL[(size_t)dlyW] = 0.5f * (bl[i] + br[i]) + dr * fb;
                     dlyR[(size_t)dlyW] = dl * fb;
                     if (++dlyW >= dsz) dlyW = 0;
-                    fxL[i] = fl + dl * dlyMix; fxR[i] = fr + dr * dlyMix;
+                    bl[i] += dl * dlyMix; br[i] += dr * dlyMix;
                 }
-                else { fxL[i] = fl; fxR[i] = fr; }
-            }
-            pkSpk = std::max(pkSpk, std::fabs(s) * spkGain);
-            L[i] = l; R[i] = r;
         }
+        SPP(12)
         if (fxRun) for (int i = 0; i < N; ++i) { L[i] = (L[i] + tanhFast(fxL[i])) * master; R[i] = (R[i] + tanhFast(fxR[i])) * master; }
         else for (int i = 0; i < N; ++i) { L[i] *= master; R[i] *= master; }
 
         // one shared room for the fx reverb send and the space (an FDN is linear: two sends into one verb = two verbs
-        // of the same size); skipped when both are at 0
+        // of the same size); skipped when both are at 0, and once its tail has died away after the last input
+        SPP(5)
         const float space = p(SPACE);
         const bool useRoom = space > 0.001f, useFxVerb = fxRun && revMix > 0.0005f;
         if (useRoom || useFxVerb)
         {
-            room.set(useRoom ? 0.55f + 0.4f * space : 0.05f + 0.9f * p(REVSIZE), useRoom ? 0.4f : 0.45f);
+            room.set(useRoom ? 0.55f + 0.4f * space : 0.05f + 0.9f * p(REVSIZE), useRoom ? 0.4f : 0.45f, lowPower);
             const float roomSend = useRoom ? 0.9f * space : 0.0f, fxSend = useFxVerb ? revMix * 1.1f * master : 0.0f;
             const float dry = useRoom ? 1.0f - 0.3f * space : 1.0f;
+            float *sl = roomL.data(), *sr2 = roomR.data();
+            const float* fl = useFxVerb ? fxL.data() : nullptr;
+            const float* fr = useFxVerb ? fxR.data() : nullptr;
+            float pin = 0;
+            if (!lowPower)
+            {
+                for (int i = 0; i < N; ++i)
+                {
+                    sl[i] = L[i] * roomSend + (fl ? fl[i] * fxSend : 0.0f);
+                    sr2[i] = R[i] * roomSend + (fr ? fr[i] * fxSend : 0.0f);
+                    pin = std::max(pin, std::fabs(sl[i]) + std::fabs(sr2[i]));
+                }
+                if (pin > 1.0e-6f) roomIdle = 0; else roomIdle += N;
+                if (roomIdle <= room.tail()) room.run(sl, sr2, N);
+            }
+            else
+            {
+                // half the rate: the sends made straight at the half rate (pair averages), the room, back up
+                float hl[kMaxBlock / 2 + 2], hr[kMaxBlock / 2 + 2];
+                const int m = room.upL.need(N);
+                room.upL.decimate(L, N, hl); room.upR.decimate(R, N, hr);
+                const float rs2 = roomSend;
+                for (int k = 0; k < m; ++k) { hl[k] *= rs2; hr[k] *= rs2; }
+                if (fl)
+                {
+                    float tl[kMaxBlock / 2 + 2], tr[kMaxBlock / 2 + 2];
+                    room.upL.decimate(fl, N, tl); room.upR.decimate(fr, N, tr);
+                    for (int k = 0; k < m; ++k) { hl[k] += tl[k] * fxSend; hr[k] += tr[k] * fxSend; }
+                }
+                pin = std::max(peakAbs(hl, m), peakAbs(hr, m));
+                if (pin > 1.0e-6f) roomIdle = 0; else roomIdle += N;
+                if (roomIdle <= room.tail())
+                {
+                    room.run(hl, hr, m);
+                    room.upL.runBuf(sl, N, hl); room.upR.runBuf(sr2, N, hr);
+                }
+            }
+            if (roomIdle <= room.tail()) for (int i = 0; i < N; ++i) { L[i] = L[i] * dry + sl[i]; R[i] = R[i] * dry + sr2[i]; }
+            else for (int i = 0; i < N; ++i) { L[i] *= dry; R[i] *= dry; }
+        }
+        SPP(6)
+        // the soft clip above 0.7 (and NaN / inf -> 0): one cheap pass finds the peak (a NaN / inf reads as above
+        // everything); the per-sample clip only when needed
+        float pkOut = std::max(peakAbs(L, N), peakAbs(R, N));
+        if (!(pkOut <= 0.7f))
+        {
+            pkOut = 0;
             for (int i = 0; i < N; ++i)
             {
-                float wl, wr;
-                room.process(L[i] * roomSend + fxL[i] * fxSend, R[i] * roomSend + fxR[i] * fxSend, wl, wr);
-                L[i] = L[i] * dry + wl; R[i] = R[i] * dry + wr;
-            }
-        }
-        float pkOut = 0;
-        for (int i = 0; i < N; ++i)
-        {
-            for (float* d : { &L[i], &R[i] })
-            {
-                const float x = std::isfinite(*d) ? *d : 0.0f, a = std::fabs(x);
-                *d = a <= 0.7f ? x : std::copysign(0.7f + 0.3f * std::tanh((a - 0.7f) / 0.3f), x);
-                pkOut = std::max(pkOut, std::fabs(*d));
+                for (float* d : { &L[i], &R[i] })
+                {
+                    const float x = std::isfinite(*d) ? *d : 0.0f, a = std::fabs(x);
+                    *d = a <= 0.7f ? x : std::copysign(0.7f + 0.3f * std::tanh((a - 0.7f) / 0.3f), x);
+                    pkOut = std::max(pkOut, std::fabs(*d));
+                }
             }
         }
 
@@ -1096,7 +1348,9 @@ public:
         const float pk[6] = { pkLoop, pkCloud, pkWh, pkVow, pkG, pkSpk };
         for (int k = 0; k < 6; ++k) setState(k, std::max(pk[k], st[k].load(std::memory_order_relaxed) * decay));
         setState(6, std::max(pkOut, st[6].load(std::memory_order_relaxed) * decay));
+        SPP(7)
         publish();
+        SPP(8)
     }
 
     // st: 0..5 layer levels (loop, wolk, whisper, klinker, g, spraak), 6 out, 7 speaking, 8 phoneme index, 9 word index,
@@ -1191,7 +1445,11 @@ private:
     sb::Rng rng;
     LiteRoom room;   // one light 4-line FDN shared by the space and the fx reverb (was a Freeverb pair)
     float glideT = 0;
-    std::vector<float> wordsL, wordsR, cloudL, cloudR, whisL, whisR, spk, fxL, fxR, bankMod, speech;
+    std::vector<float> wordsL, wordsR, cloudL, cloudR, whisL, whisR, spk, fxL, fxR, bankMod, speech, vfeed, vtmp, vin, vhalf, fxS, roomL, roomR, whisIn;
+    bool lowPower = true, vowelHalf = false, whisHalf = false;
+    float vowelAtX = -1, vowelAtY = -1, vowelF[3] = { 500, 1500, 2500 }, vowelSet[3] = {}, vowelSetQ = -1, vowelSetRate = 0;
+    int vowelCtl = 0, roomIdle = 0;
+    sb::Up2 vowelUp, vocUp, whisUp;
     std::vector<float> dlyL, dlyR, widthBuf;
     int dlyW = 0, widthW = 0;
     float widthPhase = 0;

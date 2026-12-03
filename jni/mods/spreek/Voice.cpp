@@ -15,15 +15,31 @@ inline float lerp (float a, float b, float t) { return a + (b - a) * t; }
 
 void Voice::prepare (double sampleRate)
 {
-    sr = sampleRate; T = (float) (1.0 / sr);
+    srFull = sampleRate;
+    setRates();
+    for (auto& x : r) x.reset();
+    np.reset(); nz.reset(); n1.reset(); n2.reset();
+    running = false; env = 0;
+}
+
+void Voice::setHalfRate (bool h)
+{
+    if (h == half) return;
+    half = h;
+    setRates();
+    for (auto& u : up) u = 0;
+    carry = false;
+}
+
+void Voice::setRates()
+{
+    sr = half ? srFull * 0.5 : srFull;
+    T = (float) (1.0 / sr);
     // Tafel: the render slews depend only on the rate: made once here, not on every render call
     kSlewAV = 1.f - std::exp (-1.f / (0.003f * (float) sr));
     kSlewF0 = 1.f - std::exp (-1.f / (0.018f * (float) sr));
     kEnvUp = 1.f - std::exp (-1.f / (0.004f * (float) sr));
     kEnvDn = 1.f - std::exp (-1.f / (0.025f * (float) sr));
-    for (auto& x : r) x.reset();
-    np.reset(); nz.reset(); n1.reset(); n2.reset();
-    running = false; env = 0;
 }
 
 void Voice::start (const Utterance& u, float startPoint)
@@ -214,14 +230,119 @@ void Voice::controlFrame (const VoiceParams& vp, int frameLen)
         const Tg nx = targets (seg + 1, 0.f);
         nf1 = std::max (1200.f, nx.f[1] * 1.1f);
     }
-    if (nf1 > 0) { n1.set (nf1 * nscale, nb1, (float) sr); n1g = ng1; } else n1g = 0;
-    if (nf2 > 0) { n2.set (nf2 * nscale, nb2, (float) sr); n2g = ng2; } else n2g = 0;
+    if (nf1 > 0) { n1.set (nf1 * nscale, nb1, (float) srFull); n1g = ng1; } else n1g = 0;
+    if (nf2 > 0) { n2.set (nf2 * nscale, nb2, (float) srFull); n2g = ng2; } else n2g = 0;
     if (nf1 > 0 || nbp > 0) nby = nbp;
 }
 
 void Voice::render (float* out, int n, const VoiceParams& vp, VoiceEvents* ev)
 {
     pendingEv = ev;
+    if (! half) renderFull (out, n, vp);
+    else
+    {
+        int j = 0;
+        if (carry && n > 0) { out[j++] = carryV; carry = false; }
+        float sumSq = 0;
+        while (j < n)
+        {
+            const int pairs = std::min ((n - j + 1) / 2, 256);
+            frameBase = j;
+            renderHalf (pairBuf, pairs, vp);
+            const int take = std::min (2 * pairs, n - j);
+            for (int k = 0; k < take; ++k) { out[j + k] = pairBuf[k]; sumSq += pairBuf[k] * pairBuf[k]; }
+            if (take < 2 * pairs) { carry = true; carryV = pairBuf[2 * pairs - 1]; }
+            j += take;
+        }
+        meterLevel = std::sqrt (sumSq / (float) std::max (1, n));
+    }
+    pendingEv = nullptr;
+}
+
+// the half-rate render: `pairs` source samples at sr = srFull / 2 -> 2 * pairs output samples
+void Voice::renderHalf (float* out, int pairs, const VoiceParams& vp)
+{
+    const float slewAV = kSlewAV, slewF0 = kSlewF0, envUp = kEnvUp, envDn = kEnvDn;
+    constexpr int kHalfFrame = kFrame / 2;   // the same control rate in time as the full-rate render
+    for (int i0 = 0; i0 < pairs; i0 += kHalfFrame)
+    {
+        const int len = std::min (kHalfFrame, pairs - i0);
+        frameOffset = frameBase + 2 * i0;
+        if (! running && env < 1.0e-4f && av < 1.0e-4f)
+        {
+            // silent: flush the interpolator with zeros
+            for (int k = 0; k < len; ++k)
+            {
+                up[0] = up[1]; up[1] = up[2]; up[2] = up[3]; up[3] = 0;
+                out[2 * (i0 + k)] = up[1];
+                out[2 * (i0 + k) + 1] = 0.5625f * (up[1] + up[2]) - 0.0625f * up[0];
+            }
+            continue;
+        }
+        controlFrame (vp, len);
+        const bool fric = af > 1.0e-4f || tgAF > 0.f;   // frication sounding this frame (at the full rate)
+        const float lvl = vp.level;
+        for (int k = 0; k < len; ++k)
+        {
+            av += (tgAV - av) * slewAV;
+            af += (tgAF - af) * afSlew;
+            ah += (tgAH - ah) * slewAV;
+            nas += (tgNas - nas) * slewAV;
+            f0s += (tgF0 - f0s) * slewF0;
+            env += (envTarget - env) * (envTarget > env ? envUp : envDn);
+
+            vibPhase += 5.5f * T; if (vibPhase >= 1.f) vibPhase -= 1.f;
+            phase += periodF0 * T;
+            if (phase >= 1.f)
+            {
+                phase -= std::floor (phase);
+                periodF0 = f0s * (1.f + jitter * gauss()) * (1.f + vibDepth * std::sin (6.2831853f * vibPhase));
+                periodF0 = std::clamp (periodF0, 20.f, 1800.f);
+                periodAmp = 1.f + shimmer * gauss();
+            }
+            const bool open = phase < oq;
+            const float x = phase / oq;
+            const float g = open ? (2.f * x - 3.f * x * x) : 0.f;
+            float src = g * av * periodAmp;
+            tiltY = (1.f - tiltA) * src + tiltA * tiltY;
+            src = tiltY * (1.f + 2.5f * tiltA);
+            const float asp = noise() * 0.70710678f * (ah + breath * av * (open ? 1.f : 0.25f));
+            float exc = src * kVoiceGain + asp * kAspGain;
+            if (nas > 0.002f) { const float nn = nz.tick (np.tick (exc)) * nasComp; exc += (nn - exc) * nas; }
+            float y = exc;
+            for (int f = 4; f >= 0; --f) y = r[f].tick (y);
+            float am = 1.f;
+            if (trillDepth > 0) { trillPhase += 26.f * T; if (trillPhase >= 1.f) trillPhase -= 1.f; am = 1.f - trillDepth * (0.5f + 0.5f * std::sin (6.2831853f * trillPhase)); }
+            const float ge = env * lvl;
+            float o = y * am * ge;
+            // DC blocker (at this rate: the same corner as 0.995 at the full rate)
+            const float d = o - dcX + 0.990025f * dcY; dcX = o; dcY = d;
+            // up to the full rate: x0 now, the half-band midpoint between x0 and x1 next
+            up[0] = up[1]; up[1] = up[2]; up[2] = up[3]; up[3] = d;
+            float e0 = up[1], e1 = 0.5625f * (up[1] + up[2]) - 0.0625f * (up[0] + up[3]);
+            if (fric)
+            {
+                const float s = kFricGain * ge;
+                const float fa = noise() * af, fb = noise() * af;
+                e0 += (n1.tick (fa) * n1g + n2.tick (fa) * n2g + fa * nby) * s;
+                e1 += (n1.tick (fb) * n1g + n2.tick (fb) * n2g + fb * nby) * s;
+            }
+            out[2 * (i0 + k)] = e0;
+            out[2 * (i0 + k) + 1] = e1;
+        }
+        // one check per frame: a NaN in a resonator stays there, so the last state shows it
+        if (! std::isfinite (r[0].y1) || ! std::isfinite (n1.y1) || ! std::isfinite (dcY))
+        {
+            for (auto& rr : r) rr.reset();
+            np.reset(); nz.reset(); n1.reset(); n2.reset(); dcX = dcY = 0;
+            for (auto& u : up) u = 0;
+            for (int k = 0; k < 2 * len; ++k) out[2 * i0 + k] = 0;
+        }
+    }
+}
+
+void Voice::renderFull (float* out, int n, const VoiceParams& vp)
+{
     const float slewAV = kSlewAV, slewF0 = kSlewF0, envUp = kEnvUp, envDn = kEnvDn;
     float sumSq = 0;
     for (int i0 = 0; i0 < n; i0 += kFrame)
@@ -277,7 +398,6 @@ void Voice::render (float* out, int n, const VoiceParams& vp, VoiceEvents* ev)
         }
     }
     meterLevel = std::sqrt (sumSq / (float) std::max (1, n));
-    pendingEv = nullptr;
 }
 
 } // namespace sm

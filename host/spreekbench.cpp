@@ -30,6 +30,12 @@ int main()
         for (int c = 0; c < 16; ++c) { v.render(out, 32, vp, nullptr); sink += out[0]; }
     }, 2000);
     printf("klatt voice (1 voice)        %.1f us\n", t);
+    v.setHalfRate(true);   // low power: source + cascade at 22.05 kHz, frication at the full rate
+    t = per512([&] {
+        if (v.finished()) v.start(u, 0);
+        for (int c = 0; c < 16; ++c) { v.render(out, 32, vp, nullptr); sink += out[0]; }
+    }, 2000);
+    printf("klatt voice, low power       %.1f us\n", t);
     MiniVerb mv; mv.init();
     printf("miniverb                     %.1f us\n", per512([&] { for (int i = 0; i < 512; ++i) { float l, r; mv.process(0.1f, 0.1f, l, r); sink += l; } }, 2000));
     return 0;
