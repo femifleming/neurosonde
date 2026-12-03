@@ -88,7 +88,7 @@ public final class Tap {
                 wifiLock.acquire();
             }
         } catch (Exception ignored) {}
-        return usb ? 3072 : 22050; // 70 ms over USB, 500 ms over WiFi (WiFi stalls of 100-200 ms are common)
+        return usb ? 3072 : 44100; // 70 ms over USB, 1 s over WiFi (stalls of a few hundred ms happen with several tablets; loose timing is fine)
     }
     static void linkEnded() { try { if (wifiLock != null) wifiLock.release(); } catch (Exception ignored) {} }
 

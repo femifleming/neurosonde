@@ -10,7 +10,7 @@ cat > "$A/Contents/Info.plist" <<P
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Tafel Conductor</string>
-<key>CFBundleIdentifier</key><string>com.femi.tafel.conductor</string>
+<key>CFBundleIdentifier</key><string>com.femi.tafelconductor</string>
 <key>CFBundleExecutable</key><string>tafel-conductor</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
