@@ -456,29 +456,6 @@ int main (int argc, char** argv)
         shot (P, 0, "receiver-zoom-just-changed");
         run (12.0, false);
         shot (P, 0, "receiver-zoom");
-        {   // the waterfall alone, the pointer on a station: what a click would do; then auto levels in 10 dB steps
-            ns::ui::WaterfallView wv (P); wv.setSize (920, 600);
-            auto draw = [&] (const juce::String& name)
-            {
-                juce::Image im (juce::Image::ARGB, 920 * 2, 600 * 2, true);
-                { juce::Graphics g (im); g.addTransform (juce::AffineTransform::scale (2.0f)); wv.paintEntireComponent (g, false); }
-                const auto f = radioShots.getChildFile (name + ".png"); f.deleteFile();
-                juce::FileOutputStream os (f); check4 (os.openedOk() && juce::PNGImageFormat().writeImageToStream (im, os), "screenshot " + f.getFileName());
-            };
-            { juce::Image warm (juce::Image::ARGB, 920, 600, true); juce::Graphics g (warm); wv.paintEntireComponent (g, false); }   // (the history drawn once)
-            {   // what a frame costs here (into a native image, as on screen)
-                juce::Image fr (juce::Image::ARGB, 920, 600, true);
-                std::vector<double> t; for (int k = 0; k < 60; ++k) { run (0.03, false); juce::Graphics g (fr); const double t0 = juce::Time::getMillisecondCounterHiRes(); wv.paintEntireComponent (g, false); t.push_back (juce::Time::getMillisecondCounterHiRes() - t0); }
-                std::sort (t.begin(), t.end());
-                std::cout << "  (waterfall 920 x 600: a frame " << juce::String (t[t.size() / 2], 2) << " ms median, " << juce::String (t.back(), 2) << " ms worst)\n";
-            }
-            wv.showPointer ({ wv.xAtKHz (7074.7), (float) wv.waterfallArea().getY() + 90.0f });
-            draw ("waterfall-pointer");
-            wv.showPointer ({ -1, -1 });
-            wv.autoRange(); wv.stepDb = 10;
-            draw ("waterfall-auto-steps");
-            wv.stepDb = 0; rx.setWaterfallRange (-130, -30);
-        }
         // match mode: the shortwave engine on layer 1, two voices, sidebands and AM, the 40 m range
         rx.setWaterfallZoom (7); rx.setWaterfallCentre (7150.0); rx.setFrequency (7101.0); rx.setMode (ns::radio::Mode::LSB);
         P.apvts.getParameter ("l1mode")->setValueNotifyingHost (P.apvts.getParameter ("l1mode")->convertTo0to1 ((float) ns::Mode::Shortwave));
@@ -1162,56 +1139,8 @@ int main (int argc, char** argv)
         check (ok, "listening to a radio makes it what the network hears (input -> that radio; input + a radio keeps the input)");
         setSrc (0);
     }
-    // ---- (1.3) the receiver view's waterfall on received rows (a fake KiwiSDR on localhost, tests/FakeKiwi.h): it says
-    //      when it has nothing, the rows arrive at the receiver's pace, a carrier is drawn where it is on the dial, a click
-    //      tunes to the frequency under the pointer, the wheel zooms about it, and what a frame costs
-    {
-        std::cout << "radio: the receiver view's waterfall\n";
-        ns::Processor Q; Q.setPlayConfigDetails (2, 2, 48000, 512); Q.prepareToPlay (48000, 512);
-        ns::ui::WaterfallView wv (Q); wv.setSize (900, 560);
-        const auto none = wv.emptyText();
-        ns::test::FakeKiwi fk;
-        fk.band = { { ns::test::FakeStation::Carrier, 7074.0, 55.0f }, { ns::test::FakeStation::Lsb, 7088.0, 35.0f }, { ns::test::FakeStation::Am, 7130.0, 45.0f } };
-        const bool up = fk.start();
-        auto& rx = Q.radioRx();
-        rx.connectTo (fk.url()); rx.setFrequency (7100.0); rx.setMode (ns::radio::Mode::USB);
-        rx.setWaterfallView (8, 7100.0); rx.setWaterfallSpeed (4);
-        Q.radioUserOn.store (true);
-        juce::AudioBuffer<float> qb (2, 512); juce::MidiBuffer qm;
-        auto run = [&] (double ms) { const auto end = juce::Time::getMillisecondCounterHiRes() + ms; while (juce::Time::getMillisecondCounterHiRes() < end) { qb.clear(); Q.processBlock (qb, qm); juce::MessageManager::getInstance()->runDispatchLoopUntil (5); } };
-        for (int k = 0; k < 40 && rx.waterfallRowsWritten() < 20; ++k) run (100);
-        juce::Image im (juce::Image::ARGB, 900, 560, true);
-        const auto rows0 = rx.waterfallRowsWritten();
-        std::vector<double> ms;
-        for (int f = 0; f < 90; ++f) { run (33); juce::Graphics g (im); const auto c0 = wv.paintTime.count; wv.paintEntireComponent (g, false); if (wv.paintTime.count > c0) ms.push_back (wv.paintTime.lastMs); }
-        const auto rows1 = rx.waterfallRowsWritten();
-        const auto& pl = wv.dataPlane();
-        // the carrier: the brightest pixel of the newest row is where 7074 kHz is
-        int best = 0; for (int x = 0; x < pl.w(); ++x) if (pl.at (x, 0) > pl.at (best, 0)) best = x;
-        const double kHzPx = rx.getWaterfallView().spanKHz / wv.plotWidth();
-        const double seenAt = wv.kHzAtX (wv.plotX0() + best + 0.5f);
-        const double first = ms.empty() ? 0 : ms.front();
-        std::vector<double> rest (ms.size() > 1 ? ms.begin() + 1 : ms.end(), ms.end());
-        std::sort (rest.begin(), rest.end());
-        const double med = rest.empty() ? 0 : rest[rest.size() / 2], worst = rest.empty() ? 0 : rest.back();
-        check (up && none == "not connected" && wv.emptyText().isEmpty() && rows1 - rows0 >= 40 && pl.rows() >= 60 && std::abs (pl.rowsPerSecond() - 20.0) < 4.0
-               && std::abs (seenAt - 7074.0) <= kHzPx + 0.02,
-               "waterfall: \"" + none + "\" before it connects; then " + juce::String ((int) (rows1 - rows0)) + " rows in 3 s drawn as they came (" + juce::String (pl.rowsPerSecond(), 1)
-               + " a second, the receiver's 20); the 7074 kHz carrier drawn at " + juce::String (seenAt, 2) + " kHz (a pixel is " + juce::String (juce::roundToInt (kHzPx * 1000)) + " Hz)");
-        check (med < 12.0 && worst < 30.0 && first < 80.0, "waterfall: a frame (900 x 560, with the spectrum, axes, legend; it repaints at most 30 times a second) takes " + juce::String (med, 2) + " ms (median of " + juce::String ((int) rest.size()) + "), "
-               + juce::String (worst, 1) + " ms at worst; the first, which draws the history, " + juce::String (first, 1) + " ms");
-        // click-to-tune and zoom about the pointer
-        wv.tuneAt (wv.xAtKHz (7095.0));
-        const double tuned = rx.getFrequency();
-        const float xa = wv.xAtKHz (7090.0); const int z0 = rx.getWaterfallView().zoom;
-        wv.zoomAbout (1, 7090.0);
-        const float xb = wv.xAtKHz (7090.0); const int z1 = rx.getWaterfallView().zoom;
-        wv.zoomAbout (-3, 7090.0);
-        check (std::abs (tuned - 7095.0) < 1e-6 && z1 == z0 + 1 && std::abs (xa - xb) < 0.5f && rx.getWaterfallView().zoom == z0 - 2,
-               "waterfall: a click tunes to the frequency under it (" + juce::String (tuned, 2) + " kHz); the wheel zooms about the pointer (7090 kHz stays at x " + juce::String (xa, 1) + " -> " + juce::String (xb, 1) + ")");
-        Q.radioUserOn.store (false); run (200);
-        fk.shutdown();
-    }
+    // (1.3: the reworked waterfall view and its checks were taken back at the user's request: the earlier, larger receiver
+    //  and match pages; the matching fixes underneath stay and are checked in RadioDspCheck / RadioTest)
     // ---- every engine alone on layer 1 sounds from a played input (grains and mosaic need the memory it records)
     {
         auto& P = *proc;

@@ -14,7 +14,8 @@ PD = "page3-describe"  # notes: describe
 PS = "page3-sources"   # notes: text sources
 PL = "page3-lexicon"   # notes: personal lexicon
 G = "page7"            # gain
-RX = "page9"           # radio
+RX = "radio-receiver"  # radio: the receiver (NeuroTest --radio-shots, a fake receiver on localhost)
+MT = "radio-match"     # radio: match mode
 H = "live-health"      # the health panel open
 A = "live-autonomous"  # autonomous mode on, the map's markers
 NL = "live-page1-large"  # the network page with the large brain
@@ -101,16 +102,18 @@ CHAPTERS = [
                  "use moves a bounded step toward the sounds you used it for. The built-in lexicon is never changed; you can "
                  "compare, see how meanings moved, export, import, or reset."),
     ]),
-    dict(title="the receiver", sub="a waterfall you can read, and a match mode that explains itself", segs=[
-        dict(shot=RX, focus=(310, 70, 660, 650), point="the waterfall",
-             marks=[(362, 225, 548, 14, "kilohertz", "n"), (330, 250, 30, 440, "seconds ago", "e")],
-             say="The receiver's waterfall has been rebuilt. A kilohertz scale that follows the zoom, seconds on the side, a "
-                 "decibel legend with an even brightness scale, a readout under the pointer before you click, and zoom and pan "
-                 "around it. Where nothing was received, a dot grid, never something that looks like signal."),
-        dict(shot=RX, focus=None, point="match mode", marks=[],
-             say="Match mode now shows what it is doing: the places it is considering and their scores, which one each voice "
-                 "is on and why it holds or moves, and a log of every retune. Two flaws were fixed: in both-sideband mode it "
-                 "judged the input over a wider band than the input had, and voices moved without measuring where they already were."),
+    dict(title="the receiver's match mode", sub="two fixes underneath; the pages as they were", segs=[
+        dict(shot=RX, focus=(310, 70, 660, 650), point="the receiver, as it was",
+             marks=[(318, 150, 644, 90, "spectrum", "n"), (318, 240, 644, 450, "waterfall", "s")],
+             say="The receiver keeps its big waterfall. A new view was tried, with more scales around it, and taken back: "
+                 "the waterfall is the point of the page, and it is as large as before."),
+        dict(shot=MT, focus=(10, 70, 960, 700), point="what match mode fixed",
+             marks=[(18, 120, 336, 520, "what it searches for", "n"), (365, 120, 336, 520, "what the radios make", "n")],
+             say="Match mode had two real flaws, now fixed. In both-sideband mode it judged the input over a wider band than "
+                 "the input had, so quiet places won; it now matches only as wide as the input reaches, and finds the right "
+                 "stretch in sixteen random bands out of sixteen, where it found five before. And a voice now measures the place "
+                 "it is already on before it moves. The slider that sets how good a place must be now says what it is: "
+                 "lowest score to move."),
     ]),
     dict(title="the slow dreamer and the autonomous mode", sub="phrase-level structure, and an instrument that plays itself", segs=[
         dict(shot=S, focus=DREAM, point="the slow dreamer", marks=[(18, 478, 254, 30, "slow dreamer, free tempo", "e")],

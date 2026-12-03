@@ -698,20 +698,9 @@ the shortwave, the weather radio, or the input with either. To hear the radio it
   wider / narrower), band presets (broadcast, amateur, time signals, utility). The receiver sends IQ; demodulation, AGC
   (fast / slow / manual), squelch, noise reduction (spectral subtraction with minimum statistics), the autonotch (an LMS
   line enhancer), the noise blanker and the resampling to the host rate happen here (Source/radio/RadioDsp.h).
-- **the waterfall** (1.3): 0–30 MHz down to the receiver's finest zoom. Under the spectrum, a kHz scale whose ticks
-  follow the zoom carries the passband (filled), the dial, the other VFO (hollow) and, in match mode, every voice; on
-  the left of the waterfall the seconds since each row arrived, on the right the brightness legend in dB. Brightness
-  rises evenly in perceived lightness (CIE L*) from the floor (black) to the ceiling (white); *auto levels* puts the
-  floor under the noise and the ceiling over the strongest signals, *10 db steps* draws the levels as bands you can
-  read off the legend. One pixel row per received row (it scrolls with the data, not with the screen), each pixel the
-  strongest bin under it, so a carrier narrower than a pixel stays visible; where nothing was received it shows a dot
-  grid, never black (black is a level), and it says "not connected" or "no waterfall data yet" when it has nothing.
-  Zoom with the wheel or a pinch about the pointer (or the buttons, about the dial; z centres), pan by dragging the
-  scale or scrolling sideways; after a zoom the rows already received are redrawn at the new scale at once, as coarse
-  as they came. Point anywhere for the frequency, the level and how long ago; click to tune there (the passband you
-  would get is drawn on the scale), drag a passband edge to set it. Speed, the spectrum (average and dotted peak)
-  on the same dB scale, the receiver's own station labels (or EiBi, or the community list), and the band plan under
-  it.
+- **the waterfall**: 0–30 MHz down to the receiver's finest zoom (wheel zooms where you point; z centres), speed, floor
+  and ceiling, the spectrum (average and peak) over it, the receiver's own station labels (or EiBi, or the community
+  list), and the band plan under it.
 - **s-meter** in S units and dBm with its peak, and its plot over the last minute; **memories** (store, recall, reorder,
   delete), the **logbook** (time, frequency, mode, receiver, a call and a comment; export as CSV), **recording** (a wav
   of what you hear).

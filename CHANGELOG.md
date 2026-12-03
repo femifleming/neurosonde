@@ -41,8 +41,10 @@
   inbox for externally decoded CW / FT8 / RTTY), the personal lexicon learned from the journal, describe mode.
 
 **Radio**
-- A rebuilt, legible waterfall (kHz and seconds axes, dB legend, zoom / pan, pointer readout); match mode explains
-  itself (candidates, scores, retune log); the both-sideband decision and the score of staying fixed.
+- Match mode: the both-sideband decision fixed (it judged the input over a wider band than the input had: 16 of 16
+  random bands found now, 5 before) and a voice's score of staying measured where it is (voices moved without it);
+  the threshold reads "lowest score to move" (what it is). The receiver and match pages keep their earlier, larger
+  waterfalls (a rebuilt view was tried and taken back at the user's request).
 
 **Tests**
 - New: HealthCheck, GainCheck, ArchCheck, BrainBench, SlowCheck, the every-UI-element sweep and the hud-vs-map check
