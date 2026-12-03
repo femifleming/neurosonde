@@ -106,12 +106,13 @@ static void switchingWhilePlaying()
     double baseMs = 0; for (auto& p : players) { baseMs = std::max (baseMs, p.maxMs.load()); p.maxMs = 0; }   // the slowest block without switching
     const Arch cycle[] = { Arch::Large, Arch::Small, Arch::Medium, Arch::Small, Arch::Large, Arch::Medium, Arch::Large, Arch::Large, Arch::Small, Arch::Medium,
                            Arch::Small, Arch::Large, Arch::Medium, Arch::Large, Arch::Small };
-    std::atomic<int> switched { 0 }; double maxSwitchMs = 0; bool allSeen = true; int holdsChecked = 0; long minPlayedInHold = 1L << 30;
+    std::atomic<int> switched { 0 }; double maxSwitchMs = 0; bool allSeen = true; int holdsChecked = 0, realSwitches = 0; long minPlayedInHold = 1L << 30;
     Player extra;   // an instance made and destroyed in the middle of it
     for (int k = 0; k < (int) std::size (cycle); ++k)
     {
         // the switch on its own thread; in the middle of its 600 ms hold (every lock it takes held), count each
         // instance's blocks: an audio thread that waited for the switch would play none
+        const Arch before = brain->architecture();   // (a real switch is a change from the size the brain has now)
         const auto t0 = std::chrono::steady_clock::now();
         std::atomic<bool> done { false }; double ms = 0;
         std::thread sw ([&] { if (brain->setArchitecture (cycle[k])) ++switched; ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count(); done = true; });
@@ -121,7 +122,7 @@ static void switchingWhilePlaying()
         long played = 1L << 30; for (int q = 0; q < 3; ++q) played = std::min (played, players[(size_t) q].blocks.load() - c0[q]);
         const bool inside = ! done.load();
         sw.join();
-        holdsChecked += inside ? 1 : 0; minPlayedInHold = std::min (minPlayedInHold, inside ? played : minPlayedInHold);
+        if (cycle[k] != before) { ++realSwitches; holdsChecked += inside ? 1 : 0; minPlayedInHold = std::min (minPlayedInHold, inside ? played : minPlayedInHold); }
         maxSwitchMs = std::max (maxSwitchMs, ms);
         std::printf ("       -> %-6s %5.0f ms (waited %3.0f ms for the model, switched in %4.0f ms incl. the 600 ms hold); during the hold each instance played >= %ld blocks\n", archName (cycle[k]), ms,
                      (double) brain->lastSwitchWaitMs.load(), (double) brain->lastSwitchMs.load(), played);
@@ -152,7 +153,7 @@ static void switchingWhilePlaying()
         CHECK (a == Arch::Small && brain->architecture() == Arch::Small && H == archSpec (Arch::Small).gruH && N == archSpec (Arch::Small).esnN && e1 == archSpec (Arch::Small).enc1,
                "the published networks are the last size chosen (%s: gru %d, reservoir %d, enc %d)", archName (a), H, N, e1);
     }
-    int real = 0; for (int k = 0; k < (int) std::size (cycle); ++k) real += cycle[k] != (k == 0 ? Arch::Medium : cycle[k - 1]) ? 1 : 0;   // (large -> large is no switch)
+    const int real = realSwitches;   // (counted from the size the brain actually had before each one: large -> large is no switch)
     CHECK (holdsChecked == real && minPlayedInHold >= 3, "the audio threads never waited for a switch: in each of the %d switches, while it held every lock it takes, every instance kept playing (>= %ld blocks in 300 ms)",
            holdsChecked, minPlayedInHold);
     std::printf ("       (slowest block %.2f ms while switching, %.2f ms before; slowest switch %.0f ms)\n", maxMs, baseMs, maxSwitchMs);
@@ -201,7 +202,13 @@ int main()
         { VAE a; a.init (1234); h = hashPs (a.ps, h); LatentGRU g; g.init (1235); h = hashPs (g.ps, h);
           EchoState e; e.init (1236); h = fnv (e.Win.data(), e.Win.size() * 4, h); h = fnv (e.W.data(), e.W.size() * 4, h); h = fnv (e.Wout.data(), e.Wout.size() * 4, h);
           SOM s; s.init (1237); h = fnv (s.w.data(), s.w.size() * 4, h); SpatialNet sp; sp.init (1238); h = hashPs (sp.ps, h); RoomNet rm; rm.init (1239); h = hashPs (rm.ps, h); }
-        CHECK (h == 0x2b93d2920552b386ull, "a new medium brain starts from exactly the weights 1.3 drew (hash %016llx)", (unsigned long long) h);
+       #if defined (__APPLE__)
+        CHECK (h == 0x2b93d2920552b386ull, "a new medium brain starts from exactly the weights 1.2 drew (hash %016llx)", (unsigned long long) h);
+       #else
+        // (the reference was recorded on macOS: the standard library's random distributions draw different numbers on
+        // libstdc++ and MSVC, so 1.2 itself drew different starting weights there; the weights' shapes are checked above)
+        std::printf ("  info a new medium brain's starting weights hash %016llx here (the macOS reference is 2b93d2920552b386: distributions differ by platform)\n", (unsigned long long) h);
+       #endif
         CHECK (archSpec (Arch::Small).enc1 < M.enc1 && archSpec (Arch::Large).enc1 > M.enc1 && archParams (Arch::Small).total() < archParams (Arch::Medium).total()
                && archParams (Arch::Large).total() > 2 * archParams (Arch::Medium).total(), "small < medium < large (%zu < %zu < %zu)",
                archParams (Arch::Small).total(), archParams (Arch::Medium).total(), archParams (Arch::Large).total());
