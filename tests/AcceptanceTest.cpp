@@ -1500,6 +1500,166 @@ static void files()
 }
 
 // ---- the window (requests 15, 17, 20, 22, 23, 60; manual 'the window') ---------------------------------------------
+// ---- 1.3: every UI element, on every page, at three window sizes ------------------------------------------------------
+static void dismissAll()
+{
+    for (int k = 0; k < 8; ++k)
+    {
+        juce::PopupMenu::dismissAllActiveMenus();
+        if (auto* m = juce::ModalComponentManager::getInstance()->getModalComponent (0)) m->exitModalState (0);
+        pump (15);
+    }
+}
+static void uiSweep()
+{
+    if (! section ("every UI element: every page at three sizes, every control used (1.3 sweep)")) return;
+    Host H;
+    H.render (2.0, sine (220, 0.2f));
+    struct Size { int w, h; } sizes[] = { { 1280, 800 }, { 1920, 1080 }, { 800, 500 } };
+    int nBars = 0, nToggles = 0, nRows = 0, nMenus = 0, nButtons = 0, nTexts = 0, nCtx = 0, nPages = 0; int ctxCalls = 0;
+    juce::StringArray outside, overlaps, deadBars, deadToggles, deadRows, deadMenus, deadCtx, deadTexts, blank;
+    const juce::StringArray skipWords { "forget", "delete", "overwrite", "init", "reset", "remove", "clear", "import", "export", "load", "save",
+                                        "add", "train", "rec", "full", "...", "store", "log", "trash", "quit", "connect", "fetch", "refresh", "open",
+                                        "browse", "choose", "folder", "file", "record", "listen", "stations", "scan" };
+    auto skipButton = [&] (const juce::String& t) { const auto l = t.toLowerCase(); for (auto& w : skipWords) if (l.contains (w)) return true; return l.isEmpty(); };
+    auto isInteractive = [] (juce::Component* c) { return dynamic_cast<ns::ui::ParamBar*> (c) || dynamic_cast<juce::Button*> (c) || dynamic_cast<ns::ui::ChoiceRow*> (c)
+                                                         || dynamic_cast<ns::ui::ChoiceMenu*> (c) || dynamic_cast<juce::TextEditor*> (c); };
+    for (auto sz : sizes)
+    {
+        UI U (*H.P, sz.w, sz.h);
+        const auto full = U.E->getLocalBounds().expanded (1);
+        {   // count the right-clicks that reach the editor's handler (the editor installs it as it opens)
+            auto orig = ns::ui::paramContextMenu();
+            ns::ui::paramContextMenu() = [orig, &ctxCalls] (juce::RangedAudioParameter& prm, juce::Component& c) { ++ctxCalls; if (orig) orig (prm, c); };
+        }
+        for (int pg : ns::Editor::tabOrder())
+        {
+            U.page (pg); ++nPages;
+            const bool net = pg == ns::Editor::kRadio || pg == ns::Editor::kWeather;   // (network actions: their own checks)
+            const juce::String where = juce::String (sz.w) + "x" + juce::String (sz.h) + " page " + juce::String (pg);
+            auto comps = U.all<juce::Component>();
+            // inside the window, and no two controls on top of each other
+            std::vector<juce::Component*> inter;
+            for (auto* c : comps)
+            {
+                if (c->getWidth() <= 0 || c->getHeight() <= 0 || dynamic_cast<ns::ui::MapView*> (c) || dynamic_cast<ns::ui::HealthView*> (c)) continue;
+                if (dynamic_cast<juce::ResizableCornerComponent*> (c) || c->findParentComponentOfClass<juce::ResizableCornerComponent>()) continue;
+                const auto r = U.inEditor (c);
+                if (! full.contains (r) && isInteractive (c)) outside.add (where + ": " + typeName (c) + " " + r.toString());
+                if (isInteractive (c)) inter.push_back (c);
+            }
+            for (size_t a = 0; a < inter.size(); ++a)
+                for (size_t b = a + 1; b < inter.size(); ++b)
+                {
+                    if (inter[a]->isParentOf (inter[b]) || inter[b]->isParentOf (inter[a])) continue;
+                    const auto i = U.inEditor (inter[a]).getIntersection (U.inEditor (inter[b]));
+                    if (i.getWidth() >= 2 && i.getHeight() >= 2) overlaps.add   // (1-pixel slivers are the scaling's rounding)
+                         (where + ": " + typeName (inter[a]) + " / " + typeName (inter[b]) + " " + i.toString());
+                }
+            // sliders: dragged low and high, the parameter follows; put back
+            for (auto* b : U.all<ns::ui::ParamBar>())
+            {
+                if (! b->isEnabled()) continue;
+                const float v0 = b->param.getValue();
+                U.setBar (b, 0.15f); const float lo = b->param.getValue();
+                U.setBar (b, 0.85f); const float hi = b->param.getValue();
+                ++nBars; if (std::abs (hi - lo) < 1e-3f) deadBars.add (where + ": " + b->name + " (" + b->param.paramID + ")");
+                b->param.setValueNotifyingHost (v0);
+            }
+            // a right-click on the first slider opens its menu
+            if (auto bars = U.all<ns::ui::ParamBar>(); ! bars.empty())
+            {
+                const int ctxBefore = ctxCalls;
+                U.click (bars.front(), { 6, 6 }, juce::ModifierKeys::popupMenuClickModifier);
+                // (the editor's right-click handler is wrapped below: each right-click must reach it and build its menu; an
+                // off-screen pop-up closes itself after a moment, so whether it is still open says nothing)
+                ++nCtx; if (ctxCalls != ctxBefore + 1) deadCtx.add (where + ": " + bars.front()->name);
+                dismissAll();
+            }
+            if (! net)
+            {
+                for (auto* t : U.all<ns::ui::ParamToggle>())
+                {
+                    if (! t->isEnabled()) continue;
+                    const float v0 = t->param.getValue();
+                    U.click (t, t->getLocalBounds().getCentre().toFloat()); const float v1 = t->param.getValue();
+                    ++nToggles; if (std::abs (v1 - v0) < 0.5f) deadToggles.add (where + ": " + t->getButtonText());
+                    t->param.setValueNotifyingHost (v0); dismissAll();
+                }
+                for (auto* r : U.all<ns::ui::ChoiceRow>())
+                {
+                    if (! r->isEnabled()) continue;
+                    const float v0 = r->param.getValue(); const int n = std::max (2, r->param.getNumSteps());
+                    bool ok = true;
+                    for (int item = 0; item < n; ++item)
+                    { U.chooseRow (r, item, n); ok = ok && std::abs (r->param.getValue() - (float) item / (float) (n - 1)) < 0.02f; }
+                    ++nRows; if (! ok) deadRows.add (where + ": " + r->name + " (" + r->param.paramID + ")");
+                    r->param.setValueNotifyingHost (v0); dismissAll();
+                }
+                for (auto* m : U.all<ns::ui::ChoiceMenu>())
+                {
+                    
+                    U.click (m, m->getLocalBounds().getCentre().toFloat());
+                    pump (20); ++nMenus; if (! juce::PopupMenu::dismissAllActiveMenus()) deadMenus.add (where + ": " + m->name);
+                    dismissAll();
+                }
+                for (auto* b : U.all<juce::Button>())
+                {
+                    if (dynamic_cast<ns::ui::ParamToggle*> (b) || ! b->isEnabled() || skipButton (b->getButtonText())) continue;
+                    b->triggerClick(); pump (20); dismissAll(); ++nButtons;
+                }
+            }
+            for (auto* t : U.all<juce::TextEditor>())
+            {
+                if (t->isReadOnly() || net) continue;
+                const auto before = t->getText();
+                t->setCaretPosition (before.length()); t->insertTextAtCaret (" sweep"); pump (10);
+                ++nTexts; if (! t->getText().endsWith ("sweep")) deadTexts.add (where);
+                t->setText (before, true); pump (10);
+            }
+            // it paints, at this size, after all that
+            if (U.page (pg), true)
+            {
+                const auto img = U.shot(); int lit = 0;
+                for (int y = 0; y < img.getHeight(); y += 7) for (int x = 0; x < img.getWidth(); x += 7) lit += img.getPixelAt (x, y).getBrightness() > 0.2f ? 1 : 0;
+                if (lit < 20) blank.add (where);
+            }
+        }
+        U.E->showHealth (true); pump (20);
+        { const auto img = U.shot(); check ("1.3 ui", "the health panel opens at " + juce::String (sz.w) + "x" + juce::String (sz.h) + " and paints", img.isValid()); }
+        U.E->showHealth (false); pump (10);
+    }
+    // the hud never covers the 16 x 16 map (the user: "make sure the hud doesn't overlap the 16x16 grid ever")
+    {
+        juce::StringArray hits; int sizesTried = 0;
+        const int hs[][2] = { { 800, 500 }, { 1024, 640 }, { 1280, 800 }, { 1440, 900 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 },
+                              { 1280, 1600 }, { 2560, 800 }, { 900, 1400 } };
+        for (auto& wh : hs)
+        {
+            UI U (*H.P, wh[0], wh[1]); U.page (0); ++sizesTried;
+            auto* map = U.E->space.get();
+            const auto grid = U.E->getLocalArea (map, map->mapRect().getSmallestIntegerContainer());
+            juce::Rectangle<int> hud;
+            for (auto* id : { "lucid", "netspeed", "temp", "drift", "mdamt", "gravity", "dreamspeed", "mdperiod", "mdseed" })
+                if (auto* b = U.barFor (id)) hud = hud.isEmpty() ? U.inEditor (b) : hud.getUnion (U.inEditor (b));
+            const auto panel = (U.E->panels[0][3].toFloat() * U.E->uiScale).getSmallestIntegerContainer();   // the hud's frame
+            if (grid.intersects (panel.expanded (1)) || grid.intersects (hud))
+                hits.add (juce::String (wh[0]) + "x" + juce::String (wh[1]) + ": grid " + grid.toString() + " hud " + panel.toString());
+        }
+        check ("1.3 ui", "the hud never covers the 16 x 16 map, at " + juce::String (sizesTried) + " window sizes from 800x500 to 3840x2160 (wide and tall too)", hits.isEmpty(), hits.joinIntoString ("; "));
+    }
+    auto list = [] (const juce::StringArray& a) { return a.isEmpty() ? juce::String ("none") : juce::String (a.size()) + ": " + a.joinIntoString ("; ").substring (0, 600); };
+    check ("1.3 ui", "every control sits inside the window on every page at 1280x800, 1920x1080 and 800x500", outside.isEmpty(), list (outside));
+    check ("1.3 ui", "no two controls overlap on any page at any size", overlaps.isEmpty(), list (overlaps));
+    check ("1.3 ui", "every slider moves its parameter (" + juce::String (nBars) + " dragged)", deadBars.isEmpty(), list (deadBars));
+    check ("1.3 ui", "every toggle switches its parameter (" + juce::String (nToggles) + ")", deadToggles.isEmpty(), list (deadToggles));
+    check ("1.3 ui", "every choice row selects each of its items (" + juce::String (nRows) + ")", deadRows.isEmpty(), list (deadRows));
+    check ("1.3 ui", "every drop-down menu opens (" + juce::String (nMenus) + ")", deadMenus.isEmpty(), list (deadMenus));
+    check ("1.3 ui", "right-click opens a control's menu on every page (" + juce::String (nCtx) + ")", deadCtx.isEmpty(), list (deadCtx));
+    check ("1.3 ui", "every text field takes typing (" + juce::String (nTexts) + ")", deadTexts.isEmpty(), list (deadTexts));
+    check ("1.3 ui", juce::String (nButtons) + " buttons pressed on " + juce::String (nPages) + " page views without a crash; every page paints", blank.isEmpty(), list (blank));
+}
+
 static void window()
 {
     if (! section ("the window: pages, look, symmetry, resizing, fullscreen (req 15, 17, 20, 23, 60)")) return;
@@ -2025,6 +2185,7 @@ int main (int argc, char** argv)
    #if NS_SPATIAL
     acc::spatial();
    #endif
+    acc::uiSweep();
     if (acc::live) { acc::liveRadio(); acc::liveWeather(); }
     else std::cout << "\n(the network checks are skipped: run with --live)\n";
     std::cout << "\n" << acc::nOk << " ok, " << acc::nFail << " FAIL, " << acc::nNa << " not testable (" << juce::String ((int) ((juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0)) << " s)\n";
