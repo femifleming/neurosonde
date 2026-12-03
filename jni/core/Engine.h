@@ -119,7 +119,7 @@ public:
     std::atomic<float> mst[MS_COUNT];
     std::atomic<float> follow { 0 }, followOnset { 0 };
     std::atomic<float> quality { 1.0f };  // overload guard scale, modules may read EngineApi::quality()
-    std::atomic<int> focusMod { -1 };    // the app on screen (never stopped by the guard)
+    std::atomic<int> focusMod { -1 };    // the app on screen (never stopped by the guard; may be a shareCode = two)
     std::atomic<int> settle { 0 };       // callbacks left in which the guard ignores start-up load
 
     Clock clock;
@@ -138,6 +138,11 @@ public:
     // samples waiting to be adopted by a module (posted as EV_ADOPT, a = slot, b = pending index)
     std::atomic<SampleBuf*> pending[32];
     bool postSample(int module, int slot, SampleBuf* s); // any non-audio thread
+    // the same sound for two modules at once (Grainfield's clouds + paths): `code` = module | (second module + 1) << 8
+    // (a plain id posts to that module only). Each module gets its own copy (they own what they adopt); with two,
+    // the sound is cut to 30 s (the clouds' buffer) so both hold exactly the same sound.
+    static int shareCode(int a, int b) { return (a & 0xff) | ((b + 1) & 0xff) << 8; }
+    bool postSampleShared(int code, int slot, SampleBuf* s); // any non-audio thread
     SampleBuf* grabTap(float seconds);                  // copy of the last N seconds of the Tap (UI thread)
 
     // test hook: render offline without OpenSL (host tests, self-test)

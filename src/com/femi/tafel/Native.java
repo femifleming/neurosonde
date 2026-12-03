@@ -62,6 +62,9 @@ public final class Native {
     public static native void clockReset();
     public static native void clockRun(boolean run);
 
+    /** one sound for two modules (tapGrab / sampleFinish / decodeToSample): each gets its own copy (Engine::shareCode) */
+    public static int share(int a, int b) { return (a & 0xff) | ((b + 1) & 0xff) << 8; }
+
     // conveniences
     public static void cmd(int mod, int c, float x, float y, float z, float w) { event(mod, EV_CMD, c, 0, 0, x, y, z, w); }
     public static void cmd(int mod, int c) { event(mod, EV_CMD, c, 0, 0, 0, 0, 0, 0); }

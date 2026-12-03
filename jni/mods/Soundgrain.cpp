@@ -421,7 +421,7 @@ public:
         std::memset(outL, 0, sizeof(float) * n);
         std::memset(outR, 0, sizeof(float) * n);
         const float dt = (float)n / 44100.0f;
-        qual += (clampf(EngineApi::quality(), 0.3f, 1.0f) - qual) * 0.05f; // follow the guard smoothly
+        qual = 1.0f; // (2026-12-03, the user: the granular app gets the CPU, never sheds grains under the guard)
         const bool play = p(P_PLAY) > 0.5f, frozen = p(P_FREEZE) > 0.5f;
         const float msPerPoint = p(P_SPEED);
         const int step = clampi((int)p(P_STEP), 1, 8);
