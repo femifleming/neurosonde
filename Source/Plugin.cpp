@@ -1,5 +1,6 @@
 #include "Plugin.h"
 #include "Editor.h"
+#include "words/WordsHub.h"   // (1.3 words)
 
 namespace ns
 {
@@ -177,10 +178,12 @@ Processor::Processor()
     housekeeping.startTimerHz (10);
     follow.startTimerHz (30);
     startThread();
+    hub13 = std::make_unique<WordsHub> (*this);   // (1.3 words)
 }
 
 Processor::~Processor()
 {
+    hub13.reset();   // (1.3 words: its threads stop before anything they read goes)
     housekeeping.stopTimer(); follow.stopTimer();
     inst->controlTap = nullptr;
     wxrAudio.store (nullptr);
@@ -958,6 +961,7 @@ void Processor::getStateInformation (juce::MemoryBlock& dest)
         for (int k = 0; k < kWxSlots; ++k)
         { auto* e = wm->createNewChildElement ("SLOT"); e->setAttribute ("source", wxSource[(size_t) k].load()); e->setAttribute ("target", wxTargetId[(size_t) k]); }
     }
+    if (hub13) xml->addChildElement (hub13->toXml().release());   // (1.3 words: the text sources, the wire's reading, describe / lexicon view)
     copyXmlToBinary (*xml, dest);
 }
 void Processor::setStateInformation (const void* d, int size)
@@ -967,6 +971,8 @@ void Processor::setStateInformation (const void* d, int size)
         std::unique_ptr<juce::XmlElement> song, radioXml;
         if (auto* e = xml->getChildByName ("NSSONG")) { song = std::make_unique<juce::XmlElement> (*e); xml->removeChildElement (e, true); }
         if (auto* e = xml->getChildByName ("RADIO")) { radioXml = std::make_unique<juce::XmlElement> (*e); xml->removeChildElement (e, true); }
+        std::unique_ptr<juce::XmlElement> words13;   // (1.3 words)
+        if (auto* e = xml->getChildByName ("WORDS13")) { words13 = std::make_unique<juce::XmlElement> (*e); xml->removeChildElement (e, true); }
         for (int k = 0; k < kWxSlots; ++k) setWeatherMap (k, -1, {});
         if (auto* e = xml->getChildByName ("WXMAP"))
         {
@@ -991,6 +997,7 @@ void Processor::setStateInformation (const void* d, int size)
         apvts.replaceState (st);
         if (song) songFromXml (*song); else { snapshots.clear(); segments.clear(); publishScenes(); }
         if (radioXml) setRadioStateXml (*radioXml);
+        if (words13 && hub13) hub13->fromXml (*words13);   // (1.3 words)
         setMorphEnds (a, b);
         if (auto* ed = dynamic_cast<Editor*> (getActiveEditor())) ed->notesChangedExternally();
         updateHostDisplay (ChangeDetails().withProgramChanged (true));
@@ -1058,8 +1065,10 @@ juce::int64 Processor::journalSave()
         e->setAttribute ("steps", juce::String ((juce::int64) brain().stats.vaeSteps.load()));
         e->createNewChildElement ("NOTES")->addTextElement (notes);
         e->addChildElement (soundToXml (knobs()).release());
+        if (hub13) e->addChildElement (hub13->heardXml (id).release());   // (1.3 words: the sound it was written with, for the personal lexicon)
         if (! x->writeTo (jf.file)) return 0;
     }
+    if (hub13) hub13->journalChanged();   // (1.3 words)
     if (notes.trim().isNotEmpty()) brain().remember (notes.upToFirstOccurrenceOf ("\n", false, false).substring (0, 60).toStdString());
     return id;
 }
@@ -1077,6 +1086,7 @@ bool Processor::journalOverwrite (juce::int64 id)
             e->setAttribute ("steps", juce::String ((juce::int64) brain().stats.vaeSteps.load()));
             e->createNewChildElement ("NOTES")->addTextElement (notes);
             e->addChildElement (soundToXml (knobs()).release());
+            if (hub13) { e->addChildElement (hub13->heardXml (id).release()); hub13->journalChanged(); }   // (1.3 words)
             return x->writeTo (jf.file);
         }
     return false;
@@ -1088,7 +1098,11 @@ bool Processor::journalDelete (juce::int64 id)
     const juce::InterProcessLock::ScopedLockType l (jf.ipl);
     auto x = jf.load (jf.file.getSiblingFile ("journal.txt"));
     for (auto* e : x->getChildWithTagNameIterator ("ENTRY"))
-        if (e->getStringAttribute ("id").getLargeIntValue() == id) { x->removeChildElement (e, true); return x->writeTo (jf.file); }
+        if (e->getStringAttribute ("id").getLargeIntValue() == id)
+        {
+            if (hub13) { juce::File (juce::String (brain().folder())).getChildFile ("journal").getChildFile (juce::String (id) + ".flac").deleteFile(); hub13->journalChanged(); }   // (1.3 words)
+            x->removeChildElement (e, true); return x->writeTo (jf.file);
+        }
     return false;
 }
 
@@ -1430,8 +1444,9 @@ void Processor::deleteSpaceSnapshot (int index) { if (juce::isPositiveAndBelow (
 // ---- the words -------------------------------------------------------------------------------------------------------
 void Processor::setNotes (const juce::String& t)
 {
-    notes = t; inst->setNotes (t.toStdString());
-    auto c = words::compile (t.toStdString(), wordParamList);
+    notes = t; inst->setNotes (hub13 ? hub13->networkText (t) : t.toStdString());       // (1.3 words: + the wire, when it conditions the network)
+    const auto personal = hub13 ? hub13->overlayRef() : nullptr;                                   // (1.3 words: the personal lexicon)
+    auto c = words::compile (t.toStdString(), wordParamList, personal.get());
     storyUi = c;
     {
         const juce::SpinLock::ScopedLockType l (storyLock);
@@ -1445,6 +1460,7 @@ void Processor::setNotes (const juce::String& t)
 /** the words' offsets and choices on top of the scenes; reading along advances at words per minute */
 void Processor::applyWords (int numSamples)
 {
+    if (hub13) hub13->applyAudio (work.data(), nParams, numSamples, sampleRate);   // (1.3 words: the outside text's wire, under the notes)
     if (const int v = storyVersion.load(); v != storySeen)
     {
         const juce::SpinLock::ScopedTryLockType l (storyLock);

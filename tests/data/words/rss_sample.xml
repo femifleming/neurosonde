@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- a hand-made RSS 2.0 sample (tests/WordsCheck.cpp, tests/NeuroTest.cpp): CDATA, escaped HTML, entities, links, numbers -->
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Sample Observatory Notes</title>
+    <link>https://example.org/notes</link>
+    <description>A sample feed for the tests</description>
+    <item>
+      <title>Storm over the harbour &amp; the bells ring</title>
+      <link>https://example.org/notes/1</link>
+      <guid isPermaLink="false">sample-0001</guid>
+      <description><![CDATA[<p>A <b>dark</b> storm rolled in at 4:30 pm: thunder, rain on the glass, 45 mph gusts.</p><p>Read more at https://example.org/notes/1</p>]]></description>
+      <pubDate>Wed, 02 Dec 2026 16:30:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Quiet night: the stars over the frozen lake</title>
+      <link>https://example.org/notes/2</link>
+      <guid>sample-0002</guid>
+      <description>&lt;p&gt;Still, cold and clear. Ice humming softly under the moon.&lt;/p&gt;</description>
+    </item>
+    <item>
+      <title>Machines in the old factory</title>
+      <guid>sample-0003</guid>
+      <content:encoded><![CDATA[<div>Rusted metal, a slow <i>pulse</i> of engines, static on the radio.<script>var x = "never read";</script></div>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

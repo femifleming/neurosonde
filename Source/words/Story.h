@@ -304,6 +304,15 @@ struct EvalState
     void reset() { serial = 0; held.fill (-1); layerEngine.fill (-1); layerOn.fill (-1); }
 };
 
+// (1.3 words) an optional adjustment of word meanings applied while compiling (the personal lexicon, words/Personal.h):
+// gets the lexicon entry (or -1) and the lemma, changes `v` and returns true when it knows the word. The built-in
+// lexicon itself is never changed.
+struct MeaningOverlay
+{
+    virtual ~MeaningOverlay() = default;
+    virtual bool adjust (int entry, const std::string& lemma, Vec& v) const = 0;
+};
+
 namespace detail
 {
 inline uint64_t nextSerial() { static std::atomic<uint64_t> s { 1 }; return s++; }
@@ -312,7 +321,7 @@ inline bool isConj (std::string_view w) { return w == "and" || w == "or" || w ==
 } // namespace detail
 
 /** text -> Compiled. `params` is the host's parameter list (ids as in layout(); kinds; choice counts; defaults). */
-inline std::shared_ptr<const Compiled> compile (const std::string& text, const std::vector<ParamInfo>& params)
+inline std::shared_ptr<const Compiled> compile (const std::string& text, const std::vector<ParamInfo>& params, const MeaningOverlay* overlay = nullptr)
 {
     const auto& L = Lexicon::get();
     const auto& R = detail::Rows::get();
@@ -398,6 +407,8 @@ inline std::shared_ptr<const Compiled> compile (const std::string& text, const s
                 mv = hashVec (r.lemma); weight = 0.5f;
                 key[i] = fnv1a (r.lemma) | 1ull << 63;
             }
+            // (1.3 words) the personal lexicon: a word it has learned (a known word, or one the lexicon did not know) counts fully
+            if (overlay && r.entry2 < 0 && overlay->adjust (r.entry, r.entry >= 0 ? L.words[(size_t) r.entry] : r.lemma, mv)) weight = 1;
             bool neg = r.negated;
             if (negActive || chainPending) { neg = ! neg; negActive = false; chainPending = false; chainArmed = true; }
             else chainArmed = false;

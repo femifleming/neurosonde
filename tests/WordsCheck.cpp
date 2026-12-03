@@ -89,6 +89,8 @@ static bool hasEngine (const Out& o, int e, int within = 2) { auto v = layerEngi
 static std::string engines (const Out& o) { std::string s; for (int e : layerEngines (o)) s += std::string (s.empty() ? "" : ", ") + (e >= 0 ? engineName (e) : "-"); return s; }
 enum { HARMONIC, PHANTOM, PARTIALS, GRAINS, MOSAIC, EARTONES, STRINGS, VOICE, GENDY, TABLE, TAPE, MODAL, MEMBRANE, FM, BOWED, SCANNED, PULSAR, SWARM };
 
+#include "WordsCheck13.h"   // (1.3 words) outside text, the personal lexicon, describe
+
 int main()
 {
     std::printf ("lexicon\n");
@@ -380,6 +382,7 @@ int main()
         const double usW = std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - t0).count() / N;
         CHECK (us < 60 && us64 < 60 && usW < 60, "evaluate %.2f us (window 12), %.2f us (window 64), %.2f us (whole text)", us, us64, usW);
     }
+    words13Checks();   // (1.3 words)
 
     std::printf (fails ? "\n%d FAILED\n" : "\nall ok\n", fails);
     return fails ? 1 : 0;

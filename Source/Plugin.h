@@ -45,6 +45,7 @@ struct FileJob
 };
 
 static constexpr int kWxSlots = 8, kWxMaxSources = 64;
+class WordsHub;   // (1.3 words) words/WordsHub.h
 
 class Processor : public juce::AudioProcessor, private juce::Thread
 {
@@ -225,7 +226,11 @@ public:
     /** layer / engine parameter ids */
     static juce::String lid (int layer, const char* what) { return "l" + juce::String (layer + 1) + what; }
 
+    // (1.3 words) outside text into the words, the personal lexicon, describe mode (words/WordsHub.h)
+    WordsHub& wordsHub() { return *hub13; }
+
 private:
+    friend class WordsHub; std::unique_ptr<WordsHub> hub13;   // (1.3 words)
     void run() override;   // file jobs
     void feedFile (FileJob&);
     void processFile (FileJob&);
