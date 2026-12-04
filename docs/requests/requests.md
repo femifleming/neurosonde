@@ -283,3 +283,9 @@ Requests are quoted as typed, lightly trimmed of chit-chat ("continue", "how lon
 
 85. Phase 4.2 "Autonomous sonic ecology: add a mode in which Neurosonde can operate without incoming audio ... learned material; its current latent state; the GRU dreamer; the slower dreamer; SOM paths; Hopfield memories; user-created routes. Provide a balance between learned material, imagined material, and live input. Allow the instrument to continue evolving for extended periods."
     → autonomous + the balance bar (learned | imagined | live) in the dream panel: remembered moments by Hopfield recall (or the map's learned regions) reached by walking the map, or your route; the dreamers led by the slow dreamer; the input when there is one. New destinations by phrase, slow moods, stall and silence guards, strikes on the beats, a loudness floor, the corpus kept through silence. SlowCheck runs it an hour with no input.
+
+86. "i liked the way the receirver and match page looked before, i liked the waterfall on both being bigger"
+    → The receiver and match pages as they were in 1.2, with their larger waterfalls; the matching fixes underneath (the both-sideband band, the score of staying) stay, and the threshold reads "lowest score to move".
+
+87. "in all neurosnde apps and vsts, after a while of use ... the processing mdoels dont work" (found in the final testing)
+    → After an engine that burst, the level matcher's held peak capped the next engines on that layer up to 50 dB down for seconds (harmonic and partials near silent): each engine's peaks are now its own; GainCheck reproduces it.
